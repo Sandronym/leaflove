@@ -1,0 +1,852 @@
+"""SQLite persistence for PlantBuddy.
+
+All timestamps are stored as UTC ISO 8601 strings (``YYYY-MM-DDTHH:MM:SSZ``).
+Naive timestamps passed to this module are interpreted as UTC. Strings with
+an explicit offset (for example ``2026-01-02T18:00:00+01:00``) are converted
+to UTC before they are stored.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+DEFAULT_DB_PATH = Path(__file__).resolve().parent / "plants.db"
+_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
+PLANT_COLUMNS = (
+    "id",
+    "chat_id",
+    "nickname",
+    "scientific_name",
+    "parent_id",
+    "origin_type",
+    "acquired_date",
+    "is_alive",
+    "archive_reason",
+    "room",
+    "light_level",
+    "window_direction",
+    "humidity_need",
+    "is_near_heater",
+    "pot_size_cm",
+    "pot_material",
+    "has_drainage",
+    "substrate_type",
+    "last_repotted_at",
+    "water_amount_ml",
+    "water_interval_days",
+    "winter_interval_factor",
+    "watering_method",
+    "water_type",
+    "last_watered_at",
+    "fertilizer_type",
+    "fertilizer_interval_days",
+    "last_fertilized_at",
+    "toxicity_pets",
+    "toxicity_kids",
+    "persona_prompt",
+    "verbosity",
+    "is_muted",
+    "latest_photo_path",
+    "created_at",
+)
+PLANT_WRITABLE_COLUMNS = frozenset(PLANT_COLUMNS) - {
+    "id",
+    "chat_id",
+    "nickname",
+    "created_at",
+}
+PLANT_UPDATE_COLUMNS = PLANT_WRITABLE_COLUMNS | {"nickname"}
+PLANT_TIMESTAMP_COLUMNS = frozenset(
+    {"last_repotted_at", "last_watered_at", "last_fertilized_at"}
+)
+
+REMINDER_STATUSES = frozenset({"pending", "done", "snoozed"})
+ACTIVE_REMINDER_STATUSES = ("pending", "snoozed")
+
+HEALTH_STATUSES = frozenset({"active", "resolved"})
+HEALTH_WRITABLE_COLUMNS = frozenset(
+    {"symptom", "diagnosis", "treatment", "status", "photo_path"}
+)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS plants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL,
+    nickname TEXT NOT NULL CHECK (length(trim(nickname)) > 0),
+    scientific_name TEXT,
+    parent_id INTEGER REFERENCES plants(id) ON DELETE SET NULL,
+    origin_type TEXT,
+    acquired_date TEXT,
+    is_alive INTEGER NOT NULL DEFAULT 1 CHECK (is_alive IN (0, 1)),
+    archive_reason TEXT,
+    room TEXT,
+    light_level TEXT,
+    window_direction TEXT,
+    humidity_need TEXT,
+    is_near_heater INTEGER CHECK (is_near_heater IN (0, 1)),
+    pot_size_cm REAL CHECK (pot_size_cm IS NULL OR pot_size_cm >= 0),
+    pot_material TEXT,
+    has_drainage INTEGER CHECK (has_drainage IN (0, 1)),
+    substrate_type TEXT,
+    last_repotted_at TEXT,
+    water_amount_ml INTEGER CHECK (water_amount_ml IS NULL OR water_amount_ml >= 0),
+    water_interval_days INTEGER CHECK (
+        water_interval_days IS NULL OR water_interval_days > 0
+    ),
+    winter_interval_factor REAL NOT NULL DEFAULT 1.0 CHECK (
+        winter_interval_factor > 0
+    ),
+    watering_method TEXT,
+    water_type TEXT,
+    last_watered_at TEXT,
+    fertilizer_type TEXT,
+    fertilizer_interval_days INTEGER CHECK (
+        fertilizer_interval_days IS NULL OR fertilizer_interval_days > 0
+    ),
+    last_fertilized_at TEXT,
+    toxicity_pets TEXT NOT NULL DEFAULT 'unbekannt',
+    toxicity_kids TEXT NOT NULL DEFAULT 'unbekannt',
+    persona_prompt TEXT,
+    verbosity TEXT NOT NULL DEFAULT 'normal' CHECK (
+        verbosity IN ('kurz', 'normal', 'ausführlich')
+    ),
+    is_muted INTEGER NOT NULL DEFAULT 0 CHECK (is_muted IN (0, 1)),
+    latest_photo_path TEXT,
+    created_at TEXT NOT NULL DEFAULT (
+        strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    )
+);
+
+CREATE TABLE IF NOT EXISTS reminders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
+    due_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (
+        status IN ('pending', 'done', 'snoozed')
+    ),
+    note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS health_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
+    symptom TEXT NOT NULL CHECK (length(trim(symptom)) > 0),
+    diagnosis TEXT,
+    treatment TEXT,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (
+        status IN ('active', 'resolved')
+    ),
+    photo_path TEXT,
+    created_at TEXT NOT NULL DEFAULT (
+        strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    )
+);
+
+CREATE INDEX IF NOT EXISTS idx_plants_chat_alive
+    ON plants(chat_id, is_alive);
+CREATE INDEX IF NOT EXISTS idx_plants_parent
+    ON plants(parent_id);
+CREATE INDEX IF NOT EXISTS idx_reminders_due
+    ON reminders(status, due_at);
+CREATE INDEX IF NOT EXISTS idx_reminders_plant
+    ON reminders(plant_id, status);
+CREATE INDEX IF NOT EXISTS idx_health_logs_plant
+    ON health_logs(plant_id, status, created_at);
+"""
+
+
+def _casefold(value: Any) -> Any:
+    """Unicode-aware replacement for SQLite's ASCII-only lower()."""
+    return value.casefold() if isinstance(value, str) else value
+
+
+@contextmanager
+def connect(
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> Iterator[sqlite3.Connection]:
+    """Open a connection, commit on success, roll back on error, and close."""
+    conn = sqlite3.connect(str(db_path), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.create_function("casefold", 1, _casefold, deterministic=True)
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
+    """Create the database file and schema if they do not exist yet."""
+    if str(db_path) != ":memory:":
+        Path(db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+    with connect(db_path) as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(SCHEMA)
+
+
+def utc_now_iso() -> str:
+    """Return the current UTC time as ``YYYY-MM-DDTHH:MM:SSZ``."""
+    return datetime.now(timezone.utc).strftime(_TIMESTAMP_FORMAT)
+
+
+def normalize_timestamp(
+    value: datetime | str, *, field_name: str = "timestamp"
+) -> str:
+    """Convert an ISO 8601 value or datetime to a UTC ``...Z`` string."""
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text:
+            raise ValueError(f"{field_name} must not be empty")
+        if text.endswith(("Z", "z")):
+            text = f"{text[:-1]}+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError as exc:
+            raise ValueError(
+                f"{field_name} must be an ISO 8601 timestamp: {value!r}"
+            ) from exc
+    else:
+        raise TypeError(f"{field_name} must be a datetime or ISO 8601 string")
+
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime(_TIMESTAMP_FORMAT)
+
+
+def _require_non_empty_text(value: Any, *, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be a non-empty string")
+    return value.strip()
+
+
+def _require_plant(conn: sqlite3.Connection, plant_id: int) -> sqlite3.Row:
+    row = conn.execute(
+        "SELECT id, chat_id FROM plants WHERE id = ?", (plant_id,)
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Plant {plant_id} does not exist")
+    return row
+
+
+def _validate_parent_id(
+    conn: sqlite3.Connection,
+    chat_id: int,
+    parent_id: int,
+    *,
+    plant_id: int | None = None,
+) -> None:
+    if plant_id is not None and parent_id == plant_id:
+        raise ValueError("A plant cannot be its own parent")
+
+    parent = conn.execute(
+        "SELECT id, chat_id FROM plants WHERE id = ?", (parent_id,)
+    ).fetchone()
+    if parent is None:
+        raise ValueError(f"Parent plant {parent_id} does not exist")
+    if parent["chat_id"] != chat_id:
+        raise ValueError("Parent plant belongs to a different chat")
+
+    if plant_id is not None:
+        seen = {plant_id}
+        current: int | None = parent_id
+        while current is not None:
+            if current in seen:
+                raise ValueError("parent_id would create a cycle")
+            seen.add(current)
+            ancestor = conn.execute(
+                "SELECT parent_id FROM plants WHERE id = ?", (current,)
+            ).fetchone()
+            current = ancestor["parent_id"] if ancestor is not None else None
+
+
+def _prepare_plant_values(
+    conn: sqlite3.Connection,
+    chat_id: int,
+    fields: dict[str, Any],
+    *,
+    plant_id: int | None = None,
+) -> dict[str, Any]:
+    prepared: dict[str, Any] = {}
+    for key, value in fields.items():
+        if key in PLANT_TIMESTAMP_COLUMNS and value is not None:
+            value = normalize_timestamp(value, field_name=key)
+        if key == "parent_id" and value is not None:
+            _validate_parent_id(conn, chat_id, value, plant_id=plant_id)
+        prepared[key] = value
+    return prepared
+
+
+def _reject_unknown_fields(fields: dict[str, Any], allowed: frozenset[str]) -> None:
+    unknown = set(fields) - allowed
+    if unknown:
+        names = ", ".join(sorted(unknown))
+        raise ValueError(f"Unknown or read-only field(s): {names}")
+
+
+# ---------------------------------------------------------------------------
+# Plants
+# ---------------------------------------------------------------------------
+
+
+def create_plant(
+    chat_id: int,
+    nickname: str,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    **fields: Any,
+) -> int:
+    """Create a plant and return its id. Only nickname and chat_id are required."""
+    nickname = _require_non_empty_text(nickname, field_name="nickname")
+    _reject_unknown_fields(fields, PLANT_WRITABLE_COLUMNS)
+
+    with connect(db_path) as conn:
+        values = _prepare_plant_values(conn, chat_id, fields)
+        columns = ["chat_id", "nickname", *values.keys()]
+        params = [chat_id, nickname, *values.values()]
+        placeholders = ", ".join("?" for _ in columns)
+        cur = conn.execute(
+            f"INSERT INTO plants ({', '.join(columns)}) VALUES ({placeholders})",
+            params,
+        )
+        return int(cur.lastrowid)
+
+
+def get_plant(
+    plant_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[str, Any] | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM plants WHERE id = ?", (plant_id,)
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+
+def list_plants(
+    chat_id: int,
+    *,
+    include_archived: bool = False,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    query = "SELECT * FROM plants WHERE chat_id = ?"
+    if not include_archived:
+        query += " AND is_alive = 1"
+    query += " ORDER BY is_alive DESC, nickname COLLATE NOCASE ASC, id ASC"
+    with connect(db_path) as conn:
+        return [dict(row) for row in conn.execute(query, (chat_id,)).fetchall()]
+
+
+def find_plants_by_name(
+    chat_id: int,
+    name: str,
+    *,
+    include_archived: bool = False,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Find plants by nickname (case-insensitive), falling back to scientific name."""
+    if not isinstance(name, str) or not name.strip():
+        return []
+    name_key = name.strip().casefold()
+    alive_filter = "" if include_archived else " AND is_alive = 1"
+
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT * FROM plants
+            WHERE chat_id = ?{alive_filter}
+              AND casefold(trim(nickname)) = ?
+            ORDER BY is_alive DESC, id ASC
+            """,
+            (chat_id, name_key),
+        ).fetchall()
+        if not rows:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM plants
+                WHERE chat_id = ?{alive_filter}
+                  AND scientific_name IS NOT NULL
+                  AND casefold(trim(scientific_name)) = ?
+                ORDER BY is_alive DESC, id ASC
+                """,
+                (chat_id, name_key),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def find_plant_by_name(
+    chat_id: int,
+    name: str,
+    *,
+    include_archived: bool = False,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> dict[str, Any] | None:
+    """Return exactly one matching plant, or None. Raises if the name is ambiguous."""
+    matches = find_plants_by_name(
+        chat_id, name, include_archived=include_archived, db_path=db_path
+    )
+    if not matches:
+        return None
+    if len(matches) > 1:
+        raise ValueError(f"Multiple plants match the name {name!r}")
+    return matches[0]
+
+
+def update_plant(
+    plant_id: int,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    **fields: Any,
+) -> bool:
+    """Update allowed plant fields. Returns False only if the plant does not exist."""
+    _reject_unknown_fields(fields, PLANT_UPDATE_COLUMNS)
+
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT id, chat_id FROM plants WHERE id = ?", (plant_id,)
+        ).fetchone()
+        if row is None:
+            return False
+        if not fields:
+            return True
+
+        if "nickname" in fields:
+            fields["nickname"] = _require_non_empty_text(
+                fields["nickname"], field_name="nickname"
+            )
+        values = _prepare_plant_values(
+            conn, row["chat_id"], fields, plant_id=plant_id
+        )
+        assignments = ", ".join(f"{column} = ?" for column in values)
+        conn.execute(
+            f"UPDATE plants SET {assignments} WHERE id = ?",
+            [*values.values(), plant_id],
+        )
+        return True
+
+
+def mark_watered(
+    plant_id: int,
+    watered_at: datetime | str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> dict[str, Any] | None:
+    """Set last_watered_at and return the updated plant, or None if missing."""
+    timestamp = (
+        utc_now_iso()
+        if watered_at is None
+        else normalize_timestamp(watered_at, field_name="watered_at")
+    )
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE plants SET last_watered_at = ? WHERE id = ?",
+            (timestamp, plant_id),
+        )
+        if cur.rowcount == 0:
+            return None
+        row = conn.execute(
+            "SELECT * FROM plants WHERE id = ?", (plant_id,)
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+
+def archive_plant(
+    plant_id: int,
+    reason: str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> bool:
+    """Archive a plant and close its active reminders."""
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            """
+            UPDATE plants
+            SET is_alive = 0, archive_reason = ?
+            WHERE id = ?
+            """,
+            (reason, plant_id),
+        )
+        if cur.rowcount == 0:
+            return False
+        conn.execute(
+            """
+            UPDATE reminders
+            SET status = 'done'
+            WHERE plant_id = ? AND status IN ('pending', 'snoozed')
+            """,
+            (plant_id,),
+        )
+        return True
+
+
+# ---------------------------------------------------------------------------
+# Reminders
+# ---------------------------------------------------------------------------
+
+
+def create_reminder(
+    plant_id: int,
+    due_at: datetime | str,
+    note: str | None = None,
+    *,
+    status: str = "pending",
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    """Create an active reminder and return its id."""
+    if status not in ACTIVE_REMINDER_STATUSES:
+        raise ValueError(
+            f"New reminders must be pending or snoozed, not {status!r}"
+        )
+    due_iso = normalize_timestamp(due_at, field_name="due_at")
+    with connect(db_path) as conn:
+        _require_plant(conn, plant_id)
+        cur = conn.execute(
+            """
+            INSERT INTO reminders (plant_id, due_at, status, note)
+            VALUES (?, ?, ?, ?)
+            """,
+            (plant_id, due_iso, status, note),
+        )
+        return int(cur.lastrowid)
+
+
+def get_reminder(
+    reminder_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[str, Any] | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM reminders WHERE id = ?", (reminder_id,)
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+
+def get_active_reminders(
+    plant_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> list[dict[str, Any]]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM reminders
+            WHERE plant_id = ? AND status IN ('pending', 'snoozed')
+            ORDER BY due_at ASC, id ASC
+            """,
+            (plant_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def get_due_reminders(
+    now: datetime | str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Return due active reminders for living, unmuted plants."""
+    now_iso = (
+        utc_now_iso()
+        if now is None
+        else normalize_timestamp(now, field_name="now")
+    )
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT r.*
+            FROM reminders AS r
+            JOIN plants AS p ON p.id = r.plant_id
+            WHERE r.status IN ('pending', 'snoozed')
+              AND r.due_at <= ?
+              AND p.is_alive = 1
+              AND p.is_muted = 0
+            ORDER BY r.due_at ASC, r.id ASC
+            """,
+            (now_iso,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+def reschedule_reminder(
+    reminder_id: int,
+    new_due_at: datetime | str,
+    note: str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> bool:
+    """Snooze an active reminder to a new time.
+
+    If ``note`` is not None, it replaces the existing note; otherwise the
+    existing note is kept. Returns False if the reminder does not exist.
+    """
+    due_iso = normalize_timestamp(new_due_at, field_name="new_due_at")
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT status FROM reminders WHERE id = ?", (reminder_id,)
+        ).fetchone()
+        if row is None:
+            return False
+        if row["status"] not in ACTIVE_REMINDER_STATUSES:
+            raise ValueError(
+                f"Only active reminders can be rescheduled; status is {row['status']!r}"
+            )
+        if note is None:
+            conn.execute(
+                "UPDATE reminders SET due_at = ?, status = 'snoozed' WHERE id = ?",
+                (due_iso, reminder_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE reminders
+                SET due_at = ?, status = 'snoozed', note = ?
+                WHERE id = ?
+                """,
+                (due_iso, note, reminder_id),
+            )
+        return True
+
+
+def reschedule_next_reminder(
+    plant_id: int,
+    new_due_at: datetime | str,
+    note: str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    """Move the earliest active reminder of a plant, or create a snoozed one."""
+    due_iso = normalize_timestamp(new_due_at, field_name="new_due_at")
+    with connect(db_path) as conn:
+        _require_plant(conn, plant_id)
+        row = conn.execute(
+            """
+            SELECT id FROM reminders
+            WHERE plant_id = ? AND status IN ('pending', 'snoozed')
+            ORDER BY due_at ASC, id ASC
+            LIMIT 1
+            """,
+            (plant_id,),
+        ).fetchone()
+        if row is not None:
+            reminder_id = int(row["id"])
+            if note is None:
+                conn.execute(
+                    "UPDATE reminders SET due_at = ?, status = 'snoozed' WHERE id = ?",
+                    (due_iso, reminder_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE reminders
+                    SET due_at = ?, status = 'snoozed', note = ?
+                    WHERE id = ?
+                    """,
+                    (due_iso, note, reminder_id),
+                )
+            return reminder_id
+
+        cur = conn.execute(
+            """
+            INSERT INTO reminders (plant_id, due_at, status, note)
+            VALUES (?, ?, 'snoozed', ?)
+            """,
+            (plant_id, due_iso, note),
+        )
+        return int(cur.lastrowid)
+
+
+def set_reminder_status(
+    reminder_id: int,
+    status: str,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> bool:
+    if status not in REMINDER_STATUSES:
+        allowed = ", ".join(sorted(REMINDER_STATUSES))
+        raise ValueError(f"status must be one of: {allowed}")
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE reminders SET status = ? WHERE id = ?",
+            (status, reminder_id),
+        )
+        return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Health logs
+# ---------------------------------------------------------------------------
+
+
+def create_health_log(
+    plant_id: int,
+    symptom: str,
+    diagnosis: str | None = None,
+    treatment: str | None = None,
+    photo_path: str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    symptom = _require_non_empty_text(symptom, field_name="symptom")
+    with connect(db_path) as conn:
+        _require_plant(conn, plant_id)
+        cur = conn.execute(
+            """
+            INSERT INTO health_logs
+                (plant_id, symptom, diagnosis, treatment, photo_path)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (plant_id, symptom, diagnosis, treatment, photo_path),
+        )
+        return int(cur.lastrowid)
+
+
+def get_health_log(
+    log_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[str, Any] | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM health_logs WHERE id = ?", (log_id,)
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+
+def list_health_logs(
+    plant_id: int,
+    *,
+    status: str | None = None,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    if status is not None and status not in HEALTH_STATUSES:
+        allowed = ", ".join(sorted(HEALTH_STATUSES))
+        raise ValueError(f"status must be one of: {allowed}")
+    query = "SELECT * FROM health_logs WHERE plant_id = ?"
+    params: list[Any] = [plant_id]
+    if status is not None:
+        query += " AND status = ?"
+        params.append(status)
+    query += " ORDER BY created_at DESC, id DESC"
+    with connect(db_path) as conn:
+        return [dict(row) for row in conn.execute(query, params).fetchall()]
+
+
+def update_health_log(
+    log_id: int,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+    **fields: Any,
+) -> bool:
+    _reject_unknown_fields(fields, HEALTH_WRITABLE_COLUMNS)
+
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT id FROM health_logs WHERE id = ?", (log_id,)
+        ).fetchone()
+        if row is None:
+            return False
+        if not fields:
+            return True
+
+        if "symptom" in fields:
+            fields["symptom"] = _require_non_empty_text(
+                fields["symptom"], field_name="symptom"
+            )
+        if "status" in fields and fields["status"] not in HEALTH_STATUSES:
+            allowed = ", ".join(sorted(HEALTH_STATUSES))
+            raise ValueError(f"status must be one of: {allowed}")
+
+        assignments = ", ".join(f"{column} = ?" for column in fields)
+        conn.execute(
+            f"UPDATE health_logs SET {assignments} WHERE id = ?",
+            [*fields.values(), log_id],
+        )
+        return True
+
+
+def resolve_health_log(
+    log_id: int,
+    treatment: str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> bool:
+    with connect(db_path) as conn:
+        if treatment is None:
+            cur = conn.execute(
+                "UPDATE health_logs SET status = 'resolved' WHERE id = ?",
+                (log_id,),
+            )
+        else:
+            cur = conn.execute(
+                """
+                UPDATE health_logs
+                SET status = 'resolved', treatment = ?
+                WHERE id = ?
+                """,
+                (treatment, log_id),
+            )
+        return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# GDPR / chat deletion
+# ---------------------------------------------------------------------------
+
+
+def delete_chat_data(
+    chat_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[str, Any]:
+    """Delete all rows for a chat and return counts plus photo paths to remove.
+
+    Photo files are not touched here. Callers should unlink the returned
+    ``photo_paths`` after this function succeeds.
+    """
+    with connect(db_path) as conn:
+        plant_rows = conn.execute(
+            "SELECT id, latest_photo_path FROM plants WHERE chat_id = ?",
+            (chat_id,),
+        ).fetchall()
+        if not plant_rows:
+            return {
+                "plants": 0,
+                "reminders": 0,
+                "health_logs": 0,
+                "photo_paths": [],
+            }
+
+        plant_ids = [int(row["id"]) for row in plant_rows]
+        placeholders = ", ".join("?" for _ in plant_ids)
+        reminder_count = conn.execute(
+            f"SELECT COUNT(*) FROM reminders WHERE plant_id IN ({placeholders})",
+            plant_ids,
+        ).fetchone()[0]
+        health_rows = conn.execute(
+            f"SELECT photo_path FROM health_logs WHERE plant_id IN ({placeholders})",
+            plant_ids,
+        ).fetchall()
+
+        photo_paths = {
+            row["latest_photo_path"]
+            for row in plant_rows
+            if row["latest_photo_path"]
+        }
+        photo_paths.update(
+            row["photo_path"] for row in health_rows if row["photo_path"]
+        )
+
+        cur = conn.execute("DELETE FROM plants WHERE chat_id = ?", (chat_id,))
+        return {
+            "plants": cur.rowcount,
+            "reminders": int(reminder_count),
+            "health_logs": len(health_rows),
+            "photo_paths": sorted(photo_paths),
+        }
+
+
+if __name__ == "__main__":
+    init_db()
+    print(f"Datenbank initialisiert: {DEFAULT_DB_PATH}")
