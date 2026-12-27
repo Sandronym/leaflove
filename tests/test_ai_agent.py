@@ -1,0 +1,689 @@
+"""Tests for ai_agent.py with a fake Gemini client (no network needed)."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from google.genai import types
+
+from ai_agent import (
+    DEFAULT_MODEL,
+    DISCLAIMER,
+    MAX_HISTORY_TURNS,
+    PlantBuddyAgent,
+    effective_watering_interval_days,
+    format_reminder_fallback,
+)
+from db import (
+    create_plant,
+    create_reminder,
+    get_active_reminders,
+    get_plant,
+    get_reminder,
+    init_db,
+    list_health_logs,
+    list_plants,
+)
+
+SUMMER_NOW = datetime(2026, 7, 15, 10, 0, tzinfo=timezone.utc)  # 12:00 CEST
+WINTER_NOW = datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc)  # 11:00 CET
+
+
+def text_response(text: str) -> types.GenerateContentResponse:
+    return types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                content=types.Content(
+                    role="model", parts=[types.Part(text=text)]
+                )
+            )
+        ]
+    )
+
+
+def function_call_response(
+    name: str, args: dict[str, Any]
+) -> types.GenerateContentResponse:
+    return types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                content=types.Content(
+                    role="model",
+                    parts=[
+                        types.Part(
+                            function_call=types.FunctionCall(name=name, args=args)
+                        )
+                    ],
+                )
+            )
+        ]
+    )
+
+
+class FakeModels:
+    def __init__(self, responses: list[Any]) -> None:
+        self.responses = list(responses)
+        self.requests: list[dict[str, Any]] = []
+
+    async def generate_content(self, *, model, contents, config):
+        self.requests.append(
+            {"model": model, "contents": list(contents), "config": config}
+        )
+        if not self.responses:
+            raise AssertionError("Fake Gemini ran out of responses")
+        item = self.responses.pop(0)
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+
+class FakeClient:
+    def __init__(self, responses: list[Any]) -> None:
+        self.models = FakeModels(responses)
+        self.aio = SimpleNamespace(models=self.models)
+
+
+class AgentTestBase(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self._tmp.name) / "test.db"
+        init_db(self.db_path)
+        self.chat = 42
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def make_agent(
+        self, responses: list[Any], *, now: datetime = SUMMER_NOW
+    ) -> tuple[PlantBuddyAgent, FakeClient]:
+        backend = FakeClient(responses)
+        agent = PlantBuddyAgent(
+            client=backend,
+            timezone_name="Europe/Berlin",
+            db_path=self.db_path,
+            now_provider=lambda: now,
+        )
+        return agent, backend
+
+    def seed_plant(self, nickname: str = "Brian", **fields: Any) -> dict[str, Any]:
+        plant_id = create_plant(
+            self.chat, nickname, db_path=self.db_path, **fields
+        )
+        plant = get_plant(plant_id, db_path=self.db_path)
+        assert plant is not None
+        return plant
+
+
+class EffectiveIntervalTests(unittest.TestCase):
+    def test_winter_factor_rounds_half_up_and_never_below_one_day(self) -> None:
+        plant = {"water_interval_days": 5, "winter_interval_factor": 1.5}
+        self.assertEqual(
+            effective_watering_interval_days(plant, datetime(2026, 12, 1).date()),
+            8,
+        )
+        self.assertEqual(
+            effective_watering_interval_days(plant, datetime(2026, 7, 1).date()),
+            5,
+        )
+
+        tiny = {"water_interval_days": 1, "winter_interval_factor": 0.3}
+        self.assertEqual(
+            effective_watering_interval_days(tiny, datetime(2026, 1, 15).date()),
+            1,
+        )
+        self.assertIsNone(
+            effective_watering_interval_days(
+                {"water_interval_days": None}, datetime(2026, 1, 1).date()
+            )
+        )
+        # Missing factor behaves like 1.0.
+        self.assertEqual(
+            effective_watering_interval_days(
+                {"water_interval_days": 7}, datetime(2026, 2, 1).date()
+            ),
+            7,
+        )
+
+
+class HandleTextTests(AgentTestBase):
+    async def test_create_plant_tool_roundtrip_and_history(self) -> None:
+        agent, backend = self.make_agent(
+            [
+                function_call_response(
+                    "create_plant",
+                    {
+                        "nickname": "Farn",
+                        "scientific_name": "Nephrolepis exaltata",
+                        "room": "Bad",
+                        "light_level": "halbschattig",
+                        "water_amount_ml": 200,
+                        "water_interval_days": 3,
+                        "winter_interval_factor": 1.5,
+                        "is_near_heater": True,
+                        "has_drainage": False,
+                        "pot_size_cm": 12.5,
+                        "toxicity_pets": "ungiftig",
+                        "persona_prompt": "Du bist Farn, ein fröhlicher kleiner Farn.",
+                    },
+                ),
+                text_response("Farn ist eingezogen! Die nächste Erinnerung kommt am 18.07."),
+            ]
+        )
+
+        reply = await agent.handle_text(
+            self.chat, "Lege Farn im Bad an, alle 3 Tage gießen."
+        )
+
+        self.assertEqual(
+            reply.text, "Farn ist eingezogen! Die nächste Erinnerung kommt am 18.07."
+        )
+        self.assertEqual(reply.tools_used, ["create_plant"])
+        self.assertEqual(len(backend.models.requests), 2)
+
+        first = backend.models.requests[0]
+        self.assertEqual(first["model"], DEFAULT_MODEL)
+        self.assertIsNotNone(first["config"].tools)
+        self.assertTrue(first["config"].automatic_function_calling.disable)
+        self.assertIn("Aktuelle Ortszeit", first["config"].system_instruction)
+        self.assertEqual(len(first["contents"]), 1)
+
+        second = backend.models.requests[1]
+        self.assertEqual(len(second["contents"]), 3)
+        tool_part = second["contents"][2].parts[0]
+        self.assertEqual(tool_part.function_response.name, "create_plant")
+        tool_result = tool_part.function_response.response
+        self.assertTrue(tool_result["ok"])
+        self.assertEqual(
+            tool_result["next_reminder_local"], "2026-07-18T09:00:00+02:00"
+        )
+
+        plants = list_plants(self.chat, db_path=self.db_path)
+        self.assertEqual([p["nickname"] for p in plants], ["Farn"])
+        plant = plants[0]
+        self.assertEqual(plant["room"], "Bad")
+        self.assertEqual(plant["water_interval_days"], 3)
+        self.assertEqual(plant["winter_interval_factor"], 1.5)
+        self.assertEqual(plant["water_amount_ml"], 200)
+        self.assertEqual(plant["is_near_heater"], 1)
+        self.assertEqual(plant["has_drainage"], 0)
+        self.assertEqual(plant["toxicity_pets"], "ungiftig")
+
+        reminders = get_active_reminders(plant["id"], db_path=self.db_path)
+        self.assertEqual(len(reminders), 1)
+        self.assertEqual(reminders[0]["due_at"], "2026-07-18T07:00:00Z")
+        self.assertEqual(reminders[0]["status"], "pending")
+
+        history = agent._history_contents(self.chat)
+        self.assertEqual([c.role for c in history], ["user", "model"])
+        self.assertEqual(history[0].parts[0].text, "Lege Farn im Bad an, alle 3 Tage gießen.")
+        self.assertEqual(history[1].parts[0].text, reply.text)
+
+        # The next message includes the remembered exchange.
+        agent._client.models.responses.append(text_response("Gern!"))
+        await agent.handle_text(self.chat, "Danke!")
+        third = agent._client.models.requests[2]
+        self.assertEqual(len(third["contents"]), 3)
+        self.assertEqual(third["contents"][0].parts[0].text, history[0].parts[0].text)
+
+    async def test_tool_errors_are_sent_back_to_model(self) -> None:
+        self.seed_plant("Brian")
+        agent, backend = self.make_agent(
+            [
+                function_call_response(
+                    "mark_watered", {"plant_name": "Nichtda"}
+                ),
+                text_response("Eine Pflanze mit dem Namen finde ich nicht."),
+            ]
+        )
+
+        reply = await agent.handle_text(self.chat, "Gieß Nichtda.")
+
+        self.assertEqual(
+            reply.text, "Eine Pflanze mit dem Namen finde ich nicht."
+        )
+        self.assertEqual(reply.tools_used, ["mark_watered"])
+        tool_result = (
+            backend.models.requests[1]["contents"][2]
+            .parts[0]
+            .function_response.response
+        )
+        self.assertFalse(tool_result["ok"])
+        self.assertIn("Keine lebende Pflanze", tool_result["error"])
+
+    async def test_health_log_tool_adds_disclaimer_and_stores_log(self) -> None:
+        plant = self.seed_plant("Brian")
+        agent, _ = self.make_agent(
+            [
+                function_call_response(
+                    "log_health_issue",
+                    {
+                        "plant_name": "Brian",
+                        "symptom": "gelbe Blätter",
+                        "diagnosis": "Überwässerung",
+                        "treatment": "Weniger gießen und Drainage prüfen",
+                    },
+                ),
+                text_response(
+                    "Die gelben Blätter kommen wahrscheinlich von zu viel Wasser."
+                ),
+            ]
+        )
+
+        reply = await agent.handle_text(self.chat, "Brian hat gelbe Blätter.")
+
+        self.assertIn(DISCLAIMER, reply.text)
+        self.assertTrue(reply.text.endswith(DISCLAIMER))
+        self.assertEqual(reply.tools_used, ["log_health_issue"])
+        logs = list_health_logs(plant["id"], db_path=self.db_path)
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["symptom"], "gelbe Blätter")
+        self.assertEqual(logs[0]["diagnosis"], "Überwässerung")
+
+    async def test_toxicity_answer_gets_disclaimer_once(self) -> None:
+        agent, _ = self.make_agent(
+            [
+                text_response("Brian ist giftig für Katzen."),
+                text_response("Brian ist giftig – eine KI-Einschätzung ohne Gewähr."),
+            ]
+        )
+        reply = await agent.handle_text(self.chat, "Ist Brian giftig?")
+        self.assertIn(DISCLAIMER, reply.text)
+        self.assertEqual(reply.text.count("ohne Gewähr"), 1)
+        self.assertEqual(reply.tools_used, [])
+
+        second = await agent.handle_text(self.chat, "Sicher?")
+        self.assertEqual(second.text.count("ohne Gewähr"), 1)
+        self.assertNotIn(DISCLAIMER, second.text)
+
+    async def test_history_is_capped_and_can_be_cleared(self) -> None:
+        responses = [text_response(f"Antwort {i}") for i in range(1, 9)]
+        agent, backend = self.make_agent(responses)
+
+        for i in range(1, 9):
+            await agent.handle_text(self.chat, f"Frage {i}")
+
+        history = agent._history_contents(self.chat)
+        self.assertEqual(len(history), MAX_HISTORY_TURNS * 2)
+        self.assertEqual(history[0].parts[0].text, "Frage 3")
+        self.assertEqual(history[-2].parts[0].text, "Frage 8")
+        self.assertEqual(backend.models.requests[-1]["contents"][0].parts[0].text, "Frage 2")
+
+        agent.clear_history(self.chat)
+        self.assertEqual(agent._history_contents(self.chat), [])
+
+        agent.record_reminder(self.chat, "Hallo, ich bin Brian!")
+        recorded = agent._history_contents(self.chat)
+        self.assertEqual([c.role for c in recorded], ["user", "model"])
+        self.assertIn("Interner Hinweis", recorded[0].parts[0].text)
+        self.assertIn("Hallo, ich bin Brian!", recorded[0].parts[0].text)
+        self.assertEqual(recorded[1].parts[0].text, "Hallo, ich bin Brian!")
+
+        backend.models.responses.append(text_response("Gern!"))
+        await agent.handle_text(self.chat, "Danke")
+        contents = backend.models.requests[-1]["contents"]
+        self.assertEqual(len(contents), 3)
+        self.assertIn("Hallo, ich bin Brian!", contents[1].parts[0].text)
+
+    async def test_empty_text_does_not_call_gemini(self) -> None:
+        agent, backend = self.make_agent([])
+        reply = await agent.handle_text(self.chat, "   ")
+        self.assertTrue(reply.text)
+        self.assertEqual(reply.tools_used, [])
+        self.assertEqual(backend.models.requests, [])
+
+
+class ToolTests(AgentTestBase):
+    async def test_mark_watered_applies_winter_factor_and_replaces_reminder(
+        self,
+    ) -> None:
+        plant = self.seed_plant(
+            "Brian", water_interval_days=7, winter_interval_factor=1.5
+        )
+        old_pending = create_reminder(
+            plant["id"],
+            datetime(2026, 12, 11, 8, 0, tzinfo=timezone.utc),
+            db_path=self.db_path,
+        )
+        old_snoozed = create_reminder(
+            plant["id"],
+            datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc),
+            status="snoozed",
+            db_path=self.db_path,
+        )
+        agent, _ = self.make_agent([], now=WINTER_NOW)
+
+        result = agent._execute_tool(
+            self.chat, "mark_watered", {"plant_name": "brian"}
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["interval_used_days"], 11)
+        self.assertEqual(
+            result["watered_at_local"], "2026-12-10T11:00:00+01:00"
+        )
+        self.assertEqual(
+            result["next_reminder_local"], "2026-12-21T09:00:00+01:00"
+        )
+        updated = get_plant(plant["id"], db_path=self.db_path)
+        assert updated is not None
+        self.assertEqual(updated["last_watered_at"], "2026-12-10T10:00:00Z")
+
+        self.assertEqual(
+            get_reminder(old_pending, db_path=self.db_path)["status"], "done"
+        )
+        self.assertEqual(
+            get_reminder(old_snoozed, db_path=self.db_path)["status"], "done"
+        )
+        active = get_active_reminders(plant["id"], db_path=self.db_path)
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]["due_at"], "2026-12-21T08:00:00Z")
+        self.assertEqual(active[0]["status"], "pending")
+
+    async def test_mark_watered_without_interval_closes_reminders_only(self) -> None:
+        plant = self.seed_plant("Brian")
+        old = create_reminder(
+            plant["id"],
+            datetime(2026, 7, 16, 7, 0, tzinfo=timezone.utc),
+            db_path=self.db_path,
+        )
+        agent, _ = self.make_agent([], now=SUMMER_NOW)
+
+        result = agent._execute_tool(
+            self.chat, "mark_watered", {"plant_name": "Brian"}
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertIsNone(result["next_reminder_local"])
+        self.assertIn("Kein Gießintervall", result["hinweis"])
+        self.assertEqual(
+            get_reminder(old, db_path=self.db_path)["status"], "done"
+        )
+        self.assertEqual(
+            get_active_reminders(plant["id"], db_path=self.db_path), []
+        )
+
+    async def test_create_plant_validation_parent_and_duplicate(self) -> None:
+        agent, _ = self.make_agent([], now=SUMMER_NOW)
+
+        created = agent._execute_tool(
+            self.chat, "create_plant", {"nickname": "Farn"}
+        )
+        self.assertTrue(created["ok"])
+        self.assertIsNone(created["next_reminder_local"])
+        self.assertIn("Kein Gießintervall", created["hinweis"])
+        farn = list_plants(self.chat, db_path=self.db_path)[0]
+        self.assertEqual(
+            get_active_reminders(farn["id"], db_path=self.db_path), []
+        )
+
+        duplicate = agent._execute_tool(
+            self.chat, "create_plant", {"nickname": "farn"}
+        )
+        self.assertFalse(duplicate["ok"])
+        self.assertIn("existiert bereits", duplicate["error"])
+
+        child = agent._execute_tool(
+            self.chat,
+            "create_plant",
+            {"nickname": "Farn 2", "parent_name": "Farn"},
+        )
+        self.assertTrue(child["ok"])
+        child_plant = next(
+            p
+            for p in list_plants(self.chat, db_path=self.db_path)
+            if p["nickname"] == "Farn 2"
+        )
+        self.assertEqual(child_plant["parent_id"], farn["id"])
+
+        invalid_cases = [
+            ({"nickname": "  "}, "Name"),
+            ({"nickname": "X", "water_interval_days": 0}, "water_interval_days"),
+            ({"nickname": "X", "fertilizer_interval_days": -2}, "fertilizer_interval_days"),
+            ({"nickname": "X", "winter_interval_factor": 0}, "winter_interval_factor"),
+            ({"nickname": "X", "water_amount_ml": -1}, "water_amount_ml"),
+            ({"nickname": "X", "pot_size_cm": -0.5}, "pot_size_cm"),
+            ({"nickname": "X", "water_interval_days": "viel"}, "water_interval_days"),
+            ({"nickname": "X", "verbosity": "laut"}, "verbosity"),
+            ({"nickname": "X", "parent_name": "Nope"}, "Keine lebende Pflanze"),
+        ]
+        for args, expected in invalid_cases:
+            result = agent._execute_tool(self.chat, "create_plant", args)
+            self.assertFalse(result["ok"], msg=str(args))
+            self.assertIn(expected, result["error"], msg=str(args))
+        self.assertEqual(
+            [p["nickname"] for p in list_plants(self.chat, db_path=self.db_path)],
+            ["Farn", "Farn 2"],
+        )
+
+    async def test_reschedule_reminder_local_naive_and_validation(self) -> None:
+        plant = self.seed_plant("Brian", water_interval_days=7)
+        create_reminder(
+            plant["id"],
+            datetime(2026, 7, 16, 7, 0, tzinfo=timezone.utc),
+            db_path=self.db_path,
+        )
+        agent, _ = self.make_agent([], now=SUMMER_NOW)
+
+        result = agent._execute_tool(
+            self.chat,
+            "reschedule_reminder",
+            {"plant_name": "Brian", "new_datetime_iso": "2026-07-15T18:00:00"},
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            result["new_reminder_local"], "2026-07-15T18:00:00+02:00"
+        )
+        self.assertEqual(result["new_reminder_utc"], "2026-07-15T16:00:00Z")
+        reminder = get_reminder(result["reminder_id"], db_path=self.db_path)
+        assert reminder is not None
+        self.assertEqual(reminder["status"], "snoozed")
+        self.assertEqual(reminder["due_at"], "2026-07-15T16:00:00Z")
+
+        past = agent._execute_tool(
+            self.chat,
+            "reschedule_reminder",
+            {
+                "plant_name": "Brian",
+                "new_datetime_iso": "2026-07-15T09:00:00+02:00",
+            },
+        )
+        self.assertFalse(past["ok"])
+        self.assertIn("Vergangenheit", past["error"])
+
+        malformed = agent._execute_tool(
+            self.chat,
+            "reschedule_reminder",
+            {"plant_name": "Brian", "new_datetime_iso": "morgen Abend"},
+        )
+        self.assertFalse(malformed["ok"])
+        self.assertIn("ISO-8601", malformed["error"])
+
+        # A plant without an active reminder gets a new snoozed one.
+        other = self.seed_plant("Neu")
+        created = agent._execute_tool(
+            self.chat,
+            "reschedule_reminder",
+            {
+                "plant_name": "Neu",
+                "new_datetime_iso": "2026-07-16T09:00:00+02:00",
+            },
+        )
+        self.assertTrue(created["ok"])
+        active = get_active_reminders(other["id"], db_path=self.db_path)
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]["status"], "snoozed")
+        self.assertEqual(active[0]["due_at"], "2026-07-16T07:00:00Z")
+
+    async def test_ambiguous_and_unknown_plant_names_rejected(self) -> None:
+        self.seed_plant("Brian", scientific_name="Monstera deliciosa")
+        self.seed_plant("Bruno", scientific_name="Monstera deliciosa")
+        agent, _ = self.make_agent([], now=SUMMER_NOW)
+
+        ambiguous = agent._execute_tool(
+            self.chat,
+            "mark_watered",
+            {"plant_name": "Monstera deliciosa"},
+        )
+        self.assertFalse(ambiguous["ok"])
+        self.assertIn("Mehrere Pflanzen", ambiguous["error"])
+
+        unknown = agent._execute_tool(
+            self.chat, "mark_watered", {"plant_name": "Nichtda"}
+        )
+        self.assertFalse(unknown["ok"])
+        self.assertIn("Keine lebende Pflanze", unknown["error"])
+
+        unknown_tool = agent._execute_tool(self.chat, "gibt_es_nicht", {})
+        self.assertFalse(unknown_tool["ok"])
+        self.assertIn("Unbekanntes Werkzeug", unknown_tool["error"])
+
+    async def test_vacation_report_groups_rooms_and_interval_issues(self) -> None:
+        self.seed_plant(
+            "Aloe",
+            room="Wohnzimmer",
+            water_interval_days=10,
+            last_watered_at="2026-07-13T10:00:00Z",
+        )
+        self.seed_plant(
+            "Basilikum",
+            water_interval_days=2,
+            last_watered_at="2026-07-10T10:00:00Z",
+        )
+        self.seed_plant(
+            "Farn",
+            room="Bad",
+            water_interval_days=5,
+            last_watered_at="2026-07-15T10:00:00Z",
+        )
+        self.seed_plant(
+            "Kaktus",
+            room="Wohnzimmer",
+            water_interval_days=30,
+            last_watered_at="2026-07-15T10:00:00Z",
+        )
+        self.seed_plant("Orchidee", room="Bad")
+        self.seed_plant(
+            "Zimmer",
+            room="   ",
+            water_interval_days=3,
+            last_watered_at="2026-07-15T10:00:00Z",
+        )
+        agent, _ = self.make_agent([], now=SUMMER_NOW)
+
+        report = agent._execute_tool(
+            self.chat, "get_vacation_report", {"days": 14}
+        )
+
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["days"], 14)
+        self.assertEqual(
+            list(report["groups"].keys()), ["Bad", "Wohnzimmer", "Ohne Raum"]
+        )
+        self.assertEqual(
+            [p["nickname"] for p in report["groups"]["Bad"]], ["Farn"]
+        )
+        self.assertEqual(
+            report["groups"]["Bad"][0]["due_dates"],
+            ["2026-07-20", "2026-07-25"],
+        )
+        self.assertFalse(report["groups"]["Bad"][0]["overdue"])
+
+        aloe = report["groups"]["Wohnzimmer"][0]
+        self.assertEqual(aloe["nickname"], "Aloe")
+        self.assertFalse(aloe["overdue"])
+        self.assertEqual(aloe["due_dates"], ["2026-07-23"])
+
+        no_room = report["groups"]["Ohne Raum"]
+        self.assertEqual([p["nickname"] for p in no_room], ["Basilikum", "Zimmer"])
+        basil = no_room[0]
+        self.assertTrue(basil["overdue"])
+        self.assertIn("Jetzt", basil["note"])
+        self.assertEqual(
+            basil["due_dates"],
+            [
+                "2026-07-17",
+                "2026-07-19",
+                "2026-07-21",
+                "2026-07-23",
+                "2026-07-25",
+                "2026-07-27",
+                "2026-07-29",
+            ],
+        )
+        self.assertEqual(no_room[1]["due_dates"][0], "2026-07-18")
+        self.assertEqual(no_room[1]["due_dates"], ["2026-07-18", "2026-07-21", "2026-07-24", "2026-07-27"])
+
+        self.assertEqual(report["without_interval"], ["Orchidee"])
+        self.assertEqual(report["not_due"], ["Kaktus"])
+
+        for bad_days, expected in ((0, "1 und 365"), (366, "1 und 365"), ("x", "ganze Zahl"), (None, "fehlt")):
+            result = agent._execute_tool(
+                self.chat, "get_vacation_report", {"days": bad_days}
+            )
+            self.assertFalse(result["ok"], msg=str(bad_days))
+            self.assertIn(expected, result["error"], msg=str(bad_days))
+
+    async def test_vacation_report_applies_winter_factor(self) -> None:
+        self.seed_plant(
+            "Wolke",
+            water_interval_days=7,
+            winter_interval_factor=1.5,
+            last_watered_at="2026-12-10T10:00:00Z",
+        )
+        agent, _ = self.make_agent([], now=WINTER_NOW)
+
+        short = agent._execute_tool(
+            self.chat, "get_vacation_report", {"days": 10}
+        )
+        self.assertEqual(short["groups"], {})
+        self.assertEqual(short["not_due"], ["Wolke"])
+
+        long = agent._execute_tool(
+            self.chat, "get_vacation_report", {"days": 12}
+        )
+        entry = long["groups"]["Ohne Raum"][0]
+        self.assertEqual(entry["interval_used_days"], 11)
+        self.assertEqual(entry["due_dates"], ["2026-12-21"])
+
+
+class ReminderGenerationTests(AgentTestBase):
+    async def test_generate_reminder_uses_persona_without_tools(self) -> None:
+        agent, backend = self.make_agent([text_response('"Durst! 💧"')])
+        plant = {
+            "nickname": "Brian",
+            "scientific_name": "Monstera deliciosa",
+            "persona_prompt": "Du bist Brian, leicht dramatisch und liebevoll.",
+            "verbosity": "kurz",
+        }
+
+        text = await agent.generate_reminder(plant, {"id": 1})
+
+        self.assertEqual(text, "Durst! 💧")
+        request = backend.models.requests[0]
+        self.assertIsNone(request["config"].tools)
+        self.assertIn("leicht dramatisch", request["config"].system_instruction)
+        self.assertIn("Brian", request["config"].system_instruction)
+
+    async def test_generate_reminder_falls_back_on_error_or_empty(self) -> None:
+        plant = {"nickname": "Brian", "scientific_name": "Monstera deliciosa"}
+        fallback = format_reminder_fallback(plant)
+        self.assertIn("Hallo, ich bin Brian!", fallback)
+        self.assertIn("Wasser", fallback)
+
+        failing_agent, _ = self.make_agent([RuntimeError("Gemini down")])
+        with self.assertLogs("plantbuddy.ai_agent", level="ERROR"):
+            text = await failing_agent.generate_reminder(plant, {"id": 1})
+        self.assertEqual(text, fallback)
+
+        empty_agent, _ = self.make_agent([text_response("   ")])
+        text = await empty_agent.generate_reminder(plant, {"id": 1})
+        self.assertEqual(text, fallback)
+
+
+if __name__ == "__main__":
+    unittest.main()

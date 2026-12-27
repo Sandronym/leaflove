@@ -661,6 +661,22 @@ def reschedule_next_reminder(
         return int(cur.lastrowid)
 
 
+def close_active_reminders(
+    plant_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> int:
+    """Mark all pending/snoozed reminders of a plant as done; return the count."""
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            """
+            UPDATE reminders
+            SET status = 'done'
+            WHERE plant_id = ? AND status IN ('pending', 'snoozed')
+            """,
+            (plant_id,),
+        )
+        return cur.rowcount
+
+
 def set_reminder_status(
     reminder_id: int,
     status: str,

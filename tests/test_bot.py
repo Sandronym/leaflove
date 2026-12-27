@@ -6,13 +6,22 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
+from telegram.constants import ChatAction
+
+from ai_agent import AgentReply, format_reminder_fallback
 from bot import (
     TEST_PLANT_NICKNAME,
     TEST_PLANT_SCIENCE_NAME,
     _delete_photo_files,
+    delete_my_data_command,
     ensure_test_plant,
     format_reminder,
+    photo_message,
+    send_due_reminders,
+    text_message,
 )
 from db import (
     archive_plant,
@@ -131,6 +140,133 @@ class BotHelperTests(unittest.TestCase):
         self.assertEqual(removed, 1)
         self.assertFalse(inside.exists())
         self.assertTrue(outside.exists())
+
+
+class FakeMessage:
+    def __init__(self, text: str | None = "Hallo") -> None:
+        self.text = text
+        self.replies: list[str] = []
+
+    async def reply_text(self, text: str) -> None:
+        self.replies.append(text)
+
+
+class FakeBot:
+    def __init__(self) -> None:
+        self.actions: list[tuple[int, str]] = []
+        self.messages: list[tuple[int, str]] = []
+
+    async def send_chat_action(self, *, chat_id, action) -> None:
+        self.actions.append((chat_id, action))
+
+    async def send_message(self, *, chat_id, text) -> None:
+        self.messages.append((chat_id, text))
+
+
+def make_update(message: FakeMessage, chat_id: int = 42):
+    return SimpleNamespace(
+        effective_message=message,
+        effective_chat=SimpleNamespace(id=chat_id),
+    )
+
+
+def make_context(agent, bot: FakeBot | None = None):
+    return SimpleNamespace(
+        application=SimpleNamespace(bot_data={"agent": agent}),
+        bot=bot or FakeBot(),
+    )
+
+
+class BotHandlerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_text_message_replies_via_agent_with_typing_action(self) -> None:
+        agent = SimpleNamespace(
+            handle_text=AsyncMock(return_value=AgentReply("Hallo zurück!"))
+        )
+        bot = FakeBot()
+        message = FakeMessage("Wie geht es Brian?")
+        context = make_context(agent, bot)
+
+        await text_message(make_update(message), context)
+
+        self.assertEqual(message.replies, ["Hallo zurück!"])
+        self.assertEqual(bot.actions, [(42, ChatAction.TYPING)])
+        agent.handle_text.assert_awaited_once_with(42, "Wie geht es Brian?")
+
+    async def test_text_message_handles_agent_errors(self) -> None:
+        agent = SimpleNamespace(
+            handle_text=AsyncMock(side_effect=RuntimeError("Gemini down"))
+        )
+        message = FakeMessage("Hallo")
+        with self.assertLogs("plantbuddy.bot", level="ERROR"):
+            await text_message(make_update(message), make_context(agent))
+        self.assertEqual(len(message.replies), 1)
+        self.assertIn("KI-Anbindung", message.replies[0])
+
+    async def test_photo_message_points_to_step_four(self) -> None:
+        message = FakeMessage(None)
+        await photo_message(make_update(message), make_context(None))
+        self.assertEqual(len(message.replies), 1)
+        self.assertIn("Schritt 4", message.replies[0])
+
+    async def test_delete_my_data_clears_agent_history(self) -> None:
+        agent = SimpleNamespace(clear_history=MagicMock())
+        message = FakeMessage()
+        result = {
+            "plants": 1,
+            "reminders": 1,
+            "health_logs": 0,
+            "photo_paths": [],
+        }
+        with (
+            patch("bot.delete_chat_data", return_value=result),
+            patch("bot._delete_photo_files", return_value=0),
+        ):
+            await delete_my_data_command(
+                make_update(message), make_context(agent)
+            )
+        agent.clear_history.assert_called_once_with(42)
+        self.assertIn("gelöscht", message.replies[0])
+
+    async def test_send_due_reminders_uses_agent_and_records_reminder(self) -> None:
+        reminder = {"id": 5, "plant_id": 9}
+        plant = {"id": 9, "chat_id": 42, "nickname": "Brian"}
+        agent = SimpleNamespace(
+            generate_reminder=AsyncMock(return_value="Ich bin durstig!"),
+            record_reminder=MagicMock(),
+        )
+        bot = FakeBot()
+        context = make_context(agent, bot)
+        with (
+            patch("bot.get_due_reminders", return_value=[reminder]),
+            patch("bot.get_plant", return_value=plant),
+            patch("bot.set_reminder_status") as set_status,
+        ):
+            await send_due_reminders(context)
+        self.assertEqual(bot.messages, [(42, "Ich bin durstig!")])
+        set_status.assert_called_once_with(5, "done")
+        agent.generate_reminder.assert_awaited_once_with(plant, reminder)
+        agent.record_reminder.assert_called_once_with(42, "Ich bin durstig!")
+
+    async def test_send_due_reminders_falls_back_when_agent_fails(self) -> None:
+        reminder = {"id": 5, "plant_id": 9}
+        plant = {"id": 9, "chat_id": 42, "nickname": "Brian"}
+        agent = SimpleNamespace(
+            generate_reminder=AsyncMock(side_effect=RuntimeError("Gemini down")),
+            record_reminder=MagicMock(),
+        )
+        bot = FakeBot()
+        context = make_context(agent, bot)
+        fallback = format_reminder_fallback(plant, reminder)
+        with (
+            patch("bot.get_due_reminders", return_value=[reminder]),
+            patch("bot.get_plant", return_value=plant),
+            patch("bot.set_reminder_status") as set_status,
+            self.assertLogs("plantbuddy.bot", level="ERROR"),
+        ):
+            await send_due_reminders(context)
+        self.assertEqual(bot.messages, [(42, fallback)])
+        set_status.assert_called_once_with(5, "done")
+        agent.record_reminder.assert_called_once_with(42, fallback)
 
 
 if __name__ == "__main__":

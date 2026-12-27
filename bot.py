@@ -1,4 +1,4 @@
-"""Minimal PlantBuddy Telegram bot (Step 2: /start, Brian, JobQueue; no AI yet)."""
+"""PlantBuddy Telegram bot (Step 3: Gemini agent, tools, reminders)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 from telegram import BotCommand, Update
+from telegram.constants import ChatAction
 from telegram.error import Forbidden, TelegramError
 from telegram.ext import (
     Application,
@@ -20,6 +21,7 @@ from telegram.ext import (
     filters,
 )
 
+from ai_agent import DEFAULT_MODEL, PlantBuddyAgent, format_reminder_fallback
 from db import (
     DEFAULT_DB_PATH,
     create_plant,
@@ -96,15 +98,16 @@ def ensure_test_plant(
 
 
 def format_reminder(plant: dict[str, Any], reminder: dict[str, Any]) -> str:
-    """Format a Step-2 reminder as a fixed first-person plant message.
+    """Fallback reminder text when Gemini is not available."""
+    return format_reminder_fallback(plant, reminder)
 
-    Gemini will replace this template in Step 3, using persona_prompt.
-    """
-    del reminder  # Reserved for richer templates in the AI step.
-    return (
-        f"🌿 Hallo, ich bin {plant['nickname']}!\n\n"
-        "Meine Erde fühlt sich trocken an – ich hätte jetzt gern Wasser. 💧"
-    )
+
+def _get_agent(context: ContextTypes.DEFAULT_TYPE) -> PlantBuddyAgent | None:
+    application = getattr(context, "application", None)
+    bot_data = getattr(application, "bot_data", None)
+    if not bot_data:
+        return None
+    return bot_data.get("agent")
 
 
 def _delete_photo_files(
@@ -169,7 +172,6 @@ async def start_command(
 async def delete_my_data_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
-    del context
     message = update.effective_message
     chat = update.effective_chat
     if message is None or chat is None:
@@ -184,6 +186,10 @@ async def delete_my_data_command(
             "Das Löschen hat nicht geklappt. Bitte versuche es gleich noch einmal."
         )
         return
+
+    agent = _get_agent(context)
+    if agent is not None:
+        agent.clear_history(chat.id)
 
     if result["plants"] == 0:
         await message.reply_text(
@@ -203,7 +209,43 @@ async def delete_my_data_command(
     )
 
 
-async def not_yet_ai_message(
+async def text_message(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    message = update.effective_message
+    chat = update.effective_chat
+    if message is None or chat is None or message.text is None:
+        return
+
+    agent = _get_agent(context)
+    if agent is None:
+        await message.reply_text(
+            "Die KI-Anbindung ist gerade nicht verfügbar. "
+            "Bitte versuche es gleich noch einmal."
+        )
+        return
+
+    try:
+        await context.bot.send_chat_action(
+            chat_id=chat.id, action=ChatAction.TYPING
+        )
+    except TelegramError:
+        logger.debug("Could not send typing action", exc_info=True)
+
+    try:
+        reply = await agent.handle_text(chat.id, message.text)
+    except Exception:
+        logger.exception("Agent failed while handling text in chat %s", chat.id)
+        await message.reply_text(
+            "Entschuldige, meine KI-Anbindung hat gerade ein Problem. "
+            "Bitte versuche es gleich noch einmal."
+        )
+        return
+
+    await message.reply_text(reply.text)
+
+
+async def photo_message(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     del context
@@ -211,8 +253,8 @@ async def not_yet_ai_message(
     if message is None:
         return
     await message.reply_text(
-        "Das habe ich verstanden – die KI-Anbindung kommt aber erst in Schritt 3.\n\n"
-        "Für den Test jetzt: /start legt Brian an, /delete_my_data setzt alles zurück."
+        "Fotos kann ich mir noch nicht ansehen – die Foto-Diagnose kommt in "
+        "Schritt 4. 📷\n\nBeschreib mir das Problem gern erst einmal in Textform."
     )
 
 
@@ -224,6 +266,7 @@ async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
         logger.exception("Could not load due reminders")
         return
 
+    agent = _get_agent(context)
     for reminder in reminders:
         reminder_id = reminder["id"]
         try:
@@ -235,10 +278,19 @@ async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
             set_reminder_status(reminder_id, "done")
             continue
 
+        text = format_reminder(plant, reminder)
+        if agent is not None:
+            try:
+                text = await agent.generate_reminder(plant, reminder)
+            except Exception:
+                logger.exception(
+                    "Agent reminder generation failed; using fallback"
+                )
+
         try:
             await context.bot.send_message(
                 chat_id=plant["chat_id"],
-                text=format_reminder(plant, reminder),
+                text=text,
             )
         except Forbidden:
             logger.warning(
@@ -260,6 +312,8 @@ async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
         except Exception:
             logger.exception("Could not mark reminder %s as done", reminder_id)
         else:
+            if agent is not None:
+                agent.record_reminder(plant["chat_id"], text)
             logger.info(
                 "Sent reminder %s for plant %s to chat %s",
                 reminder_id,
@@ -296,7 +350,9 @@ async def post_init(application: Application) -> None:
         logger.warning("Could not register bot commands", exc_info=True)
 
 
-def build_application(token: str) -> Application:
+def build_application(
+    token: str, agent: PlantBuddyAgent | None = None
+) -> Application:
     application = (
         Application.builder()
         .token(token)
@@ -315,11 +371,13 @@ def build_application(token: str) -> Application:
     application.add_handler(
         CommandHandler("delete_my_data", delete_my_data_command)
     )
+    if agent is not None:
+        application.bot_data["agent"] = agent
     application.add_handler(
-        MessageHandler(
-            (filters.TEXT | filters.PHOTO) & ~filters.COMMAND,
-            not_yet_ai_message,
-        )
+        MessageHandler(filters.PHOTO & ~filters.COMMAND, photo_message)
+    )
+    application.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, text_message)
     )
     application.add_error_handler(error_handler)
 
@@ -352,6 +410,11 @@ def main() -> None:
         raise SystemExit(
             "TELEGRAM_BOT_TOKEN fehlt in .env – bitte eintragen und erneut starten."
         )
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise SystemExit(
+            "GEMINI_API_KEY fehlt in .env – bitte eintragen und erneut starten."
+        )
 
     timezone_name = os.getenv("BOT_TIMEZONE", "Europe/Berlin").strip()
     timezone_name = timezone_name or "Europe/Berlin"
@@ -362,10 +425,15 @@ def main() -> None:
             f"BOT_TIMEZONE ist ungültig: {timezone_name!r}"
         ) from exc
 
+    model = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     init_db()
-    application = build_application(token)
+    agent = PlantBuddyAgent(api_key, timezone_name=timezone_name, model=model)
+    application = build_application(token, agent=agent)
     logger.info(
-        "PlantBuddy startet (Zeitzone %s, DB %s)", timezone_name, DEFAULT_DB_PATH
+        "PlantBuddy startet (Gemini %s, Zeitzone %s, DB %s)",
+        model,
+        timezone_name,
+        DEFAULT_DB_PATH,
     )
     application.run_polling(allowed_updates=Update.ALL_TYPES)
 
