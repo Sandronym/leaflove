@@ -49,6 +49,7 @@ PLANT_COLUMNS = (
     "toxicity_pets",
     "toxicity_kids",
     "persona_prompt",
+    "persona_key",
     "verbosity",
     "is_muted",
     "latest_photo_path",
@@ -112,6 +113,7 @@ CREATE TABLE IF NOT EXISTS plants (
     toxicity_pets TEXT NOT NULL DEFAULT 'unbekannt',
     toxicity_kids TEXT NOT NULL DEFAULT 'unbekannt',
     persona_prompt TEXT,
+    persona_key TEXT,
     verbosity TEXT NOT NULL DEFAULT 'normal' CHECK (
         verbosity IN ('kurz', 'normal', 'ausführlich')
     ),
@@ -147,6 +149,16 @@ CREATE TABLE IF NOT EXISTS health_logs (
     )
 );
 
+CREATE TABLE IF NOT EXISTS plant_photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
+    photo_path TEXT NOT NULL CHECK (length(trim(photo_path)) > 0),
+    note TEXT,
+    created_at TEXT NOT NULL DEFAULT (
+        strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    )
+);
+
 CREATE INDEX IF NOT EXISTS idx_plants_chat_alive
     ON plants(chat_id, is_alive);
 CREATE INDEX IF NOT EXISTS idx_plants_parent
@@ -157,6 +169,8 @@ CREATE INDEX IF NOT EXISTS idx_reminders_plant
     ON reminders(plant_id, status);
 CREATE INDEX IF NOT EXISTS idx_health_logs_plant
     ON health_logs(plant_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_plant_photos_plant
+    ON plant_photos(plant_id, created_at, id);
 """
 
 
@@ -185,6 +199,19 @@ def connect(
         conn.close()
 
 
+def _ensure_column(
+    conn: sqlite3.Connection,
+    table: str,
+    column: str,
+    definition: str,
+) -> None:
+    existing = {
+        row["name"] for row in conn.execute(f"PRAGMA table_info({table})")
+    }
+    if column not in existing:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
 def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
     """Create the database file and schema if they do not exist yet."""
     if str(db_path) != ":memory:":
@@ -192,6 +219,8 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
     with connect(db_path) as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        # Lightweight migrations for databases created by earlier steps.
+        _ensure_column(conn, "plants", "persona_key", "TEXT")
 
 
 def utc_now_iso() -> str:
@@ -695,6 +724,64 @@ def set_reminder_status(
 
 
 # ---------------------------------------------------------------------------
+# Plant photos
+# ---------------------------------------------------------------------------
+
+
+def add_plant_photo(
+    plant_id: int,
+    photo_path: str,
+    note: str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    """Store a photo in the plant timeline and update ``latest_photo_path``."""
+    photo_path = _require_non_empty_text(photo_path, field_name="photo_path")
+    if note is not None:
+        note = note.strip() or None
+    with connect(db_path) as conn:
+        _require_plant(conn, plant_id)
+        cur = conn.execute(
+            """
+            INSERT INTO plant_photos (plant_id, photo_path, note)
+            VALUES (?, ?, ?)
+            """,
+            (plant_id, photo_path, note),
+        )
+        conn.execute(
+            "UPDATE plants SET latest_photo_path = ? WHERE id = ?",
+            (photo_path, plant_id),
+        )
+        return int(cur.lastrowid)
+
+
+def get_plant_photo(
+    photo_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> dict[str, Any] | None:
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM plant_photos WHERE id = ?", (photo_id,)
+        ).fetchone()
+        return dict(row) if row is not None else None
+
+
+def list_plant_photos(
+    plant_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> list[dict[str, Any]]:
+    """Return all photos of a plant in chronological order."""
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM plant_photos
+            WHERE plant_id = ?
+            ORDER BY created_at ASC, id ASC
+            """,
+            (plant_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+# ---------------------------------------------------------------------------
 # Health logs
 # ---------------------------------------------------------------------------
 
@@ -844,6 +931,10 @@ def delete_chat_data(
             f"SELECT photo_path FROM health_logs WHERE plant_id IN ({placeholders})",
             plant_ids,
         ).fetchall()
+        plant_photo_rows = conn.execute(
+            f"SELECT photo_path FROM plant_photos WHERE plant_id IN ({placeholders})",
+            plant_ids,
+        ).fetchall()
 
         photo_paths = {
             row["latest_photo_path"]
@@ -852,6 +943,11 @@ def delete_chat_data(
         }
         photo_paths.update(
             row["photo_path"] for row in health_rows if row["photo_path"]
+        )
+        photo_paths.update(
+            row["photo_path"]
+            for row in plant_photo_rows
+            if row["photo_path"]
         )
 
         cur = conn.execute("DELETE FROM plants WHERE chat_id = ?", (chat_id,))

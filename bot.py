@@ -1,20 +1,27 @@
-"""PlantBuddy Telegram bot (Step 3: Gemini agent, tools, reminders)."""
+"""PlantBuddy Telegram bot (Step 4: Gemini, photos, personas, reminders)."""
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
-from telegram import BotCommand, Update
+from telegram import (
+    BotCommand,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Update,
+)
 from telegram.constants import ChatAction
 from telegram.error import Forbidden, TelegramError
 from telegram.ext import (
     Application,
+    CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
@@ -24,14 +31,24 @@ from telegram.ext import (
 from ai_agent import DEFAULT_MODEL, PlantBuddyAgent, format_reminder_fallback
 from db import (
     DEFAULT_DB_PATH,
+    add_plant_photo,
     create_plant,
     create_reminder,
     delete_chat_data,
+    find_plants_by_name,
     get_due_reminders,
     get_plant,
     init_db,
+    list_plant_photos,
     list_plants,
     set_reminder_status,
+)
+from personas import PERSONAS
+from photo_store import (
+    PhotoProcessingError,
+    compress_photo,
+    resolve_photo_path,
+    save_photo_file,
 )
 
 logger = logging.getLogger("plantbuddy.bot")
@@ -41,6 +58,8 @@ TEST_PLANT_NICKNAME = "Brian"
 TEST_PLANT_SCIENCE_NAME = "Monstera deliciosa"
 TEST_REMINDER_DELAY_SECONDS = 60
 REMINDER_CHECK_INTERVAL_SECONDS = 10
+PENDING_PHOTOS_KEY = "pending_photos"
+MAX_TIMELINE_PHOTOS = 30
 
 TEST_PLANT_PERSONA = (
     "Du bist Brian, eine leicht dramatische, aber liebevolle Monstera deliciosa. "
@@ -85,6 +104,7 @@ def ensure_test_plant(
         fertilizer_interval_days=30,
         toxicity_pets="giftig",
         toxicity_kids="giftig",
+        persona_key="dramatisch",
         persona_prompt=TEST_PLANT_PERSONA,
         verbosity="normal",
     )
@@ -102,12 +122,75 @@ def format_reminder(plant: dict[str, Any], reminder: dict[str, Any]) -> str:
     return format_reminder_fallback(plant, reminder)
 
 
-def _get_agent(context: ContextTypes.DEFAULT_TYPE) -> PlantBuddyAgent | None:
+def _get_bot_data(
+    context: ContextTypes.DEFAULT_TYPE,
+) -> dict[str, Any] | None:
     application = getattr(context, "application", None)
-    bot_data = getattr(application, "bot_data", None)
+    return getattr(application, "bot_data", None)
+
+
+def _get_agent(context: ContextTypes.DEFAULT_TYPE) -> PlantBuddyAgent | None:
+    bot_data = _get_bot_data(context)
     if not bot_data:
         return None
     return bot_data.get("agent")
+
+
+def _pending_photos(
+    context: ContextTypes.DEFAULT_TYPE,
+) -> dict[int, dict[str, Any]]:
+    bot_data = _get_bot_data(context)
+    if bot_data is None:
+        return {}
+    return bot_data.setdefault(PENDING_PHOTOS_KEY, {})
+
+
+def find_plant_from_caption(
+    plants: Sequence[dict[str, Any]], caption: str
+) -> dict[str, Any] | None:
+    """Return the single plant explicitly named in the caption, else None."""
+    if not caption or not plants:
+        return None
+    caption_cf = caption.casefold()
+    matches: list[tuple[dict[str, Any], str]] = []
+    for plant in plants:
+        best = ""
+        for name in (plant.get("nickname"), plant.get("scientific_name")):
+            if not isinstance(name, str):
+                continue
+            needle = name.strip().casefold()
+            if not needle:
+                continue
+            pattern = r"(?<!\w)" + re.escape(needle) + r"(?!\w)"
+            if re.search(pattern, caption_cf) and len(needle) > len(best):
+                best = needle
+        if best:
+            matches.append((plant, best))
+    if not matches:
+        return None
+    # "Farn 2" should win over "Farn" when both match the same caption.
+    filtered = [
+        plant
+        for plant, name in matches
+        if not any(
+            name != other_name and name in other_name
+            for _, other_name in matches
+        )
+    ]
+    unique = {plant["id"]: plant for plant in filtered}
+    if len(unique) == 1:
+        return next(iter(unique.values()))
+    return None
+
+
+def _format_photo_date(created_at: str, timezone_name: str) -> str:
+    try:
+        moment = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return moment.astimezone(ZoneInfo(timezone_name)).strftime("%d.%m.%Y")
+    except (ValueError, Exception):
+        return created_at[:10]
 
 
 def _delete_photo_files(
@@ -190,6 +273,11 @@ async def delete_my_data_command(
     agent = _get_agent(context)
     if agent is not None:
         agent.clear_history(chat.id)
+    bot_data = _get_bot_data(context)
+    if bot_data is not None:
+        pending = bot_data.get(PENDING_PHOTOS_KEY)
+        if isinstance(pending, dict):
+            pending.pop(chat.id, None)
 
     if result["plants"] == 0:
         await message.reply_text(
@@ -245,17 +333,325 @@ async def text_message(
     await message.reply_text(reply.text)
 
 
+async def _process_plant_photo(
+    context: ContextTypes.DEFAULT_TYPE,
+    reply_target: Any,
+    chat_id: int,
+    plant: dict[str, Any],
+    file_id: str,
+    caption: str = "",
+    *,
+    base_dir: Path | None = None,
+) -> None:
+    """Download, compress, store and analyze one plant photo."""
+    try:
+        telegram_file = await context.bot.get_file(file_id)
+        raw = bytes(await telegram_file.download_as_bytearray())
+    except Exception:
+        logger.exception("Could not download photo for chat %s", chat_id)
+        await reply_target.reply_text(
+            "Das Foto konnte ich nicht herunterladen. Bitte versuch es noch einmal."
+        )
+        return
+
+    try:
+        jpeg = compress_photo(raw)
+    except PhotoProcessingError as exc:
+        await reply_target.reply_text(str(exc))
+        return
+
+    base = base_dir or BASE_DIR
+    try:
+        rel_path = save_photo_file(
+            jpeg, chat_id=chat_id, plant_id=plant["id"], base_dir=base
+        )
+    except OSError:
+        logger.exception("Could not save photo for plant %s", plant["id"])
+        await reply_target.reply_text(
+            "Das Foto konnte nicht gespeichert werden. Bitte versuch es gleich noch einmal."
+        )
+        return
+
+    try:
+        add_plant_photo(
+            plant["id"],
+            rel_path,
+            note=caption or None,
+            db_path=DEFAULT_DB_PATH,
+        )
+    except Exception:
+        logger.exception("Could not store photo metadata for plant %s", plant["id"])
+        _delete_photo_files([rel_path], base_dir=base)
+        await reply_target.reply_text(
+            "Das Foto konnte nicht gespeichert werden. Bitte versuch es gleich noch einmal."
+        )
+        return
+
+    agent = _get_agent(context)
+    if agent is None:
+        await reply_target.reply_text(
+            f"Das Foto für {plant['nickname']} ist gespeichert. Die KI-Analyse "
+            "ist gerade nicht verfügbar."
+        )
+        return
+
+    try:
+        reply = await agent.handle_photo(
+            chat_id, plant, jpeg, caption, photo_path=rel_path
+        )
+    except Exception:
+        logger.exception(
+            "Photo analysis failed for plant %s in chat %s",
+            plant["id"],
+            chat_id,
+        )
+        await reply_target.reply_text(
+            f"Das Foto für {plant['nickname']} ist gespeichert, aber die "
+            "Analyse hat gerade nicht geklappt. Bitte versuch es gleich noch einmal."
+        )
+        return
+
+    await reply_target.reply_text(reply.text)
+
+
 async def photo_message(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    message = update.effective_message
+    chat = update.effective_chat
+    if message is None or chat is None:
+        return
+    photos = getattr(message, "photo", None) or ()
+    if not photos:
+        return
+
+    try:
+        plants = list_plants(chat.id, db_path=DEFAULT_DB_PATH)
+    except Exception:
+        logger.exception("Could not load plants for photo in chat %s", chat.id)
+        await message.reply_text(
+            "Ich konnte deine Pflanzen gerade nicht laden. Bitte versuch es gleich noch einmal."
+        )
+        return
+
+    if not plants:
+        await message.reply_text(
+            "Ich kenne in diesem Chat noch keine Pflanze. Mit /start lege ich "
+            "Brian an – oder sag mir einfach, wie deine Pflanze heißt."
+        )
+        return
+
+    caption = (getattr(message, "caption", None) or "").strip()
+    file_id = photos[-1].file_id
+    target = find_plant_from_caption(plants, caption)
+    if len(plants) == 1:
+        target = plants[0]
+
+    if target is not None:
+        await _process_plant_photo(
+            context, message, chat.id, target, file_id, caption
+        )
+        return
+
+    pending = _pending_photos(context)
+    pending[chat.id] = {"file_id": file_id, "caption": caption}
+    buttons = [
+        [
+            InlineKeyboardButton(
+                plant["nickname"], callback_data=f"photo:{plant['id']}"
+            )
+        ]
+        for plant in plants[:20]
+    ]
+    await message.reply_text(
+        "Für welche Pflanze ist das Foto?",
+        reply_markup=InlineKeyboardMarkup(buttons),
+    )
+
+
+async def photo_choice_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    if query is None:
+        return
+    await query.answer()
+    message = query.message
+    chat = getattr(message, "chat", None) or update.effective_chat
+    if message is None or chat is None:
+        return
+    chat_id = chat.id
+    data = query.data or ""
+    pending_map = _pending_photos(context)
+    pending = pending_map.get(chat_id)
+    if pending is None or not data.startswith("photo:"):
+        await message.reply_text(
+            "Das Foto ist nicht mehr verfügbar. Bitte schick es einfach noch einmal."
+        )
+        return
+    try:
+        plant_id = int(data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        pending_map.pop(chat_id, None)
+        await message.reply_text(
+            "Das Foto ist nicht mehr verfügbar. Bitte schick es einfach noch einmal."
+        )
+        return
+
+    try:
+        plant = get_plant(plant_id, db_path=DEFAULT_DB_PATH)
+    except Exception:
+        logger.exception("Could not load plant %s for photo", plant_id)
+        await message.reply_text(
+            "Die Pflanze konnte gerade nicht geladen werden. Bitte versuch es noch einmal."
+        )
+        return
+    if (
+        plant is None
+        or plant["chat_id"] != chat_id
+        or not plant["is_alive"]
+    ):
+        pending_map.pop(chat_id, None)
+        await message.reply_text(
+            "Diese Pflanze gibt es nicht mehr. Bitte schick das Foto erneut."
+        )
+        return
+
+    pending_map.pop(chat_id, None)
+    try:
+        await query.edit_message_text(
+            f"📷 Foto wird {plant['nickname']} zugeordnet und analysiert …"
+        )
+    except TelegramError:
+        logger.debug("Could not edit photo choice message", exc_info=True)
+
+    await _process_plant_photo(
+        context,
+        message,
+        chat_id,
+        plant,
+        pending["file_id"],
+        pending.get("caption") or "",
+    )
+
+
+async def photos_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    message = update.effective_message
+    chat = update.effective_chat
+    if message is None or chat is None:
+        return
+    name = " ".join(getattr(context, "args", None) or []).strip()
+    try:
+        if name:
+            matches = find_plants_by_name(
+                chat.id, name, db_path=DEFAULT_DB_PATH
+            )
+            if not matches:
+                await message.reply_text(
+                    f"Keine lebende Pflanze namens '{name}' gefunden."
+                )
+                return
+            if len(matches) > 1:
+                names = ", ".join(p["nickname"] for p in matches)
+                await message.reply_text(
+                    f"Mehrere Pflanzen passen zu '{name}': {names}. "
+                    "Bitte schreib den genauen Namen, z. B. /fotos Brian."
+                )
+                return
+            plant = matches[0]
+        else:
+            plants = list_plants(chat.id, db_path=DEFAULT_DB_PATH)
+            if not plants:
+                await message.reply_text(
+                    "Für diesen Chat sind noch keine Pflanzen gespeichert."
+                )
+                return
+            if len(plants) > 1:
+                await message.reply_text(
+                    "Für welche Pflanze? Schreib z. B. /fotos Brian."
+                )
+                return
+            plant = plants[0]
+        photos = list_plant_photos(plant["id"], db_path=DEFAULT_DB_PATH)
+    except Exception:
+        logger.exception("Could not load photo timeline in chat %s", chat.id)
+        await message.reply_text(
+            "Die Fotos konnten gerade nicht geladen werden. Bitte versuch es noch einmal."
+        )
+        return
+
+    if not photos:
+        await message.reply_text(
+            f"Für {plant['nickname']} sind noch keine Fotos gespeichert. "
+            f"Schick mir einfach ein Foto von {plant['nickname']}."
+        )
+        return
+
+    selected = photos[-MAX_TIMELINE_PHOTOS:]
+    agent = _get_agent(context)
+    tz_name = (
+        getattr(agent, "timezone_name", None)
+        or os.getenv("BOT_TIMEZONE", "Europe/Berlin").strip()
+        or "Europe/Berlin"
+    )
+    sent = 0
+    for photo in selected:
+        path = resolve_photo_path(photo["photo_path"], base_dir=BASE_DIR)
+        if path is None:
+            logger.warning(
+                "Stored photo missing or unsafe: %s", photo["photo_path"]
+            )
+            continue
+        caption = (
+            f"{plant['nickname']} – "
+            f"{_format_photo_date(photo['created_at'], tz_name)}"
+        )
+        if photo.get("note"):
+            caption += f"\n{photo['note']}"
+        try:
+            with path.open("rb") as handle:
+                await message.reply_photo(photo=handle, caption=caption[:1024])
+            sent += 1
+        except TelegramError:
+            logger.exception("Could not send stored photo %s", photo["id"])
+        except OSError:
+            logger.exception(
+                "Could not read stored photo %s", photo["photo_path"]
+            )
+
+    if sent == 0:
+        await message.reply_text(
+            f"Die gespeicherten Fotos von {plant['nickname']} konnte ich nicht laden."
+        )
+    elif len(photos) > len(selected):
+        await message.reply_text(
+            f"… das waren die letzten {len(selected)} von {len(photos)} Fotos."
+        )
+
+
+async def personas_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     del context
     message = update.effective_message
     if message is None:
         return
-    await message.reply_text(
-        "Fotos kann ich mir noch nicht ansehen – die Foto-Diagnose kommt in "
-        "Schritt 4. 📷\n\nBeschreib mir das Problem gern erst einmal in Textform."
+    lines = ["Persönlichkeiten für deine Pflanzen:", ""]
+    lines.extend(
+        f"• {persona.key} – {persona.label}: {persona.description}"
+        for persona in PERSONAS
     )
+    lines.extend(
+        [
+            "",
+            "Neue Pflanzen bekommen automatisch eine zufällige Persönlichkeit.",
+            "Ändern geht per Nachricht, z. B. „Gib Brian die Persönlichkeit coach“ "
+            "oder „Brians Sprachstil: immer sehr förmlich und knapp“.",
+        ]
+    )
+    await message.reply_text("\n".join(lines))
 
 
 async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -341,6 +737,14 @@ async def post_init(application: Application) -> None:
                     "Bot starten und Brian als Testpflanze anlegen",
                 ),
                 BotCommand(
+                    "fotos",
+                    "Foto-Zeitverlauf einer Pflanze anzeigen (/fotos Name)",
+                ),
+                BotCommand(
+                    "personas",
+                    "Persönlichkeiten für Pflanzen anzeigen",
+                ),
+                BotCommand(
                     "delete_my_data",
                     "Alle Daten dieses Chats löschen",
                 ),
@@ -368,11 +772,18 @@ def build_application(
         .build()
     )
     application.add_handler(CommandHandler("start", start_command))
+    application.add_handler(CommandHandler("fotos", photos_command))
+    application.add_handler(CommandHandler("personas", personas_command))
     application.add_handler(
         CommandHandler("delete_my_data", delete_my_data_command)
     )
     if agent is not None:
         application.bot_data["agent"] = agent
+    application.add_handler(
+        CallbackQueryHandler(
+            photo_choice_callback, pattern=r"^photo:\d+$"
+        )
+    )
     application.add_handler(
         MessageHandler(filters.PHOTO & ~filters.COMMAND, photo_message)
     )

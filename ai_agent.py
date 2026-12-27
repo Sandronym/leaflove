@@ -1,4 +1,4 @@
-"""Gemini-powered PlantBuddy agent (Step 3: text, tools, reminders, vacation report).
+"""Gemini-powered PlantBuddy agent (Step 4: text, photos, personas, reminders).
 
 The agent keeps a short per-chat conversation history in memory. It uses manual
 function calling so every tool result passes through the validation helpers in
@@ -8,6 +8,7 @@ this module before the model sees it.
 from __future__ import annotations
 
 import logging
+import random
 import re
 from collections import deque
 from dataclasses import dataclass, field
@@ -29,10 +30,21 @@ from db import (
     get_active_reminders,
     get_plant,
     list_health_logs,
+    list_plant_photos,
     list_plants,
     mark_watered,
     normalize_timestamp,
     reschedule_next_reminder,
+    update_plant,
+)
+from personas import (
+    MAX_CUSTOM_PROMPT_LENGTH,
+    PERSONA_KEYS,
+    get_persona,
+    persona_catalog_text,
+    persona_label,
+    random_persona,
+    resolve_persona_prompt,
 )
 
 logger = logging.getLogger("plantbuddy.ai_agent")
@@ -70,7 +82,6 @@ _CREATE_STRING_FIELDS = (
     "fertilizer_type",
     "toxicity_pets",
     "toxicity_kids",
-    "persona_prompt",
 )
 _CREATE_INT_FIELDS = (
     "water_amount_ml",
@@ -134,7 +145,10 @@ def _build_tool() -> types.Tool:
             "Frage NICHT aktiv nach dem Raum: Übernimm room nur, wenn der Nutzer ihn erwähnt. "
             "Wenn ein Gießintervall bekannt oder für die Art üblich ist, setze water_interval_days; "
             "sonst frage vorher nach. toxicity_pets/toxicity_kids: 'giftig', 'ungiftig' oder 'unbekannt'. "
-            "parent_name nur angeben, wenn die neue Pflanze ein Ableger einer bestehenden Pflanze ist."
+            "parent_name nur angeben, wenn die neue Pflanze ein Ableger einer bestehenden Pflanze ist. "
+            "Persönlichkeit: Wenn der Nutzer eine nennt, setze persona_key; sonst 'random' oder leer "
+            "(PlantBuddy wählt dann zufällig eine Persönlichkeit aus dem Spektrum). Frage nicht "
+            "ungefragt nach der Persönlichkeit."
         ),
         parameters=types.Schema(
             type=t.OBJECT,
@@ -162,7 +176,12 @@ def _build_tool() -> types.Tool:
                 "fertilizer_interval_days": types.Schema(type=t.INTEGER, description="Düngeintervall in Tagen."),
                 "toxicity_pets": types.Schema(type=t.STRING, description="Giftigkeit für Haustiere: giftig, ungiftig oder unbekannt."),
                 "toxicity_kids": types.Schema(type=t.STRING, description="Giftigkeit für Kinder: giftig, ungiftig oder unbekannt."),
-                "persona_prompt": types.Schema(type=t.STRING, description="Kurze Persönlichkeitsbeschreibung der Pflanze für Erinnerungen."),
+                "persona_key": types.Schema(
+                    type=t.STRING,
+                    enum=[*PERSONA_KEYS, "random", "custom"],
+                    description="Gewünschte Persönlichkeit aus dem Spektrum, 'random' oder 'custom'.",
+                ),
+                "persona_prompt": types.Schema(type=t.STRING, description="Nur bei persona_key='custom': eigene Sprachmuster-Vorgabe."),
                 "verbosity": types.Schema(type=t.STRING, enum=["kurz", "normal", "ausführlich"], description="Länge der Erinnerungen."),
             },
             required=["nickname"],
@@ -236,6 +255,46 @@ def _build_tool() -> types.Tool:
         ),
     )
 
+    persona_decl = types.FunctionDeclaration(
+        name="set_plant_persona",
+        description=(
+            "Ändert die Persönlichkeit bzw. das Sprachmuster einer Pflanze. persona_key ist ein "
+            "Schlüssel aus dem Persönlichkeits-Spektrum, 'random' für eine zufällige neue Persönlichkeit "
+            "oder 'custom' zusammen mit custom_prompt für eine frei formulierte Vorgabe."
+        ),
+        parameters=types.Schema(
+            type=t.OBJECT,
+            properties={
+                "plant_name": types.Schema(type=t.STRING, description="Name der Pflanze."),
+                "persona_key": types.Schema(
+                    type=t.STRING,
+                    enum=[*PERSONA_KEYS, "random", "custom"],
+                    description="Persönlichkeit aus dem Spektrum, 'random' oder 'custom'.",
+                ),
+                "custom_prompt": types.Schema(
+                    type=t.STRING,
+                    description="Nur bei persona_key='custom': eigene Beschreibung des Sprachstils.",
+                ),
+            },
+            required=["plant_name", "persona_key"],
+        ),
+    )
+
+    photos_decl = types.FunctionDeclaration(
+        name="get_plant_photos",
+        description=(
+            "Listet die gespeicherten Fotos einer Pflanze chronologisch mit Aufnahmedatum und Notiz auf. "
+            "Für Bilder selbst verweist du auf den Befehl /fotos <Pflanzenname>."
+        ),
+        parameters=types.Schema(
+            type=t.OBJECT,
+            properties={
+                "plant_name": types.Schema(type=t.STRING, description="Name der Pflanze."),
+            },
+            required=["plant_name"],
+        ),
+    )
+
     return types.Tool(
         function_declarations=[
             create_plant_decl,
@@ -243,6 +302,8 @@ def _build_tool() -> types.Tool:
             reschedule_decl,
             vacation_decl,
             health_decl,
+            persona_decl,
+            photos_decl,
         ]
     )
 
@@ -324,6 +385,7 @@ class PlantBuddyAgent:
         db_path: str | Path = DEFAULT_DB_PATH,
         client: Any | None = None,
         now_provider: Callable[[], datetime] | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         self.timezone_name = timezone_name or "Europe/Berlin"
         self.tz = ZoneInfo(self.timezone_name)
@@ -336,6 +398,7 @@ class PlantBuddyAgent:
         else:
             self._client = client
         self._now_provider = now_provider
+        self._rng = rng or random.Random()
         self._tools = [_build_tool()]
         self._histories: dict[int, deque[list[types.Content]]] = {}
 
@@ -455,6 +518,8 @@ class PlantBuddyAgent:
             )
             if plant.get("is_muted"):
                 details.append("stummgeschaltet")
+            if plant.get("persona_key") or (plant.get("persona_prompt") or "").strip():
+                details.append(f"Persönlichkeit: {persona_label(plant)}")
             active_logs = list_health_logs(
                 plant["id"], status="active", db_path=self.db_path
             )
@@ -475,12 +540,13 @@ class PlantBuddyAgent:
             f"({self.timezone_name}, {now_local.isoformat(timespec='seconds')})"
         )
         plants_text = self._plant_context(chat_id)
+        persona_text = persona_catalog_text()
         return f"""Du bist PlantBuddy, ein warmer, kompetenter Zimmerpflanzen-Assistent in Telegram. Du sprichst Deutsch, freundlich und auf den Punkt (meist 2–5 Sätze), ohne unnötige Floskeln.
 
 Aktuelle Ortszeit: {now_text}.
 
 Werkzeuge:
-- Nutze die Werkzeuge, um Pflanzen anzulegen, Gießen zu markieren, Erinnerungen zu verschieben, den Urlaubsbericht zu holen und Gesundheitsprobleme zu protokollieren. Erfinde niemals Daten oder Werkzeugergebnisse.
+- Nutze die Werkzeuge, um Pflanzen anzulegen, Gießen zu markieren, Erinnerungen zu verschieben, den Urlaubsbericht zu holen, Gesundheitsprobleme zu protokollieren, Persönlichkeiten zu ändern und gespeicherte Fotos aufzulisten. Erfinde niemals Daten oder Werkzeugergebnisse.
 - Wenn ein Werkzeug ok=false liefert, erkläre das Problem kurz und frage nach, statt zu raten.
 - Wenn eine Pflanze nicht existiert oder mehrere zu einem Namen passen, frage nach. Rate nie bei mehrdeutigen Namen.
 
@@ -492,7 +558,12 @@ Regeln:
 - Nach dem Gießen: mark_watered setzt last_watered_at und plant die nächste Erinnerung. Bestätige kurz, wann die nächste Erinnerung fällig ist, falls das Werkzeug eine nennt.
 - Gesundheit und Giftigkeit: Nutze log_health_issue bei Symptomen. Ergänze bei Diagnosen und Aussagen zur Giftigkeit immer einen kurzen Hinweis wie „Das ist eine KI-Einschätzung ohne Gewähr.“
 - Wenn der Nutzer eine Erinnerung verschieben will, nutze reschedule_reminder.
+- Persönlichkeiten: Neue Pflanzen erhalten standardmäßig eine zufällige Persönlichkeit aus dem Spektrum. Nennt der Nutzer eine bestimmte Persönlichkeit, setze persona_key bei create_plant. Will der Nutzer die Persönlichkeit später ändern, nutze set_plant_persona (auch 'random' oder 'custom' mit custom_prompt). Liste die Optionen nur auf, wenn danach gefragt wird; auf den Befehl /personas kannst du hinweisen.
+- Fotos: Gespeicherte Fotos listet get_plant_photos; die Bilder selbst zeigt der Befehl /fotos <Pflanzenname>. Wenn du ein Foto beschreibst, beziehe dich nur auf das, was wirklich zu sehen ist, und rate nicht.
 - Als Assistent sprichst du normal mit dem Nutzer; in der Ich-Perspektive einer Pflanze formulierst du nur Erinnerungen oder Zitate.
+
+Persönlichkeits-Spektrum (persona_key):
+{persona_text}
 
 Pflanzen in diesem Chat:
 {plants_text}
@@ -539,10 +610,74 @@ Pflanzen in diesem Chat:
         text = (text or "").strip()
         if not text:
             return AgentReply("Schreib mir gern eine Nachricht zu deinen Pflanzen.")
+        return await self._run_turn(
+            chat_id, model_text=text, history_user_text=text
+        )
 
+    async def handle_photo(
+        self,
+        chat_id: int,
+        plant: dict[str, Any],
+        image_bytes: bytes,
+        caption: str = "",
+        *,
+        photo_path: str | None = None,
+    ) -> AgentReply:
+        caption = (caption or "").strip()
+        scientific = plant.get("scientific_name") or "Zimmerpflanze"
+        prompt_lines = [
+            (
+                f"Der Nutzer hat ein Foto geschickt, das der Pflanze "
+                f"{plant['nickname']} ({scientific}) zugeordnet ist."
+            ),
+            (
+                "Schau dir das Foto genau an: Beschreibe kurz, was du siehst, "
+                "bewerte den Zustand der Pflanze und gib konkrete, "
+                "alltagstaugliche Pflegetipps."
+            ),
+            (
+                f"Wenn dir ein Gesundheitsproblem auffällt, protokolliere es mit "
+                f"log_health_issue für {plant['nickname']} (Symptom, vorläufige "
+                "Diagnose, Behandlung)."
+            ),
+            (
+                "Wenn das Foto keine Pflanze zeigt oder die Zuordnung unklar ist, "
+                "sage das freundlich und rate nicht."
+            ),
+            "Antworte auf Deutsch, warm und kompakt (3–6 Sätze).",
+        ]
+        if caption:
+            prompt_lines.append(f"Bildunterschrift des Nutzers: {caption}")
+        history_user_text = (
+            f"[Foto gesendet] {caption}" if caption else "[Foto gesendet]"
+        )
+        return await self._run_turn(
+            chat_id,
+            model_text="\n".join(prompt_lines),
+            history_user_text=history_user_text,
+            image_bytes=image_bytes,
+            photo_path=photo_path,
+            force_disclaimer=True,
+        )
+
+    async def _run_turn(
+        self,
+        chat_id: int,
+        *,
+        model_text: str,
+        history_user_text: str,
+        image_bytes: bytes | None = None,
+        photo_path: str | None = None,
+        force_disclaimer: bool = False,
+    ) -> AgentReply:
         system_prompt = self._build_system_prompt(chat_id)
         contents = self._history_contents(chat_id)
-        contents.append(types.Content(role="user", parts=[types.Part(text=text)]))
+        parts = [types.Part(text=model_text)]
+        if image_bytes:
+            parts.append(
+                types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg")
+            )
+        contents.append(types.Content(role="user", parts=parts))
         tools_used: list[str] = []
         reply_text = ""
 
@@ -565,7 +700,9 @@ Pflanzen in diesem Chat:
                 name = call.name or ""
                 args = dict(call.args or {})
                 tools_used.append(name)
-                result = self._execute_tool(chat_id, name, args)
+                result = self._execute_tool(
+                    chat_id, name, args, photo_path=photo_path
+                )
                 part_kwargs: dict[str, Any] = {"name": name, "response": result}
                 if getattr(call, "id", None):
                     part_kwargs["id"] = call.id
@@ -583,18 +720,26 @@ Pflanzen in diesem Chat:
                 "Entschuldige, dazu fällt mir gerade keine passende Antwort ein. "
                 "Magst du es noch einmal anders formulieren?"
             )
-        reply_text = self._with_disclaimer(reply_text, tools_used)
-        self._remember_exchange(chat_id, text, reply_text)
+        reply_text = self._with_disclaimer(
+            reply_text, tools_used, force=force_disclaimer
+        )
+        self._remember_exchange(chat_id, history_user_text, reply_text)
         return AgentReply(text=reply_text, tools_used=tools_used)
 
-    def _with_disclaimer(self, text: str, tools_used: list[str]) -> str:
+    def _with_disclaimer(
+        self, text: str, tools_used: list[str], *, force: bool = False
+    ) -> str:
         if "ohne gewähr" in text.casefold():
             return text
-        needs_disclaimer = "log_health_issue" in tools_used or bool(
-            re.search(
-                r"\b(giftig|ungiftig|toxisch|toxizität|giftigkeit)\b",
-                text,
-                flags=re.IGNORECASE,
+        needs_disclaimer = (
+            force
+            or "log_health_issue" in tools_used
+            or bool(
+                re.search(
+                    r"\b(giftig|ungiftig|toxisch|toxizität|giftigkeit)\b",
+                    text,
+                    flags=re.IGNORECASE,
+                )
             )
         )
         if needs_disclaimer:
@@ -607,7 +752,7 @@ Pflanzen in diesem Chat:
         reminder: dict[str, Any] | None = None,
     ) -> str:
         fallback = format_reminder_fallback(plant, reminder)
-        persona = (plant.get("persona_prompt") or "").strip()
+        persona = resolve_persona_prompt(plant)
         if not persona:
             scientific = plant.get("scientific_name") or "Zimmerpflanze"
             persona = (
@@ -652,7 +797,12 @@ Pflanzen in diesem Chat:
     # -- tool dispatch ----------------------------------------------------
 
     def _execute_tool(
-        self, chat_id: int, name: str, args: dict[str, Any]
+        self,
+        chat_id: int,
+        name: str,
+        args: dict[str, Any],
+        *,
+        photo_path: str | None = None,
     ) -> dict[str, Any]:
         handlers: dict[str, Callable[[int, dict[str, Any]], dict[str, Any]]] = {
             "create_plant": self._tool_create_plant,
@@ -660,11 +810,17 @@ Pflanzen in diesem Chat:
             "reschedule_reminder": self._tool_reschedule_reminder,
             "get_vacation_report": self._tool_get_vacation_report,
             "log_health_issue": self._tool_log_health_issue,
+            "set_plant_persona": self._tool_set_plant_persona,
+            "get_plant_photos": self._tool_get_plant_photos,
         }
         handler = handlers.get(name)
         if handler is None:
             return {"ok": False, "error": f"Unbekanntes Werkzeug: {name}"}
         try:
+            if name == "log_health_issue":
+                return self._tool_log_health_issue(
+                    chat_id, args, photo_path=photo_path
+                )
             return handler(chat_id, args)
         except ToolError as exc:
             return {"ok": False, "error": str(exc)}
@@ -708,6 +864,146 @@ Pflanzen in diesem Chat:
             "water_amount_ml": plant.get("water_amount_ml"),
             "toxicity_pets": plant.get("toxicity_pets"),
             "toxicity_kids": plant.get("toxicity_kids"),
+            "persona_key": plant.get("persona_key"),
+            "persona_label": persona_label(plant),
+        }
+
+    def _random_persona_for_chat(
+        self,
+        chat_id: int,
+        *,
+        exclude_plant_id: int | None = None,
+        avoid_keys: set[str] | None = None,
+    ):
+        excluded = set(avoid_keys or ())
+        for plant in list_plants(chat_id, db_path=self.db_path):
+            if exclude_plant_id is not None and plant["id"] == exclude_plant_id:
+                continue
+            key = plant.get("persona_key")
+            if key in PERSONA_KEYS:
+                excluded.add(key)
+        return random_persona(rng=self._rng, exclude_keys=excluded)
+
+    @staticmethod
+    def _custom_persona_fields(custom_prompt: str | None) -> dict[str, str]:
+        if not custom_prompt:
+            raise ToolError(
+                "Für eine eigene Persönlichkeit fehlt persona_prompt."
+            )
+        if len(custom_prompt) > MAX_CUSTOM_PROMPT_LENGTH:
+            raise ToolError(
+                f"Eigene Persönlichkeit darf höchstens "
+                f"{MAX_CUSTOM_PROMPT_LENGTH} Zeichen lang sein."
+            )
+        return {"persona_key": "custom", "persona_prompt": custom_prompt}
+
+    def _persona_fields_for_create(
+        self, chat_id: int, args: dict[str, Any]
+    ) -> dict[str, str]:
+        raw_key = _clean_text(args.get("persona_key"))
+        custom_prompt = _clean_text(args.get("persona_prompt"))
+        if raw_key:
+            key = raw_key.casefold()
+            if key == "random":
+                persona = self._random_persona_for_chat(chat_id)
+                return {
+                    "persona_key": persona.key,
+                    "persona_prompt": persona.prompt,
+                }
+            if key == "custom":
+                return self._custom_persona_fields(custom_prompt)
+            persona = get_persona(key)
+            if persona is None:
+                raise ToolError(
+                    f"Unbekannte Persönlichkeit '{raw_key}'. Erlaubt: "
+                    f"{', '.join(PERSONA_KEYS)}, random oder custom."
+                )
+            return {"persona_key": persona.key, "persona_prompt": persona.prompt}
+        if custom_prompt:
+            return self._custom_persona_fields(custom_prompt)
+        persona = self._random_persona_for_chat(chat_id)
+        return {"persona_key": persona.key, "persona_prompt": persona.prompt}
+
+    def _tool_set_plant_persona(
+        self, chat_id: int, args: dict[str, Any]
+    ) -> dict[str, Any]:
+        plant = self._resolve_plant(chat_id, args.get("plant_name"))
+        raw_key = _clean_text(args.get("persona_key"))
+        if not raw_key:
+            raise ToolError("persona_key fehlt.")
+        custom_prompt = _clean_text(args.get("custom_prompt")) or _clean_text(
+            args.get("persona_prompt")
+        )
+        key = raw_key.casefold()
+        if key == "random":
+            avoid = set()
+            current = plant.get("persona_key")
+            if current in PERSONA_KEYS:
+                avoid.add(current)
+            persona = self._random_persona_for_chat(
+                chat_id,
+                exclude_plant_id=plant["id"],
+                avoid_keys=avoid,
+            )
+            fields = {
+                "persona_key": persona.key,
+                "persona_prompt": persona.prompt,
+            }
+        elif key == "custom":
+            fields = self._custom_persona_fields(custom_prompt)
+        else:
+            persona = get_persona(key)
+            if persona is None:
+                raise ToolError(
+                    f"Unbekannte Persönlichkeit '{raw_key}'. Erlaubt: "
+                    f"{', '.join(PERSONA_KEYS)}, random oder custom."
+                )
+            fields = {
+                "persona_key": persona.key,
+                "persona_prompt": persona.prompt,
+            }
+
+        if not update_plant(plant["id"], db_path=self.db_path, **fields):
+            raise ToolError(f"Pflanze '{plant['nickname']}' wurde nicht gefunden.")
+        updated = get_plant(plant["id"], db_path=self.db_path) or plant
+        return {
+            "ok": True,
+            "plant": plant["nickname"],
+            "persona_key": fields["persona_key"],
+            "persona_label": persona_label(updated),
+            "hinweis": (
+                "Die neue Persönlichkeit gilt ab der nächsten Erinnerung."
+            ),
+        }
+
+    def _tool_get_plant_photos(
+        self, chat_id: int, args: dict[str, Any]
+    ) -> dict[str, Any]:
+        plant = self._resolve_plant(chat_id, args.get("plant_name"))
+        rows = list_plant_photos(plant["id"], db_path=self.db_path)
+        photos: list[dict[str, Any]] = []
+        for row in rows:
+            taken_local = row["created_at"]
+            try:
+                taken_local = self._format_local(
+                    _parse_iso_datetime(
+                        row["created_at"], naive_tz=timezone.utc
+                    )
+                )
+            except ValueError:
+                pass
+            photos.append(
+                {
+                    "photo_id": row["id"],
+                    "taken_at_local": taken_local,
+                    "note": row.get("note"),
+                }
+            )
+        return {
+            "ok": True,
+            "plant": plant["nickname"],
+            "count": len(photos),
+            "photos": photos,
         }
 
     def _schedule_next_watering(
@@ -783,6 +1079,8 @@ Pflanzen in diesem Chat:
         if parent_name:
             parent = self._resolve_plant(chat_id, parent_name)
             fields["parent_id"] = parent["id"]
+
+        fields.update(self._persona_fields_for_create(chat_id, args))
 
         try:
             plant_id = create_plant(
@@ -973,7 +1271,11 @@ Pflanzen in diesem Chat:
         return {"ok": True, **report}
 
     def _tool_log_health_issue(
-        self, chat_id: int, args: dict[str, Any]
+        self,
+        chat_id: int,
+        args: dict[str, Any],
+        *,
+        photo_path: str | None = None,
     ) -> dict[str, Any]:
         plant = self._resolve_plant(chat_id, args.get("plant_name"))
         symptom = _clean_text(args.get("symptom"))
@@ -986,6 +1288,7 @@ Pflanzen in diesem Chat:
             symptom,
             diagnosis=diagnosis,
             treatment=treatment,
+            photo_path=photo_path,
             db_path=self.db_path,
         )
         return {
@@ -995,5 +1298,6 @@ Pflanzen in diesem Chat:
             "symptom": symptom,
             "diagnosis": diagnosis,
             "treatment": treatment,
+            "photo_path": photo_path,
             "disclaimer": DISCLAIMER,
         }

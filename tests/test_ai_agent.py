@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -20,6 +21,7 @@ from ai_agent import (
     format_reminder_fallback,
 )
 from db import (
+    add_plant_photo,
     create_plant,
     create_reminder,
     get_active_reminders,
@@ -27,7 +29,13 @@ from db import (
     get_reminder,
     init_db,
     list_health_logs,
+    list_plant_photos,
     list_plants,
+)
+from personas import (
+    MAX_CUSTOM_PROMPT_LENGTH,
+    PERSONA_KEYS,
+    get_persona,
 )
 
 SUMMER_NOW = datetime(2026, 7, 15, 10, 0, tzinfo=timezone.utc)  # 12:00 CEST
@@ -99,7 +107,11 @@ class AgentTestBase(unittest.IsolatedAsyncioTestCase):
         self._tmp.cleanup()
 
     def make_agent(
-        self, responses: list[Any], *, now: datetime = SUMMER_NOW
+        self,
+        responses: list[Any],
+        *,
+        now: datetime = SUMMER_NOW,
+        rng: random.Random | None = None,
     ) -> tuple[PlantBuddyAgent, FakeClient]:
         backend = FakeClient(responses)
         agent = PlantBuddyAgent(
@@ -107,6 +119,7 @@ class AgentTestBase(unittest.IsolatedAsyncioTestCase):
             timezone_name="Europe/Berlin",
             db_path=self.db_path,
             now_provider=lambda: now,
+            rng=rng or random.Random(12345),
         )
         return agent, backend
 
@@ -190,6 +203,13 @@ class HandleTextTests(AgentTestBase):
         self.assertIsNotNone(first["config"].tools)
         self.assertTrue(first["config"].automatic_function_calling.disable)
         self.assertIn("Aktuelle Ortszeit", first["config"].system_instruction)
+        self.assertIn(
+            "Persönlichkeits-Spektrum", first["config"].system_instruction
+        )
+        for persona_key in PERSONA_KEYS:
+            self.assertIn(
+                f"- {persona_key} –", first["config"].system_instruction
+            )
         self.assertEqual(len(first["contents"]), 1)
 
         second = backend.models.requests[1]
@@ -651,6 +671,285 @@ class ToolTests(AgentTestBase):
         self.assertEqual(entry["due_dates"], ["2026-12-21"])
 
 
+class PersonaToolTests(AgentTestBase):
+    async def test_create_plant_assigns_unused_random_personas(self) -> None:
+        agent, _ = self.make_agent([], rng=random.Random(7))
+        keys: list[str] = []
+        for index in range(len(PERSONA_KEYS)):
+            result = agent._execute_tool(
+                self.chat, "create_plant", {"nickname": f"Pflanze {index}"}
+            )
+            self.assertTrue(result["ok"], msg=result)
+            key = result["plant"]["persona_key"]
+            self.assertIn(key, PERSONA_KEYS)
+            self.assertEqual(
+                result["plant"]["persona_label"],
+                f"{key} ({get_persona(key).label})",
+            )
+            keys.append(key)
+
+        self.assertEqual(set(keys), set(PERSONA_KEYS))
+        stored = list_plants(self.chat, db_path=self.db_path)
+        self.assertEqual(len(stored), len(PERSONA_KEYS))
+        for plant in stored:
+            persona = get_persona(plant["persona_key"])
+            assert persona is not None
+            self.assertEqual(plant["persona_prompt"], persona.prompt)
+
+        extra = agent._execute_tool(
+            self.chat, "create_plant", {"nickname": "Extra"}
+        )
+        self.assertTrue(extra["ok"])
+        self.assertIn(extra["plant"]["persona_key"], PERSONA_KEYS)
+
+    async def test_create_plant_explicit_custom_and_invalid_persona(self) -> None:
+        agent, _ = self.make_agent([])
+
+        preset = agent._execute_tool(
+            self.chat,
+            "create_plant",
+            {"nickname": "Coach", "persona_key": "COACH"},
+        )
+        self.assertTrue(preset["ok"])
+        self.assertEqual(preset["plant"]["persona_key"], "coach")
+        coach = next(
+            p
+            for p in list_plants(self.chat, db_path=self.db_path)
+            if p["nickname"] == "Coach"
+        )
+        coach_persona = get_persona("coach")
+        assert coach_persona is not None
+        self.assertEqual(coach["persona_prompt"], coach_persona.prompt)
+
+        custom = agent._execute_tool(
+            self.chat,
+            "create_plant",
+            {
+                "nickname": "Eigen",
+                "persona_key": "custom",
+                "persona_prompt": "  Sehr förmlich und knapp.  ",
+            },
+        )
+        self.assertTrue(custom["ok"])
+        self.assertEqual(custom["plant"]["persona_key"], "custom")
+        self.assertEqual(custom["plant"]["persona_label"], "custom")
+        eigen = next(
+            p
+            for p in list_plants(self.chat, db_path=self.db_path)
+            if p["nickname"] == "Eigen"
+        )
+        self.assertEqual(eigen["persona_prompt"], "Sehr förmlich und knapp.")
+
+        invalid = agent._execute_tool(
+            self.chat,
+            "create_plant",
+            {"nickname": "Kaputt", "persona_key": "gibtsnicht"},
+        )
+        self.assertFalse(invalid["ok"])
+        self.assertIn("Unbekannte Persönlichkeit", invalid["error"])
+
+        missing_custom = agent._execute_tool(
+            self.chat,
+            "create_plant",
+            {"nickname": "Leer", "persona_key": "custom"},
+        )
+        self.assertFalse(missing_custom["ok"])
+        self.assertIn("eigene Persönlichkeit", missing_custom["error"])
+
+        too_long = agent._execute_tool(
+            self.chat,
+            "create_plant",
+            {
+                "nickname": "Lang",
+                "persona_key": "custom",
+                "persona_prompt": "x" * (MAX_CUSTOM_PROMPT_LENGTH + 1),
+            },
+        )
+        self.assertFalse(too_long["ok"])
+        self.assertIn(str(MAX_CUSTOM_PROMPT_LENGTH), too_long["error"])
+
+        self.assertEqual(
+            [p["nickname"] for p in list_plants(self.chat, db_path=self.db_path)],
+            ["Coach", "Eigen"],
+        )
+
+    async def test_set_plant_persona_preset_random_custom_and_validation(self) -> None:
+        brian = self.seed_plant(
+            "Brian",
+            persona_key="dramatisch",
+            persona_prompt=get_persona("dramatisch").prompt,
+        )
+        self.seed_plant(
+            "Bruno",
+            persona_key="coach",
+            persona_prompt=get_persona("coach").prompt,
+        )
+        agent, _ = self.make_agent([], rng=random.Random(3))
+
+        preset = agent._execute_tool(
+            self.chat,
+            "set_plant_persona",
+            {"plant_name": "Brian", "persona_key": "Trocken"},
+        )
+        self.assertTrue(preset["ok"])
+        self.assertEqual(preset["persona_key"], "trocken")
+        self.assertIn("trocken", preset["persona_label"])
+        self.assertIn("nächsten Erinnerung", preset["hinweis"])
+        updated = get_plant(brian["id"], db_path=self.db_path)
+        assert updated is not None
+        trocken = get_persona("trocken")
+        assert trocken is not None
+        self.assertEqual(updated["persona_prompt"], trocken.prompt)
+
+        randomized = agent._execute_tool(
+            self.chat,
+            "set_plant_persona",
+            {"plant_name": "Brian", "persona_key": "random"},
+        )
+        self.assertTrue(randomized["ok"])
+        self.assertIn(randomized["persona_key"], PERSONA_KEYS)
+        self.assertNotIn(randomized["persona_key"], {"trocken", "coach"})
+
+        custom = agent._execute_tool(
+            self.chat,
+            "set_plant_persona",
+            {
+                "plant_name": "Brian",
+                "persona_key": "custom",
+                "custom_prompt": "  Immer in kurzen Reimen sprechen.  ",
+            },
+        )
+        self.assertTrue(custom["ok"])
+        self.assertEqual(custom["persona_key"], "custom")
+        self.assertEqual(custom["persona_label"], "custom")
+        updated = get_plant(brian["id"], db_path=self.db_path)
+        assert updated is not None
+        self.assertEqual(updated["persona_key"], "custom")
+        self.assertEqual(updated["persona_prompt"], "Immer in kurzen Reimen sprechen.")
+
+        unknown = agent._execute_tool(
+            self.chat,
+            "set_plant_persona",
+            {"plant_name": "Brian", "persona_key": "unbekannt"},
+        )
+        self.assertFalse(unknown["ok"])
+        self.assertIn("Unbekannte Persönlichkeit", unknown["error"])
+
+        missing_custom = agent._execute_tool(
+            self.chat,
+            "set_plant_persona",
+            {"plant_name": "Brian", "persona_key": "custom"},
+        )
+        self.assertFalse(missing_custom["ok"])
+        self.assertIn("eigene Persönlichkeit", missing_custom["error"])
+
+        unknown_plant = agent._execute_tool(
+            self.chat,
+            "set_plant_persona",
+            {"plant_name": "Nichtda", "persona_key": "coach"},
+        )
+        self.assertFalse(unknown_plant["ok"])
+        self.assertIn("Keine lebende Pflanze", unknown_plant["error"])
+
+    async def test_get_plant_photos_lists_timeline(self) -> None:
+        plant = self.seed_plant("Brian")
+        add_plant_photo(
+            plant["id"],
+            "photos/42/1/a.jpg",
+            note="Anfang",
+            db_path=self.db_path,
+        )
+        add_plant_photo(
+            plant["id"], "photos/42/1/b.jpg", db_path=self.db_path
+        )
+        agent, _ = self.make_agent([], now=SUMMER_NOW)
+
+        result = agent._execute_tool(
+            self.chat, "get_plant_photos", {"plant_name": "Brian"}
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["plant"], "Brian")
+        self.assertEqual(result["count"], 2)
+        self.assertEqual([p["note"] for p in result["photos"]], ["Anfang", None])
+        self.assertRegex(
+            result["photos"][0]["taken_at_local"],
+            r"^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}$",
+        )
+        self.assertEqual(
+            len(list_plant_photos(plant["id"], db_path=self.db_path)), 2
+        )
+
+
+class HandlePhotoTests(AgentTestBase):
+    async def test_handle_photo_sends_jpeg_and_forces_disclaimer(self) -> None:
+        plant = self.seed_plant("Brian")
+        agent, backend = self.make_agent(
+            [text_response("Sieht gesund und kräftig aus.")]
+        )
+        image = b"\xff\xd8\xff\xe0fakejpeg"
+
+        reply = await agent.handle_photo(
+            self.chat, plant, image, caption="  Von oben  "
+        )
+
+        self.assertEqual(reply.tools_used, [])
+        self.assertTrue(reply.text.startswith("Sieht gesund und kräftig aus."))
+        self.assertTrue(reply.text.endswith(DISCLAIMER))
+        self.assertEqual(reply.text.count("ohne Gewähr"), 1)
+
+        parts = backend.models.requests[0]["contents"][-1].parts
+        self.assertEqual(len(parts), 2)
+        self.assertIn("Brian", parts[0].text)
+        self.assertIn("Von oben", parts[0].text)
+        self.assertEqual(parts[1].inline_data.mime_type, "image/jpeg")
+        self.assertEqual(parts[1].inline_data.data, image)
+
+        history = agent._history_contents(self.chat)
+        self.assertEqual(history[0].parts[0].text, "[Foto gesendet] Von oben")
+        self.assertEqual(history[1].parts[0].text, reply.text)
+
+    async def test_handle_photo_health_tool_records_photo_path(self) -> None:
+        plant = self.seed_plant("Brian")
+        agent, backend = self.make_agent(
+            [
+                function_call_response(
+                    "log_health_issue",
+                    {
+                        "plant_name": "Brian",
+                        "symptom": "gelbe Blätter",
+                        "diagnosis": "Nährstoffmangel",
+                        "treatment": "Dünger prüfen",
+                    },
+                ),
+                text_response("Die gelben Blätter wirken wie Nährstoffmangel."),
+            ]
+        )
+
+        reply = await agent.handle_photo(
+            self.chat,
+            plant,
+            b"jpegbytes",
+            photo_path="photos/42/1/check.jpg",
+        )
+
+        self.assertEqual(reply.tools_used, ["log_health_issue"])
+        self.assertIn(DISCLAIMER, reply.text)
+        logs = list_health_logs(plant["id"], db_path=self.db_path)
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["photo_path"], "photos/42/1/check.jpg")
+        tool_result = (
+            backend.models.requests[1]["contents"][-1]
+            .parts[0]
+            .function_response.response
+        )
+        self.assertEqual(tool_result["photo_path"], "photos/42/1/check.jpg")
+        self.assertEqual(
+            agent._history_contents(self.chat)[0].parts[0].text,
+            "[Foto gesendet]",
+        )
+
+
 class ReminderGenerationTests(AgentTestBase):
     async def test_generate_reminder_uses_persona_without_tools(self) -> None:
         agent, backend = self.make_agent([text_response('"Durst! 💧"')])
@@ -683,6 +982,24 @@ class ReminderGenerationTests(AgentTestBase):
         empty_agent, _ = self.make_agent([text_response("   ")])
         text = await empty_agent.generate_reminder(plant, {"id": 1})
         self.assertEqual(text, fallback)
+
+    async def test_generate_reminder_resolves_preset_from_persona_key(self) -> None:
+        agent, backend = self.make_agent([text_response("Los, Wasser marsch!")])
+        plant = {
+            "nickname": "Brian",
+            "scientific_name": "Monstera deliciosa",
+            "persona_key": "coach",
+            "verbosity": "kurz",
+        }
+
+        text = await agent.generate_reminder(plant, {"id": 1})
+
+        self.assertEqual(text, "Los, Wasser marsch!")
+        coach = get_persona("coach")
+        assert coach is not None
+        request = backend.models.requests[0]
+        self.assertIn(coach.prompt, request["config"].system_instruction)
+        self.assertIsNone(request["config"].tools)
 
 
 if __name__ == "__main__":

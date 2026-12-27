@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 
 from db import (
+    SCHEMA,
+    add_plant_photo,
     archive_plant,
     connect,
     create_health_log,
@@ -20,9 +22,11 @@ from db import (
     get_due_reminders,
     get_health_log,
     get_plant,
+    get_plant_photo,
     get_reminder,
     init_db,
     list_health_logs,
+    list_plant_photos,
     list_plants,
     mark_watered,
     normalize_timestamp,
@@ -66,12 +70,20 @@ EXPECTED_PLANT_COLUMNS = [
     "toxicity_pets",
     "toxicity_kids",
     "persona_prompt",
+    "persona_key",
     "verbosity",
     "is_muted",
     "latest_photo_path",
     "created_at",
 ]
 EXPECTED_REMINDER_COLUMNS = ["id", "plant_id", "due_at", "status", "note"]
+EXPECTED_PLANT_PHOTO_COLUMNS = [
+    "id",
+    "plant_id",
+    "photo_path",
+    "note",
+    "created_at",
+]
 EXPECTED_HEALTH_COLUMNS = [
     "id",
     "plant_id",
@@ -117,11 +129,37 @@ class SchemaAndPlantTests(DatabaseTestCase):
                 row["name"]
                 for row in conn.execute("PRAGMA table_info(health_logs)")
             ]
+            plant_photo_columns = [
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(plant_photos)")
+            ]
 
-        self.assertTrue({"plants", "reminders", "health_logs"} <= tables)
+        self.assertTrue(
+            {"plants", "reminders", "health_logs", "plant_photos"} <= tables
+        )
         self.assertEqual(plant_columns, EXPECTED_PLANT_COLUMNS)
         self.assertEqual(reminder_columns, EXPECTED_REMINDER_COLUMNS)
         self.assertEqual(health_columns, EXPECTED_HEALTH_COLUMNS)
+        self.assertEqual(plant_photo_columns, EXPECTED_PLANT_PHOTO_COLUMNS)
+
+    def test_init_db_migrates_existing_plants_table_and_keeps_data(self) -> None:
+        legacy_db = Path(self._tmp.name) / "legacy.db"
+        legacy_schema = SCHEMA.replace("    persona_key TEXT,\n", "")
+        self.assertNotIn("persona_key", legacy_schema)
+        with connect(legacy_db) as conn:
+            conn.executescript(legacy_schema)
+            conn.execute(
+                "INSERT INTO plants (chat_id, nickname, persona_prompt) "
+                "VALUES (7, 'Brian', 'alte Persönlichkeit')"
+            )
+
+        init_db(legacy_db)
+        init_db(legacy_db)
+
+        plant = list_plants(7, db_path=legacy_db)[0]
+        self.assertEqual(plant["nickname"], "Brian")
+        self.assertEqual(plant["persona_prompt"], "alte Persönlichkeit")
+        self.assertIsNone(plant["persona_key"])
 
     def test_minimal_plant_uses_sensible_defaults(self) -> None:
         plant_id = create_plant(42, "  Brian  ", db_path=self.db_path)
@@ -148,6 +186,7 @@ class SchemaAndPlantTests(DatabaseTestCase):
             "water_amount_ml",
             "last_watered_at",
             "persona_prompt",
+            "persona_key",
             "latest_photo_path",
         ):
             self.assertIsNone(plant[field], field)
@@ -465,6 +504,55 @@ class ReminderTests(DatabaseTestCase):
         )
 
 
+class PlantPhotoTests(DatabaseTestCase):
+    def test_add_and_list_plant_photos_updates_latest(self) -> None:
+        plant_id = create_plant(7, "Brian", db_path=self.db_path)
+        first = add_plant_photo(
+            plant_id, "photos/7/1/a.jpg", note="  erster Check  ", db_path=self.db_path
+        )
+        second = add_plant_photo(
+            plant_id, "photos/7/1/b.jpg", db_path=self.db_path
+        )
+
+        photos = list_plant_photos(plant_id, db_path=self.db_path)
+        self.assertEqual([p["id"] for p in photos], [first, second])
+        self.assertEqual([p["photo_path"] for p in photos], [
+            "photos/7/1/a.jpg",
+            "photos/7/1/b.jpg",
+        ])
+        self.assertEqual(photos[0]["note"], "erster Check")
+        self.assertIsNone(photos[1]["note"])
+        self.assertRegex(photos[0]["created_at"], ISO_UTC_PATTERN)
+        self.assertEqual(get_plant_photo(first, db_path=self.db_path)["photo_path"], "photos/7/1/a.jpg")
+        self.assertIsNone(get_plant_photo(9999, db_path=self.db_path))
+
+        plant = get_plant(plant_id, db_path=self.db_path)
+        assert plant is not None
+        self.assertEqual(plant["latest_photo_path"], "photos/7/1/b.jpg")
+
+        with self.assertRaises(ValueError):
+            add_plant_photo(plant_id, "   ", db_path=self.db_path)
+        with self.assertRaises(ValueError):
+            add_plant_photo(9999, "photos/x.jpg", db_path=self.db_path)
+
+    def test_delete_chat_data_includes_timeline_photos(self) -> None:
+        plant_id = create_plant(10, "Brian", db_path=self.db_path)
+        add_plant_photo(plant_id, "photos/10/1/a.jpg", db_path=self.db_path)
+        add_plant_photo(plant_id, "photos/10/1/b.jpg", db_path=self.db_path)
+        create_health_log(
+            plant_id,
+            "Flecken",
+            photo_path="photos/10/1/b.jpg",
+            db_path=self.db_path,
+        )
+        result = delete_chat_data(10, db_path=self.db_path)
+        self.assertEqual(
+            result["photo_paths"],
+            ["photos/10/1/a.jpg", "photos/10/1/b.jpg"],
+        )
+        self.assertEqual(list_plant_photos(plant_id, db_path=self.db_path), [])
+
+
 class HealthLogTests(DatabaseTestCase):
     def test_health_log_crud(self) -> None:
         plant_id = create_plant(1, "Brian", db_path=self.db_path)
@@ -562,6 +650,8 @@ class DeleteChatDataTests(DatabaseTestCase):
         )
         create_health_log(child_id, "Welk", photo_path="photos/health-1.jpg", db_path=self.db_path)
         create_health_log(parent_id, "Unklar", db_path=self.db_path)
+        add_plant_photo(parent_id, "photos/timeline-parent.jpg", db_path=self.db_path)
+        add_plant_photo(child_id, "photos/parent.jpg", db_path=self.db_path)
 
         other_plant = create_plant(
             200,
@@ -582,7 +672,11 @@ class DeleteChatDataTests(DatabaseTestCase):
                 "reminders": 2,
                 "health_logs": 3,
                 "photo_paths": sorted(
-                    ["photos/parent.jpg", "photos/health-1.jpg"]
+                    [
+                        "photos/parent.jpg",
+                        "photos/health-1.jpg",
+                        "photos/timeline-parent.jpg",
+                    ]
                 ),
             },
         )
@@ -596,6 +690,9 @@ class DeleteChatDataTests(DatabaseTestCase):
             )
             self.assertEqual(
                 conn.execute("SELECT COUNT(*) FROM health_logs").fetchone()[0], 1
+            )
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM plant_photos").fetchone()[0], 0
             )
 
         survivor = get_plant(other_plant, db_path=self.db_path)

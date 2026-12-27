@@ -2,36 +2,49 @@
 
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from PIL import Image
 from telegram.constants import ChatAction
 
 from ai_agent import AgentReply, format_reminder_fallback
 from bot import (
+    MAX_TIMELINE_PHOTOS,
+    PENDING_PHOTOS_KEY,
     TEST_PLANT_NICKNAME,
     TEST_PLANT_SCIENCE_NAME,
     _delete_photo_files,
     delete_my_data_command,
     ensure_test_plant,
+    find_plant_from_caption,
     format_reminder,
+    personas_command,
+    photo_choice_callback,
     photo_message,
+    photos_command,
     send_due_reminders,
     text_message,
 )
 from db import (
+    add_plant_photo,
     archive_plant,
+    create_plant,
     delete_chat_data,
     get_active_reminders,
     get_due_reminders,
     get_plant,
     init_db,
+    list_plant_photos,
     list_plants,
 )
+from personas import PERSONAS
 
 
 class BotHelperTests(unittest.TestCase):
@@ -113,6 +126,30 @@ class BotHelperTests(unittest.TestCase):
             get_plant(second["id"], db_path=self.db_path)["is_alive"], 0
         )
 
+    def test_find_plant_from_caption_matches_nickname_and_scientific_name(self) -> None:
+        plants = [
+            {"id": 1, "nickname": "Farn", "scientific_name": None},
+            {"id": 2, "nickname": "Farn 2", "scientific_name": None},
+            {"id": 3, "nickname": "Brian", "scientific_name": "Monstera deliciosa"},
+        ]
+        self.assertEqual(
+            find_plant_from_caption(plants, "Mein Farn 2 bitte")["id"], 2
+        )
+        self.assertEqual(
+            find_plant_from_caption(plants, "Der Farn braucht Wasser")["id"], 1
+        )
+        self.assertEqual(
+            find_plant_from_caption(plants, "monstera deliciosa")["id"], 3
+        )
+        self.assertIsNone(find_plant_from_caption(plants, "unbekannt"))
+        self.assertIsNone(find_plant_from_caption(plants, ""))
+        self.assertIsNone(find_plant_from_caption(plants, "Farnheit"))
+        duplicate = [
+            {"id": 1, "nickname": "A", "scientific_name": "Ficus"},
+            {"id": 2, "nickname": "B", "scientific_name": "Ficus"},
+        ]
+        self.assertIsNone(find_plant_from_caption(duplicate, "Der Ficus"))
+
     def test_format_reminder_is_first_person(self) -> None:
         text = format_reminder({"nickname": "Brian"}, {"note": "egal"})
         self.assertIn("Hallo, ich bin Brian!", text)
@@ -143,24 +180,75 @@ class BotHelperTests(unittest.TestCase):
 
 
 class FakeMessage:
-    def __init__(self, text: str | None = "Hallo") -> None:
+    def __init__(
+        self,
+        text: str | None = "Hallo",
+        *,
+        photo: list[Any] | None = None,
+        caption: str | None = None,
+        chat_id: int = 42,
+    ) -> None:
         self.text = text
+        self.caption = caption
+        self.photo = list(photo or [])
+        self.chat = SimpleNamespace(id=chat_id)
         self.replies: list[str] = []
+        self.reply_markups: list[Any] = []
+        self.replied_photos: list[tuple[bytes, str | None]] = []
 
-    async def reply_text(self, text: str) -> None:
+    async def reply_text(self, text: str, reply_markup=None, **kwargs) -> None:
         self.replies.append(text)
+        self.reply_markups.append(reply_markup)
+
+    async def reply_photo(self, photo=None, caption=None, **kwargs) -> None:
+        data = photo.read() if hasattr(photo, "read") else photo
+        self.replied_photos.append((data, caption))
+
+
+class FakeDownloadedFile:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    async def download_as_bytearray(self) -> bytearray:
+        return bytearray(self.data)
 
 
 class FakeBot:
-    def __init__(self) -> None:
+    def __init__(self, file_bytes: bytes = b"") -> None:
         self.actions: list[tuple[int, str]] = []
         self.messages: list[tuple[int, str]] = []
+        self.file_bytes = file_bytes
+        self.file_ids: list[str] = []
 
     async def send_chat_action(self, *, chat_id, action) -> None:
         self.actions.append((chat_id, action))
 
     async def send_message(self, *, chat_id, text) -> None:
         self.messages.append((chat_id, text))
+
+    async def get_file(self, file_id: str) -> FakeDownloadedFile:
+        self.file_ids.append(file_id)
+        return FakeDownloadedFile(self.file_bytes)
+
+
+class FakeCallbackQuery:
+    def __init__(self, data: str, message: FakeMessage) -> None:
+        self.data = data
+        self.message = message
+        self.answered = 0
+        self.edits: list[str] = []
+
+    async def answer(self) -> None:
+        self.answered += 1
+
+    async def edit_message_text(self, text: str, **kwargs) -> None:
+        self.edits.append(text)
+
+
+def make_jpeg_bytes(size: tuple[int, int] = (120, 80)) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size, (30, 160, 70)).save(buffer, format="JPEG")
+    return buffer.getvalue()
 
 
 def make_update(message: FakeMessage, chat_id: int = 42):
@@ -170,14 +258,35 @@ def make_update(message: FakeMessage, chat_id: int = 42):
     )
 
 
-def make_context(agent, bot: FakeBot | None = None):
+def make_context(agent, bot: FakeBot | None = None, *, bot_data=None):
+    data = {} if bot_data is None else bot_data
+    data["agent"] = agent
     return SimpleNamespace(
-        application=SimpleNamespace(bot_data={"agent": agent}),
+        application=SimpleNamespace(bot_data=data),
         bot=bot or FakeBot(),
     )
 
 
 class BotHandlerTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.db_path = self.root / "test.db"
+        init_db(self.db_path)
+        self.photo_base = self.root / "project"
+        self.photo_base.mkdir()
+        self._patches = [
+            patch("bot.DEFAULT_DB_PATH", self.db_path),
+            patch("bot.BASE_DIR", self.photo_base),
+        ]
+        for patcher in self._patches:
+            patcher.start()
+
+    def tearDown(self) -> None:
+        for patcher in reversed(self._patches):
+            patcher.stop()
+        self._tmp.cleanup()
+
     async def test_text_message_replies_via_agent_with_typing_action(self) -> None:
         agent = SimpleNamespace(
             handle_text=AsyncMock(return_value=AgentReply("Hallo zurück!"))
@@ -202,15 +311,295 @@ class BotHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(message.replies), 1)
         self.assertIn("KI-Anbindung", message.replies[0])
 
-    async def test_photo_message_points_to_step_four(self) -> None:
-        message = FakeMessage(None)
+    async def test_photo_message_without_plants_prompts_start(self) -> None:
+        message = FakeMessage(None, photo=[SimpleNamespace(file_id="p")])
         await photo_message(make_update(message), make_context(None))
         self.assertEqual(len(message.replies), 1)
-        self.assertIn("Schritt 4", message.replies[0])
+        self.assertIn("/start", message.replies[0])
 
-    async def test_delete_my_data_clears_agent_history(self) -> None:
+    async def test_photo_message_single_plant_saves_compressed_photo_and_analyzes(
+        self,
+    ) -> None:
+        plant_id = create_plant(42, "Brian", db_path=self.db_path)
+        raw = make_jpeg_bytes((1600, 1200))
+        bot = FakeBot(file_bytes=raw)
+        agent = SimpleNamespace(
+            handle_photo=AsyncMock(return_value=AgentReply("Analysiert!"))
+        )
+        context = make_context(agent, bot)
+        message = FakeMessage(
+            None,
+            photo=[
+                SimpleNamespace(file_id="small"),
+                SimpleNamespace(file_id="big"),
+            ],
+            caption="  Check von oben  ",
+        )
+
+        await photo_message(make_update(message), context)
+
+        self.assertEqual(bot.file_ids, ["big"])
+        self.assertEqual(message.replies, ["Analysiert!"])
+        self.assertEqual(message.reply_markups, [None])
+        photos = list_plant_photos(plant_id, db_path=self.db_path)
+        self.assertEqual(len(photos), 1)
+        self.assertEqual(photos[0]["note"], "Check von oben")
+        rel_path = photos[0]["photo_path"]
+        saved = self.photo_base / rel_path
+        self.assertTrue(saved.is_file())
+        data = saved.read_bytes()
+        self.assertTrue(data.startswith(b"\xff\xd8"))
+        with Image.open(io.BytesIO(data)) as image:
+            self.assertEqual(image.format, "JPEG")
+            self.assertLessEqual(image.height, 1080)
+        plant = get_plant(plant_id, db_path=self.db_path)
+        assert plant is not None
+        self.assertEqual(plant["latest_photo_path"], rel_path)
+
+        call = agent.handle_photo.await_args
+        self.assertEqual(call.args[0], 42)
+        self.assertEqual(call.args[1]["id"], plant_id)
+        self.assertTrue(call.args[2].startswith(b"\xff\xd8"))
+        self.assertEqual(call.args[3], "Check von oben")
+        self.assertEqual(call.kwargs["photo_path"], rel_path)
+
+    async def test_photo_message_multiple_plants_uses_buttons_and_callback(
+        self,
+    ) -> None:
+        brian_id = create_plant(42, "Brian", db_path=self.db_path)
+        farn_id = create_plant(42, "Farn", db_path=self.db_path)
+        bot = FakeBot(file_bytes=make_jpeg_bytes())
+        agent = SimpleNamespace(
+            handle_photo=AsyncMock(return_value=AgentReply("Farn-Foto okay"))
+        )
+        context = make_context(agent, bot)
+        message = FakeMessage(
+            None,
+            photo=[SimpleNamespace(file_id="foto-1")],
+            caption="ohne Namen",
+        )
+
+        await photo_message(make_update(message), context)
+
+        self.assertEqual(message.replies, ["Für welche Pflanze ist das Foto?"])
+        markup = message.reply_markups[0]
+        buttons = [row[0] for row in markup.inline_keyboard]
+        self.assertEqual([b.text for b in buttons], ["Brian", "Farn"])
+        self.assertEqual(
+            [b.callback_data for b in buttons],
+            [f"photo:{brian_id}", f"photo:{farn_id}"],
+        )
+        self.assertEqual(
+            list_plant_photos(brian_id, db_path=self.db_path), []
+        )
+        self.assertEqual(
+            list_plant_photos(farn_id, db_path=self.db_path), []
+        )
+        agent.handle_photo.assert_not_awaited()
+        pending = context.application.bot_data[PENDING_PHOTOS_KEY]
+        self.assertEqual(pending[42]["file_id"], "foto-1")
+
+        callback_message = FakeMessage(None, chat_id=42)
+        query = FakeCallbackQuery(f"photo:{farn_id}", callback_message)
+        await photo_choice_callback(
+            SimpleNamespace(
+                callback_query=query,
+                effective_chat=SimpleNamespace(id=42),
+            ),
+            context,
+        )
+
+        self.assertEqual(query.answered, 1)
+        self.assertEqual(
+            query.edits, ["📷 Foto wird Farn zugeordnet und analysiert …"]
+        )
+        self.assertEqual(callback_message.replies, ["Farn-Foto okay"])
+        photos = list_plant_photos(farn_id, db_path=self.db_path)
+        self.assertEqual(len(photos), 1)
+        self.assertEqual(photos[0]["note"], "ohne Namen")
+        self.assertEqual(
+            list_plant_photos(brian_id, db_path=self.db_path), []
+        )
+        self.assertNotIn(42, context.application.bot_data[PENDING_PHOTOS_KEY])
+        self.assertEqual(agent.handle_photo.await_args.args[1]["id"], farn_id)
+
+        stale = FakeCallbackQuery(f"photo:{farn_id}", callback_message)
+        await photo_choice_callback(
+            SimpleNamespace(
+                callback_query=stale,
+                effective_chat=SimpleNamespace(id=42),
+            ),
+            context,
+        )
+        self.assertIn("nicht mehr verfügbar", callback_message.replies[-1])
+        self.assertEqual(
+            len(list_plant_photos(farn_id, db_path=self.db_path)), 1
+        )
+
+    async def test_photo_message_caption_selects_named_plant(self) -> None:
+        farn_id = create_plant(42, "Farn", db_path=self.db_path)
+        farn2_id = create_plant(42, "Farn 2", db_path=self.db_path)
+        bot = FakeBot(file_bytes=make_jpeg_bytes())
+        agent = SimpleNamespace(
+            handle_photo=AsyncMock(return_value=AgentReply("Farn 2!"))
+        )
+        context = make_context(agent, bot)
+        message = FakeMessage(
+            None,
+            photo=[SimpleNamespace(file_id="p")],
+            caption="Das ist Farn 2 heute",
+        )
+
+        await photo_message(make_update(message), context)
+
+        self.assertEqual(message.reply_markups, [None])
+        self.assertEqual(message.replies, ["Farn 2!"])
+        self.assertEqual(
+            list_plant_photos(farn_id, db_path=self.db_path), []
+        )
+        photos = list_plant_photos(farn2_id, db_path=self.db_path)
+        self.assertEqual(len(photos), 1)
+        self.assertEqual(photos[0]["note"], "Das ist Farn 2 heute")
+        self.assertEqual(agent.handle_photo.await_args.args[1]["nickname"], "Farn 2")
+
+    async def test_photo_analysis_failure_keeps_saved_photo(self) -> None:
+        plant_id = create_plant(42, "Brian", db_path=self.db_path)
+        agent = SimpleNamespace(
+            handle_photo=AsyncMock(side_effect=RuntimeError("Gemini down"))
+        )
+        context = make_context(agent, FakeBot(file_bytes=make_jpeg_bytes()))
+        message = FakeMessage(
+            None, photo=[SimpleNamespace(file_id="p")]
+        )
+        with self.assertLogs("plantbuddy.bot", level="ERROR"):
+            await photo_message(make_update(message), context)
+        self.assertEqual(len(message.replies), 1)
+        self.assertIn("gespeichert", message.replies[0])
+        self.assertIn("Analyse", message.replies[0])
+        self.assertEqual(
+            len(list_plant_photos(plant_id, db_path=self.db_path)), 1
+        )
+
+    async def test_photo_message_rejects_invalid_image(self) -> None:
+        create_plant(42, "Brian", db_path=self.db_path)
+        context = make_context(
+            SimpleNamespace(handle_photo=AsyncMock()),
+            FakeBot(file_bytes=b"kein bild"),
+        )
+        message = FakeMessage(
+            None, photo=[SimpleNamespace(file_id="p")]
+        )
+        await photo_message(make_update(message), context)
+        self.assertEqual(len(message.replies), 1)
+        self.assertIn("gültiges Bild", message.replies[0])
+        context.application.bot_data["agent"].handle_photo.assert_not_awaited()
+
+    async def test_photos_command_sends_timeline_chronologically(self) -> None:
+        plant_id = create_plant(42, "Brian", db_path=self.db_path)
+        folder = self.photo_base / "photos" / "42" / str(plant_id)
+        folder.mkdir(parents=True)
+        first = folder / "first.jpg"
+        second = folder / "second.jpg"
+        first.write_bytes(b"first")
+        second.write_bytes(b"second")
+        add_plant_photo(
+            plant_id,
+            first.relative_to(self.photo_base).as_posix(),
+            note="erster Check",
+            db_path=self.db_path,
+        )
+        add_plant_photo(
+            plant_id,
+            second.relative_to(self.photo_base).as_posix(),
+            db_path=self.db_path,
+        )
+        context = make_context(SimpleNamespace(timezone_name="Europe/Berlin"))
+        context.args = ["Brian"]
+        message = FakeMessage(None)
+
+        await photos_command(make_update(message), context)
+
+        self.assertEqual(
+            [data for data, _ in message.replied_photos], [b"first", b"second"]
+        )
+        first_caption = message.replied_photos[0][1] or ""
+        second_caption = message.replied_photos[1][1] or ""
+        self.assertIn("Brian – ", first_caption)
+        self.assertIn("erster Check", first_caption)
+        self.assertNotIn("erster Check", second_caption)
+        self.assertEqual(message.replies, [])
+
+    async def test_photos_command_limits_to_last_thirty(self) -> None:
+        plant_id = create_plant(42, "Brian", db_path=self.db_path)
+        folder = self.photo_base / "photos" / "42" / str(plant_id)
+        folder.mkdir(parents=True)
+        total = MAX_TIMELINE_PHOTOS + 2
+        for index in range(total):
+            path = folder / f"{index:03d}.jpg"
+            path.write_bytes(f"p{index}".encode())
+            add_plant_photo(
+                plant_id,
+                path.relative_to(self.photo_base).as_posix(),
+                db_path=self.db_path,
+            )
+        context = make_context(SimpleNamespace(timezone_name="Europe/Berlin"))
+        context.args = ["Brian"]
+        message = FakeMessage(None)
+
+        await photos_command(make_update(message), context)
+
+        self.assertEqual(len(message.replied_photos), MAX_TIMELINE_PHOTOS)
+        self.assertEqual(message.replied_photos[0][0], b"p2")
+        self.assertEqual(
+            message.replied_photos[-1][0], f"p{total - 1}".encode()
+        )
+        self.assertEqual(len(message.replies), 1)
+        self.assertIn(
+            f"letzten {MAX_TIMELINE_PHOTOS} von {total}", message.replies[0]
+        )
+
+    async def test_photos_command_name_handling_and_empty_timeline(self) -> None:
+        create_plant(42, "Brian", db_path=self.db_path)
+        create_plant(42, "Farn", db_path=self.db_path)
+        context = make_context(SimpleNamespace(timezone_name="Europe/Berlin"))
+
+        context.args = []
+        message = FakeMessage(None)
+        await photos_command(make_update(message), context)
+        self.assertIn("Für welche Pflanze?", message.replies[0])
+
+        context.args = ["Nichtda"]
+        message = FakeMessage(None)
+        await photos_command(make_update(message), context)
+        self.assertIn("Keine lebende Pflanze", message.replies[0])
+
+        context.args = ["Brian"]
+        message = FakeMessage(None)
+        await photos_command(make_update(message), context)
+        self.assertIn("noch keine Fotos gespeichert", message.replies[0])
+        self.assertEqual(message.replied_photos, [])
+
+    async def test_personas_command_lists_all_presets(self) -> None:
+        message = FakeMessage()
+        await personas_command(make_update(message), make_context(None))
+        self.assertEqual(len(message.replies), 1)
+        text = message.replies[0]
+        for persona in PERSONAS:
+            self.assertIn(persona.key, text)
+            self.assertIn(persona.label, text)
+        self.assertIn("zufällige Persönlichkeit", text)
+
+    async def test_delete_my_data_clears_agent_history_and_pending_photos(
+        self,
+    ) -> None:
         agent = SimpleNamespace(clear_history=MagicMock())
         message = FakeMessage()
+        bot_data = {
+            PENDING_PHOTOS_KEY: {
+                42: {"file_id": "x", "caption": ""},
+                99: {"file_id": "y", "caption": ""},
+            }
+        }
         result = {
             "plants": 1,
             "reminders": 1,
@@ -222,9 +611,12 @@ class BotHandlerTests(unittest.IsolatedAsyncioTestCase):
             patch("bot._delete_photo_files", return_value=0),
         ):
             await delete_my_data_command(
-                make_update(message), make_context(agent)
+                make_update(message),
+                make_context(agent, bot_data=bot_data),
             )
         agent.clear_history.assert_called_once_with(42)
+        self.assertNotIn(42, bot_data[PENDING_PHOTOS_KEY])
+        self.assertIn(99, bot_data[PENDING_PHOTOS_KEY])
         self.assertIn("gelöscht", message.replies[0])
 
     async def test_send_due_reminders_uses_agent_and_records_reminder(self) -> None:
