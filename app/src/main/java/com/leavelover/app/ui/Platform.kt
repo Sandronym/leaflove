@@ -33,7 +33,14 @@ fun formatReminderTime(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): St
         today -> "Heute · $time"
         today.plusDays(1) -> "Morgen · $time"
         today.minusDays(1) -> "Gestern · $time"
-        else -> zoned.format(DateTimeFormatter.ofPattern("EEE, d. MMM · HH:mm", Locale.GERMAN))
+        else -> {
+            val pattern = if (date.year != today.year) {
+                "EEE, d. MMM yyyy · HH:mm"
+            } else {
+                "EEE, d. MMM · HH:mm"
+            }
+            zoned.format(DateTimeFormatter.ofPattern(pattern, Locale.GERMAN))
+        }
     }
 }
 

@@ -53,10 +53,12 @@ data class ReminderEntity(
     val dueAtEpochMs: Long,
     val enabled: Boolean = true,
     val createdAtEpochMs: Long,
+    @ColumnInfo(name = "note") val note: String = "",
 )
 
 object ReminderKind {
     const val WATER = "water"
+    const val SEASONAL = "seasonal"
 }
 
 @Entity(

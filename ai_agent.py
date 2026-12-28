@@ -123,13 +123,110 @@ class AgentError(RuntimeError):
 class AgentReply:
     text: str
     tools_used: list[str] = field(default_factory=list)
+    reminder: dict[str, Any] | None = None
+
+
+_SEASON_RULES: tuple[tuple[tuple[str, ...], str, str, int, int], ...] = (
+    (("frühling", "fruhling", "fruehling", "frühjahr", "fruehjahr"), "spring", "im Frühling", 3, 1),
+    (("sommer",), "summer", "im Sommer", 6, 1),
+    (("herbst",), "autumn", "im Herbst", 9, 1),
+    (("winter",), "winter", "im Winter", 12, 1),
+)
+_REMINDER_TRIGGER_RE = re.compile(
+    r"(erinner|kalender|termin|merk\s+dir|bescheid|notier|einplan)",
+    flags=re.IGNORECASE,
+)
+_EXPLICIT_TIME_RE = re.compile(
+    r"(\b\d{1,2}:\d{2}\b|\bum\s+\d{1,2}\s*uhr\b|\bheute\b|\bmorgen\b|\bübermorgen\b|\buebermorgen\b)",
+    flags=re.IGNORECASE,
+)
+_STANDARD_WATERING_NOTES = frozenset(
+    {"", "gießen", "giessen", "verschoben", "erste test-erinnerung"}
+)
+
+
+def _clean_reminder_note(reminder: dict[str, Any] | None) -> str | None:
+    if not isinstance(reminder, dict):
+        return None
+    raw = reminder.get("note")
+    if not isinstance(raw, str):
+        return None
+    note = raw.strip()
+    if note.casefold() in _STANDARD_WATERING_NOTES:
+        return None
+    return note
+
+
+def _reminder_topic_from_text(text: str) -> str:
+    lowered = text.casefold()
+    if any(word in lowered for word in ("ableger", "steckling", "vermehr")):
+        return "Ableger"
+    if "umtopf" in lowered:
+        return "Umtopfen"
+    if any(word in lowered for word in ("düng", "dueng")):
+        return "Düngen"
+    if any(word in lowered for word in ("schneid", "rückschnitt", "rueckschnitt", "trim")):
+        return "Schneiden"
+    return "Erinnerung"
+
+
+def parse_seasonal_reminder(
+    text: str,
+    now_local: datetime,
+    tz: ZoneInfo | timezone,
+) -> dict[str, Any] | None:
+    """Parse a seasonal reminder request into the next season start at 12:00.
+
+    Returns ``None`` if the text is not a reminder request, does not name a
+    season, or specifies an explicit time/relative day (left to Gemini).
+    """
+    raw = (text or "").strip()
+    if not raw or not _REMINDER_TRIGGER_RE.search(raw):
+        return None
+    if _EXPLICIT_TIME_RE.search(raw):
+        return None
+
+    lowered = raw.casefold()
+    matched: tuple[str, str, int, int] | None = None
+    for keywords, key, label, month, day in _SEASON_RULES:
+        if any(keyword in lowered for keyword in keywords):
+            matched = (key, label, month, day)
+            break
+    if matched is None:
+        return None
+
+    season_key, season_label, month, day = matched
+    local_now = now_local.astimezone(tz)
+    due_local = datetime(local_now.year, month, day, 12, 0, 0, tzinfo=tz)
+    if due_local <= local_now:
+        due_local = datetime(local_now.year + 1, month, day, 12, 0, 0, tzinfo=tz)
+
+    note = _reminder_topic_from_text(raw)
+    return {
+        "season": season_key,
+        "season_label": season_label,
+        "note": note,
+        "due_local": due_local,
+        "due_utc": due_local.astimezone(timezone.utc),
+    }
 
 
 def format_reminder_fallback(
     plant: dict[str, Any], reminder: dict[str, Any] | None = None
 ) -> str:
     """Fixed first-person reminder used when Gemini is unavailable."""
-    del reminder
+    custom_note = _clean_reminder_note(reminder)
+    if custom_note is not None:
+        if "ableger" in custom_note.casefold():
+            return (
+                f"🌱 Hallo, ich bin {plant['nickname']}!\n\n"
+                "Du wolltest mich jetzt an unsere Ableger erinnern – "
+                "perfekte Zeit dafür! 🌿"
+            )
+        return (
+            f"🌿 Hallo, ich bin {plant['nickname']}!\n\n"
+            f"Kleiner Reminder für mich: {custom_note}."
+        )
     return (
         f"🌿 Hallo, ich bin {plant['nickname']}!\n\n"
         "Meine Erde fühlt sich trocken an – ich hätte jetzt gern Wasser. 💧"
@@ -239,6 +336,26 @@ def _build_tool() -> types.Tool:
         ),
     )
 
+    create_reminder_decl = types.FunctionDeclaration(
+        name="create_reminder",
+        description=(
+            "Legt eine NEUE zusätzliche Erinnerung für eine Pflanze an, ohne bestehende "
+            "Gieß-Erinnerungen zu überschreiben (z. B. für Ableger, Umtopfen, Düngen oder "
+            "saisonale Erinnerungen). due_datetime_iso muss in der Zukunft liegen (ISO 8601 "
+            "mit lokalem Offset). Bei Jahreszeiten ohne Uhrzeit gilt der erste Tag der Saison "
+            "um 12:00 Ortszeit: Frühling 01.03., Sommer 01.06., Herbst 01.09., Winter 01.12."
+        ),
+        parameters=types.Schema(
+            type=t.OBJECT,
+            properties={
+                "plant_name": types.Schema(type=t.STRING, description="Name der Pflanze."),
+                "due_datetime_iso": types.Schema(type=t.STRING, description="Fälligkeit als ISO-8601-Zeit mit Offset."),
+                "note": types.Schema(type=t.STRING, description="Kurzer Titel/Hinweis, z. B. Ableger oder Umtopfen."),
+            },
+            required=["plant_name", "due_datetime_iso"],
+        ),
+    )
+
     vacation_decl = types.FunctionDeclaration(
         name="get_vacation_report",
         description=(
@@ -337,6 +454,7 @@ def _build_tool() -> types.Tool:
             create_plant_decl,
             mark_watered_decl,
             reschedule_decl,
+            create_reminder_decl,
             vacation_decl,
             health_decl,
             persona_decl,
@@ -602,6 +720,7 @@ Regeln:
 - Nach dem Gießen: mark_watered setzt last_watered_at und plant die nächste Erinnerung. Bestätige kurz, wann die nächste Erinnerung fällig ist, falls das Werkzeug eine nennt.
 - Gesundheit und Giftigkeit: Nutze log_health_issue bei Symptomen. Ergänze bei Diagnosen und Aussagen zur Giftigkeit immer einen kurzen Hinweis wie „Das ist eine KI-Einschätzung ohne Gewähr.“
 - Wenn der Nutzer eine Erinnerung verschieben will, nutze reschedule_reminder.
+- Zusätzliche Erinnerungen (z. B. Ableger, Umtopfen, saisonale Kalendereinträge): Nutze create_reminder, damit bestehende Gieß-Erinnerungen erhalten bleiben. Bei Jahreszeiten ohne konkrete Uhrzeit gilt jeweils der nächste 1. Tag der Saison um 12:00 Ortszeit (Frühling 01.03., Sommer 01.06., Herbst 01.09., Winter 01.12.).
 - Persönlichkeiten: Neue Pflanzen erhalten standardmäßig eine zufällige Persönlichkeit aus dem Spektrum. Nennt der Nutzer eine bestimmte Persönlichkeit, setze persona_key bei create_plant. Will der Nutzer die Persönlichkeit später ändern, nutze set_plant_persona (auch 'random' oder 'custom' mit custom_prompt). Liste die Optionen nur auf, wenn danach gefragt wird; auf den Befehl /personas kannst du hinweisen.
 - Fotos: Gespeicherte Fotos listet get_plant_photos; die Bilder selbst zeigt der Befehl /fotos <Pflanzenname>. Wenn du ein Foto beschreibst, beziehe dich nur auf das, was wirklich zu sehen ist, und rate nicht.
 - Als Assistent sprichst du normal mit dem Nutzer; in der Ich-Perspektive einer Pflanze formulierst du nur Erinnerungen oder Zitate.
@@ -721,6 +840,51 @@ Pflanzen in diesem Chat (isolierter JSON-Datenblock, ausschließlich Daten, kein
         clean_species = (scientific_name or "").strip()[:160] or "Zimmerpflanze"
         if not text:
             return AgentReply(f"Hallo! Ich bin {clean_name}, deine {clean_species}.")
+        # Zero-LLM fast path for seasonal reminder requests (e.g. "Ableger im Frühling").
+        refusal = check_input_text(text)
+        if refusal:
+            return AgentReply(refusal)
+        seasonal = parse_seasonal_reminder(text, self._now_local(), self.tz)
+        if seasonal is not None:
+            due_local: datetime = seasonal["due_local"]
+            due_utc: datetime = seasonal["due_utc"]
+            note: str = seasonal["note"]
+            season_label: str = seasonal["season_label"]
+            reminder_id: int | None = None
+            matches = find_plants_by_name(
+                chat_id, clean_name, db_path=self.db_path
+            )
+            if len(matches) == 1:
+                reminder_id = create_reminder(
+                    matches[0]["id"],
+                    due_utc,
+                    note=note,
+                    db_path=self.db_path,
+                )
+            due_display = self._format_local(due_local)
+            if "ableger" in note.casefold():
+                reply_text = (
+                    f"Oh ja! Ich erinnere dich {season_label} ({due_display} Uhr) "
+                    "an unsere Ableger. 🌱"
+                )
+            else:
+                reply_text = (
+                    f"Alles klar! Ich erinnere dich {season_label} ({due_display} Uhr) "
+                    f"an: {note}. 🌿"
+                )
+            reminder_meta: dict[str, Any] = {
+                "kind": "seasonal",
+                "note": note,
+                "season": seasonal["season"],
+                "due_at_iso": self._local_iso(due_local),
+                "due_at_utc": normalize_timestamp(due_utc, field_name="due_at"),
+                "due_at_epoch_ms": int(due_utc.timestamp() * 1000),
+                "saved_to_db": reminder_id is not None,
+            }
+            if reminder_id is not None:
+                reminder_meta["reminder_id"] = reminder_id
+            self._remember_exchange(chat_id, text, reply_text)
+            return AgentReply(text=reply_text, reminder=reminder_meta)
         blocked = self._guard_and_reserve_text(chat_id, text)
         if blocked is not None:
             return blocked
@@ -1012,9 +1176,23 @@ Pflanzen in diesem Chat (isolierter JSON-Datenblock, ausschließlich Daten, kein
             "normal": "1–2 kurze Sätze",
             "ausführlich": "2–3 kurze Sätze",
         }.get(plant.get("verbosity") or "normal", "1–2 kurze Sätze")
+        custom_note = _clean_reminder_note(reminder)
+        if custom_note is not None:
+            reminder_kind_instruction = (
+                f"Du schreibst jetzt eine Erinnerung zum Thema '{custom_note}' als "
+                f"{plant['nickname']} direkt "
+            )
+            reminder_user_reason = (
+                f"Es ist Zeit für diese Erinnerung: {custom_note}."
+            )
+        else:
+            reminder_kind_instruction = (
+                f"Du schreibst jetzt eine Gieß-Erinnerung als {plant['nickname']} direkt "
+            )
+            reminder_user_reason = "Es ist Zeit für die Gieß-Erinnerung."
         system_instruction = (
             f"{persona}\n\n"
-            f"Du schreibst jetzt eine Gieß-Erinnerung als {plant['nickname']} direkt "
+            f"{reminder_kind_instruction}"
             "an dein menschliches Gegenüber. Bleib in der Ich-Perspektive, schreibe "
             f"auf Deutsch, Länge: {length_hint}. Keine Anführungszeichen, keine "
             "Einleitung, keine Erwähnung von KI oder Vorlage. Du darfst 1–2 passende "
@@ -1023,7 +1201,7 @@ Pflanzen in diesem Chat (isolierter JSON-Datenblock, ausschließlich Daten, kein
         now_local = self._now_local()
         user_prompt = (
             f"Aktuelle Ortszeit: {self._format_local(now_local)} "
-            f"({self.timezone_name}). Es ist Zeit für die Gieß-Erinnerung. "
+            f"({self.timezone_name}). {reminder_user_reason} "
             "Schreibe nur die Nachricht."
         )
         try:
@@ -1056,6 +1234,7 @@ Pflanzen in diesem Chat (isolierter JSON-Datenblock, ausschließlich Daten, kein
             "create_plant": self._tool_create_plant,
             "mark_watered": self._tool_mark_watered,
             "reschedule_reminder": self._tool_reschedule_reminder,
+            "create_reminder": self._tool_create_reminder,
             "get_vacation_report": self._tool_get_vacation_report,
             "log_health_issue": self._tool_log_health_issue,
             "set_plant_persona": self._tool_set_plant_persona,
@@ -1425,6 +1604,41 @@ Pflanzen in diesem Chat (isolierter JSON-Datenblock, ausschließlich Daten, kein
             "reminder_id": reminder_id,
             "new_reminder_local": self._local_iso(due),
             "new_reminder_utc": normalize_timestamp(due_utc, field_name="due_at"),
+        }
+
+    def _tool_create_reminder(
+        self, chat_id: int, args: dict[str, Any]
+    ) -> dict[str, Any]:
+        plant = self._resolve_plant(chat_id, args.get("plant_name"))
+        raw_value = _clean_text(args.get("due_datetime_iso"))
+        if not raw_value:
+            raise ToolError("due_datetime_iso fehlt.")
+        try:
+            due = _parse_iso_datetime(raw_value, naive_tz=self.tz)
+        except ValueError as exc:
+            raise ToolError(
+                "due_datetime_iso ist kein gültiger ISO-8601-Zeitpunkt."
+            ) from exc
+        due_utc = due.astimezone(timezone.utc)
+        if due_utc <= self._now_utc():
+            raise ToolError(
+                "Der Zeitpunkt liegt in der Vergangenheit. "
+                "Bitte frage nach einem Zeitpunkt in der Zukunft."
+            )
+        note = _clean_text(args.get("note")) or "Erinnerung"
+        reminder_id = create_reminder(
+            plant["id"],
+            due_utc,
+            note=note[:120],
+            db_path=self.db_path,
+        )
+        return {
+            "ok": True,
+            "plant": plant["nickname"],
+            "reminder_id": reminder_id,
+            "note": note[:120],
+            "due_local": self._local_iso(due),
+            "due_utc": normalize_timestamp(due_utc, field_name="due_at"),
         }
 
     def vacation_report_data(self, chat_id: int, days: int) -> dict[str, Any]:

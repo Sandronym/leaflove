@@ -6,6 +6,7 @@ import com.leavelover.app.domain.MessageSender
 import com.leavelover.app.domain.PlantCareContext
 import com.leavelover.app.domain.apiPlantChatReplyFor
 import com.leavelover.app.domain.apiPlantDocReplyFor
+import com.leavelover.app.domain.parseSeasonalReminder
 import com.leavelover.app.domain.plantChatReplyFor
 import com.leavelover.app.domain.plantDocReplyFor
 import com.leavelover.app.domain.shopItemByKey
@@ -16,6 +17,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class HealthCoachTest {
     private val brian = PlantCareContext(
@@ -212,5 +216,45 @@ class HealthCoachTest {
         assertEquals(MessageSender.PLANT, casual.sender)
         assertFalse(casual.healthRelevant)
         assertEquals("Mir geht's super!", casual.text)
+    }
+
+    @Test
+    fun parseSeasonalReminderMapsSeasonsToNextNoon() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val nowDec = ZonedDateTime.of(2026, 12, 28, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+
+        val spring = parseSeasonalReminder("Erinnere mich im Frühling an die Ableger", nowDec, zone)
+        assertNotNull(spring)
+        assertEquals("spring", spring!!.seasonKey)
+        assertEquals("Ableger", spring.note)
+        assertEquals("01.03.2027 12:00", spring.formattedDue)
+
+        val nowJan = ZonedDateTime.of(2026, 1, 15, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val summer = parseSeasonalReminder("Kalendereintrag im Sommer umtopfen", nowJan, zone)
+        assertNotNull(summer)
+        assertEquals("Umtopfen", summer!!.note)
+        assertEquals("01.06.2026 12:00", summer.formattedDue)
+
+        val dueZoned = Instant.ofEpochMilli(spring.dueAtEpochMs).atZone(zone)
+        assertEquals(2027, dueZoned.year)
+        assertEquals(3, dueZoned.monthValue)
+        assertEquals(1, dueZoned.dayOfMonth)
+        assertEquals(12, dueZoned.hour)
+
+        assertNull(parseSeasonalReminder("Wie gieße ich im Winter?", nowDec, zone))
+        assertNull(parseSeasonalReminder("Erinnere mich im Frühling um 18:00 an Ableger", nowDec, zone))
+        assertNull(parseSeasonalReminder("Erinnere mich morgen im Frühling an Ableger", nowDec, zone))
+    }
+
+    @Test
+    fun plantChatConfirmsSeasonalAblegerReminder() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val nowDec = ZonedDateTime.of(2026, 12, 28, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val match = parseSeasonalReminder("Erinnere mich im Frühling an die Ableger", nowDec, zone)
+        val reply = plantChatReplyFor("Erinnere mich im Frühling an die Ableger", brian, match)
+        assertEquals(MessageSender.PLANT, reply.sender)
+        assertTrue(reply.text.contains("Frühling"))
+        assertTrue(reply.text.contains("01.03.2027 12:00"))
+        assertTrue(reply.text.contains("Ableger"))
     }
 }

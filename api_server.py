@@ -106,16 +106,18 @@ class _AgentRunner:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
-    def _await_reply(self, coroutine: Any) -> str:
+    def _await_reply(self, coroutine: Any) -> tuple[str, dict[str, Any] | None]:
         with self._lock:
             future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
             reply = future.result(timeout=120)
         reply_text = getattr(reply, "text", None)
         if not isinstance(reply_text, str):
             reply_text = str(reply)
-        return reply_text.strip()
+        raw_reminder = getattr(reply, "reminder", None)
+        reminder = raw_reminder if isinstance(raw_reminder, dict) else None
+        return reply_text.strip(), reminder
 
-    def handle_text(self, chat_id: int, text: str) -> str:
+    def handle_text(self, chat_id: int, text: str) -> tuple[str, dict[str, Any] | None]:
         return self._await_reply(self._agent.handle_text(chat_id, text))
 
     def handle_plant_chat(
@@ -125,7 +127,7 @@ class _AgentRunner:
         *,
         nickname: str,
         scientific_name: str = "",
-    ) -> str:
+    ) -> tuple[str, dict[str, Any] | None]:
         return self._await_reply(
             self._agent.handle_plant_chat(
                 chat_id,
@@ -275,14 +277,14 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
 
         try:
             if plant_chat:
-                reply_text = self.server.runner.handle_plant_chat(
+                result = self.server.runner.handle_plant_chat(
                     chat_id,
                     clean_text,
                     nickname=clean_name,
                     scientific_name=clean_species,
                 )
             else:
-                reply_text = self.server.runner.handle_text(chat_id, clean_text)
+                result = self.server.runner.handle_text(chat_id, clean_text)
         except Exception:
             logger.exception("Agent failed for scope %s (chat %s)", scope, chat_id)
             self._send_json(
@@ -291,13 +293,18 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        self._send_json(
-            200,
-            {
-                "reply": attach_marker(scope, reply_text),
-                "scope": scope,
-            },
-        )
+        if isinstance(result, tuple):
+            reply_text, reminder_meta = result
+        else:
+            reply_text, reminder_meta = str(result), None
+
+        response_payload: dict[str, Any] = {
+            "reply": attach_marker(scope, reply_text),
+            "scope": scope,
+        }
+        if isinstance(reminder_meta, dict):
+            response_payload["reminder"] = reminder_meta
+        self._send_json(200, response_payload)
 
 
 def create_server(

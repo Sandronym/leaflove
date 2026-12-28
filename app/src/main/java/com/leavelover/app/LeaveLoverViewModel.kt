@@ -16,6 +16,7 @@ import com.leavelover.app.data.NewPlantDraft
 import com.leavelover.app.data.PlantBuddyApiClient
 import com.leavelover.app.data.PlantEntity
 import com.leavelover.app.data.ReminderEntity
+import com.leavelover.app.data.ReminderKind
 import com.leavelover.app.data.SettingsStore
 import com.leavelover.app.data.toChatChannel
 import com.leavelover.app.data.toEntity
@@ -26,6 +27,7 @@ import com.leavelover.app.domain.MessageSender
 import com.leavelover.app.domain.PlantCareContext
 import com.leavelover.app.domain.apiPlantChatReplyFor
 import com.leavelover.app.domain.apiPlantDocReplyFor
+import com.leavelover.app.domain.parseSeasonalReminder
 import com.leavelover.app.domain.plantChatReplyFor
 import com.leavelover.app.domain.hiddenPriorityFor
 import com.leavelover.app.domain.isHealthRelevant
@@ -182,7 +184,7 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                 _pendingPhotoPath.value = null
 
                 val isPlantChat = channel is ChatChannel.Plant && plant != null && !plantDocMode
-                val remoteReply = if (settings.telegramConnected && settings.apiBaseUrl.isNotBlank()) {
+                val remoteResponse = if (settings.telegramConnected && settings.apiBaseUrl.isNotBlank()) {
                     val chatScope = ChatScopeMarkers.scopeFor(channel, plantDocMode)
                     val wireMessage = ChatScopeMarkers.encodeMessage(effectiveText, chatScope)
                     apiClient.sendMessage(
@@ -192,9 +194,36 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                         mode = if (isPlantChat) PlantBuddyApiClient.MODE_CHAT else PlantBuddyApiClient.MODE_PLANTDOC,
                         plantName = plant?.nickname,
                         plantSpecies = plant?.scientificName,
-                    ).text
+                    )
                 } else {
                     null
+                }
+                val remoteReply = remoteResponse?.text
+                val localSeasonal = if (isPlantChat && remoteResponse?.reminder == null) {
+                    parseSeasonalReminder(effectiveText)
+                } else {
+                    null
+                }
+
+                if (isPlantChat && plant != null) {
+                    val apiReminder = remoteResponse?.reminder
+                    if (apiReminder != null) {
+                        repository.addCustomReminder(
+                            plantId = plant.id,
+                            kind = apiReminder.kind.ifBlank { ReminderKind.SEASONAL },
+                            dueAtEpochMs = apiReminder.dueAtEpochMs,
+                            note = apiReminder.note,
+                        )
+                        eventChannel.trySend("Erinnerung „${apiReminder.note}“ gespeichert. 📅")
+                    } else if (localSeasonal != null) {
+                        repository.addCustomReminder(
+                            plantId = plant.id,
+                            kind = ReminderKind.SEASONAL,
+                            dueAtEpochMs = localSeasonal.dueAtEpochMs,
+                            note = localSeasonal.note,
+                        )
+                        eventChannel.trySend("Erinnerung „${localSeasonal.note}“ gespeichert. 📅")
+                    }
                 }
 
                 val reply = when {
@@ -213,6 +242,7 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                         plantChatReplyFor(
                             input = effectiveText,
                             context = plant?.toCareContext(),
+                            seasonalReminder = localSeasonal,
                         )
                     }
                     else -> {

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from google.genai import types
 
@@ -23,6 +24,7 @@ from ai_agent import (
     PlantBuddyAgent,
     effective_watering_interval_days,
     format_reminder_fallback,
+    parse_seasonal_reminder,
 )
 from db import (
     add_plant_photo,
@@ -1305,6 +1307,153 @@ class SafetyAndCostControlTests(AgentTestBase):
         user_content = backend.models.requests[0]["contents"][-1]
         self.assertEqual(user_content.role, "user")
         self.assertEqual(user_content.parts[0].text, "Wie geht es Brian?")
+
+    def test_parse_seasonal_reminder_seasons_and_exclusions(self) -> None:
+        tz = ZoneInfo("Europe/Berlin")
+        now_dec = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc).astimezone(tz)
+        spring = parse_seasonal_reminder(
+            "Erinnere mich im Frühling an die Ableger", now_dec, tz
+        )
+        self.assertIsNotNone(spring)
+        assert spring is not None
+        self.assertEqual(spring["season"], "spring")
+        self.assertEqual(spring["note"], "Ableger")
+        self.assertEqual(
+            spring["due_local"].strftime("%Y-%m-%d %H:%M"), "2027-03-01 12:00"
+        )
+
+        # Same-year future seasons
+        now_jan = datetime(2026, 1, 15, 10, 0, tzinfo=timezone.utc).astimezone(tz)
+        summer = parse_seasonal_reminder("Kalendereintrag im Sommer umtopfen", now_jan, tz)
+        autumn = parse_seasonal_reminder("Termin im Herbst düngen", now_jan, tz)
+        winter = parse_seasonal_reminder("Merk dir im Winter schneiden", now_jan, tz)
+        assert summer is not None and autumn is not None and winter is not None
+        self.assertEqual(
+            (summer["due_local"].strftime("%Y-%m-%d %H:%M"), summer["note"]),
+            ("2026-06-01 12:00", "Umtopfen"),
+        )
+        self.assertEqual(
+            (autumn["due_local"].strftime("%Y-%m-%d %H:%M"), autumn["note"]),
+            ("2026-09-01 12:00", "Düngen"),
+        )
+        self.assertEqual(
+            (winter["due_local"].strftime("%Y-%m-%d %H:%M"), winter["note"]),
+            ("2026-12-01 12:00", "Schneiden"),
+        )
+
+        # Non-reminder questions or explicit times are ignored.
+        self.assertIsNone(parse_seasonal_reminder("Wie gieße ich im Winter?", now_dec, tz))
+        self.assertIsNone(
+            parse_seasonal_reminder("Erinnere mich im Frühling um 18:00 an Ableger", now_dec, tz)
+        )
+        self.assertIsNone(
+            parse_seasonal_reminder("Erinnere mich morgen an die Ableger im Frühling", now_dec, tz)
+        )
+
+    async def test_plant_chat_seasonal_reminder_creates_separate_row_without_llm(self) -> None:
+        plant = self.seed_plant("Brian", scientific_name="Monstera deliciosa")
+        plant_id = plant["id"]
+        water_due = datetime(2026, 12, 17, 8, 0, tzinfo=timezone.utc)
+        water_id = create_reminder(plant_id, water_due, note="Gießen", db_path=self.db_path)
+
+        agent, backend = self.make_agent([], now=WINTER_NOW)
+        reply = await agent.handle_plant_chat(
+            self.chat,
+            "Kannst du mich im Frühling an die Ableger erinnern?",
+            nickname="Brian",
+            scientific_name="Monstera deliciosa",
+        )
+        # No LLM call and no chat quota consumed
+        self.assertEqual(backend.models.requests, [])
+        self.assertEqual(count_usage(self.chat, kind="chat", db_path=self.db_path), 0)
+        # Plain text reply (never raw JSON)
+        self.assertFalse(reply.text.startswith("{"))
+        self.assertIn("Frühling", reply.text)
+        self.assertIn("01.03.2027 12:00", reply.text)
+        self.assertIn("Ableger", reply.text)
+        self.assertIsNotNone(reply.reminder)
+        assert reply.reminder is not None
+        self.assertTrue(reply.reminder["saved_to_db"])
+        self.assertEqual(reply.reminder["note"], "Ableger")
+        self.assertEqual(reply.reminder["kind"], "seasonal")
+
+        # Existing watering reminder is preserved untouched!
+        reminders = get_active_reminders(plant_id, db_path=self.db_path)
+        self.assertEqual(len(reminders), 2)
+        water_row = get_reminder(water_id, db_path=self.db_path)
+        assert water_row is not None
+        self.assertEqual(water_row["note"], "Gießen")
+        self.assertEqual(water_row["due_at"], "2026-12-17T08:00:00Z")
+        ableger_row = get_reminder(reply.reminder["reminder_id"], db_path=self.db_path)
+        assert ableger_row is not None
+        self.assertEqual(ableger_row["note"], "Ableger")
+        self.assertEqual(ableger_row["due_at"], "2027-03-01T11:00:00Z")  # 12:00 CET
+
+    async def test_plant_chat_seasonal_reminder_without_db_plant_does_not_crash(self) -> None:
+        agent, backend = self.make_agent([], now=WINTER_NOW)
+        reply = await agent.handle_plant_chat(
+            -1001,  # synthetic Android app chat id, not in plants.db
+            "Erinnere mich im Frühling an die Ableger",
+            nickname="Brian",
+            scientific_name="Monstera deliciosa",
+        )
+        self.assertEqual(backend.models.requests, [])
+        self.assertFalse(reply.text.startswith("{"))
+        self.assertIn("01.03.2027 12:00", reply.text)
+        self.assertIsNotNone(reply.reminder)
+        assert reply.reminder is not None
+        self.assertFalse(reply.reminder["saved_to_db"])
+        self.assertEqual(reply.reminder["due_at_utc"], "2027-03-01T11:00:00Z")
+
+    async def test_create_reminder_tool_keeps_existing_watering_reminder(self) -> None:
+        plant = self.seed_plant("Brian")
+        plant_id = plant["id"]
+        water_id = create_reminder(
+            plant_id,
+            datetime(2026, 7, 20, 7, 0, tzinfo=timezone.utc),
+            note="Gießen",
+            db_path=self.db_path,
+        )
+        agent, _ = self.make_agent(
+            [
+                function_call_response(
+                    "create_reminder",
+                    {
+                        "plant_name": "Brian",
+                        "due_datetime_iso": "2027-03-01T12:00:00+01:00",
+                        "note": "Ableger",
+                    },
+                ),
+                text_response("Ich habe dich für den 1. März um 12:00 an die Ableger eingetragen."),
+            ],
+            now=SUMMER_NOW,
+        )
+        reply = await agent.handle_text(
+            self.chat, "Erinnere mich im Frühling an Brians Ableger"
+        )
+        self.assertIn("create_reminder", reply.tools_used)
+        reminders = get_active_reminders(plant_id, db_path=self.db_path)
+        self.assertEqual(len(reminders), 2)
+        water_row = get_reminder(water_id, db_path=self.db_path)
+        assert water_row is not None
+        self.assertEqual(water_row["note"], "Gießen")
+        self.assertEqual(reminders[1]["note"], "Ableger")
+        self.assertEqual(reminders[1]["due_at"], "2027-03-01T11:00:00Z")
+
+    async def test_custom_note_reminder_fallback_and_prompt(self) -> None:
+        plant = self.seed_plant("Brian", persona_prompt="Du bist Brian.")
+        assert plant is not None
+
+        fallback = format_reminder_fallback(plant, {"note": "Ableger"})
+        self.assertIn("Ableger", fallback)
+        self.assertNotIn("Wasser", fallback)
+
+        agent, backend = self.make_agent(
+            [text_response("Hey! Zeit für unsere Ableger!")]
+        )
+        text = await agent.generate_reminder(plant, {"note": "Ableger"})
+        self.assertIn("Ableger", text)
+        self.assertIn("Ableger", backend.models.requests[0]["config"].system_instruction)
 
 
 if __name__ == "__main__":

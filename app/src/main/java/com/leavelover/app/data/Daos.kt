@@ -53,8 +53,14 @@ interface ReminderDao {
     @Insert
     suspend fun insertAll(reminders: List<ReminderEntity>)
 
-    @Query("UPDATE reminders SET dueAtEpochMs = :dueAtEpochMs, enabled = 1 WHERE plantId = :plantId")
+    @Query("UPDATE reminders SET dueAtEpochMs = :dueAtEpochMs, enabled = 1 WHERE plantId = :plantId AND kind = 'water'")
     suspend fun updateDueForPlant(plantId: Long, dueAtEpochMs: Long): Int
+
+    @Query("SELECT * FROM reminders WHERE plantId = :plantId AND kind = :kind AND note = :note LIMIT 1")
+    suspend fun findByPlantKindAndNote(plantId: Long, kind: String, note: String): ReminderEntity?
+
+    @Query("UPDATE reminders SET dueAtEpochMs = :dueAtEpochMs, enabled = 1 WHERE id = :id")
+    suspend fun updateDueById(id: Long, dueAtEpochMs: Long): Int
 
     @Query("DELETE FROM reminders")
     suspend fun deleteAll()

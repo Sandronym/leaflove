@@ -170,6 +170,30 @@ class LeaveLoverRepository(
         }
     }
 
+    suspend fun addCustomReminder(
+        plantId: Long,
+        kind: String,
+        dueAtEpochMs: Long,
+        note: String,
+    ) {
+        val cleanNote = note.trim().take(120)
+        val existing = reminderDao.findByPlantKindAndNote(plantId, kind, cleanNote)
+        if (existing != null) {
+            reminderDao.updateDueById(existing.id, dueAtEpochMs)
+        } else {
+            reminderDao.insert(
+                ReminderEntity(
+                    plantId = plantId,
+                    kind = kind,
+                    dueAtEpochMs = dueAtEpochMs,
+                    enabled = true,
+                    createdAtEpochMs = nowProvider(),
+                    note = cleanNote,
+                ),
+            )
+        }
+    }
+
     private suspend fun seedDemoData() {
         val now = nowProvider()
         val today = todayEpochDay(now)

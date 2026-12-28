@@ -1,5 +1,77 @@
 package com.leavelover.app.domain
 
+import java.time.LocalDateTime
+import java.time.Month
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+data class SeasonalReminderMatch(
+    val seasonKey: String,
+    val seasonLabel: String,
+    val note: String,
+    val dueAtEpochMs: Long,
+    val formattedDue: String,
+)
+
+private val SEASON_RULES = listOf(
+    Triple(listOf("frühling", "fruhling", "fruehling", "frühjahr", "fruehjahr"), "spring" to "im Frühling", Month.MARCH),
+    Triple(listOf("sommer"), "summer" to "im Sommer", Month.JUNE),
+    Triple(listOf("herbst"), "autumn" to "im Herbst", Month.SEPTEMBER),
+    Triple(listOf("winter"), "winter" to "im Winter", Month.DECEMBER),
+)
+private val REMINDER_TRIGGER_REGEX = Regex(
+    "(erinner|kalender|termin|merk\\s+dir|bescheid|notier|einplan)",
+    RegexOption.IGNORE_CASE,
+)
+private val EXPLICIT_TIME_REGEX = Regex(
+    "(\\b\\d{1,2}:\\d{2}\\b|\\bum\\s+\\d{1,2}\\s*uhr\\b|\\bheute\\b|\\bmorgen\\b|\\bübermorgen\\b|\\buebermorgen\\b)",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Parses seasonal reminder requests like "Erinnere mich im Frühling an die Ableger"
+ * into the next season start (1st of March/June/September/December) at 12:00 local time.
+ */
+fun parseSeasonalReminder(
+    input: String,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): SeasonalReminderMatch? {
+    val raw = input.trim()
+    if (raw.isEmpty() || !REMINDER_TRIGGER_REGEX.containsMatchIn(raw)) return null
+    if (EXPLICIT_TIME_REGEX.containsMatchIn(raw)) return null
+
+    val lowered = raw.lowercase(Locale.GERMAN)
+    val match = SEASON_RULES.firstOrNull { (keywords, _, _) ->
+        keywords.any { lowered.contains(it) }
+    } ?: return null
+
+    val (seasonInfo, month) = match.second to match.third
+    val nowLocal = ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(nowMs), zone)
+    var dueLocal = LocalDateTime.of(nowLocal.year, month, 1, 12, 0).atZone(zone)
+    if (!dueLocal.isAfter(nowLocal)) {
+        dueLocal = LocalDateTime.of(nowLocal.year + 1, month, 1, 12, 0).atZone(zone)
+    }
+
+    val note = when {
+        listOf("ableger", "steckling", "vermehr").any { lowered.contains(it) } -> "Ableger"
+        lowered.contains("umtopf") -> "Umtopfen"
+        listOf("düng", "dueng").any { lowered.contains(it) } -> "Düngen"
+        listOf("schneid", "rückschnitt", "rueckschnitt", "trim").any { lowered.contains(it) } -> "Schneiden"
+        else -> "Erinnerung"
+    }
+    val formatted = dueLocal.format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", Locale.GERMAN))
+    return SeasonalReminderMatch(
+        seasonKey = seasonInfo.first,
+        seasonLabel = seasonInfo.second,
+        note = note,
+        dueAtEpochMs = dueLocal.toInstant().toEpochMilli(),
+        formattedDue = formatted,
+    )
+}
+
 /** The deterministic, local PlantDoc logic used for the first app version. */
 data class PlantCareContext(
     val nickname: String,
@@ -51,6 +123,7 @@ private val PLANT_THANKS_WORDS = listOf("danke", "top", "super", "cool", "nice",
 fun plantChatReplyFor(
     input: String,
     context: PlantCareContext?,
+    seasonalReminder: SeasonalReminderMatch? = null,
 ): PlantDocReply {
     val normalized = input.trim().lowercase()
     val name = context?.nickname ?: "deine Pflanze"
@@ -60,6 +133,12 @@ fun plantChatReplyFor(
     val text = when {
         normalized.isEmpty() ->
             "Hallo! 🌿 Ich bin $name, deine $species. Was möchtest du wissen?"
+        seasonalReminder != null ->
+            if (seasonalReminder.note.equals("Ableger", ignoreCase = true)) {
+                "Oh ja! Ich erinnere dich ${seasonalReminder.seasonLabel} (${seasonalReminder.formattedDue} Uhr) an unsere Ableger. 🌱"
+            } else {
+                "Alles klar! Ich erinnere dich ${seasonalReminder.seasonLabel} (${seasonalReminder.formattedDue} Uhr) an: ${seasonalReminder.note}. 🌿"
+            }
         normalized.containsAny(PLANT_IDENTITY_WORDS) ->
             "Sorry! 😅 Ich bin $name, deine $species – nicht PlantDoc. PlantDoc AI ist der Gesundheitsmodus oben; hier im Chat rede ich als Pflanze mit dir."
         normalized.containsAny(PLANT_GREETING_WORDS) ->

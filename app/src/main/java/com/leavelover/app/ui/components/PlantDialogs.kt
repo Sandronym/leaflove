@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.leavelover.app.data.NewPlantDraft
 import com.leavelover.app.data.PlantEntity
 import com.leavelover.app.data.ReminderEntity
+import com.leavelover.app.data.ReminderKind
 import com.leavelover.app.domain.VacationItem
 import com.leavelover.app.domain.WateringCandidate
 import com.leavelover.app.domain.vacationPlan
@@ -59,9 +61,9 @@ fun RemindersDialog(
     onDismiss: () -> Unit,
 ) {
     val plantsById = remember(plants) { plants.associateBy { it.id } }
-    ForestDialog(onDismiss = onDismiss, title = "Gieß-Erinnerungen") {
+    ForestDialog(onDismiss = onDismiss, title = "Erinnerungen") {
         Text(
-            text = "Erinnerungen werden separat gespeichert und erscheinen nicht als Chatnachricht.",
+            text = "Gieß- und saisonale Erinnerungen werden separat gespeichert.",
             color = Sage,
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -73,6 +75,12 @@ fun RemindersDialog(
         } else {
             visible.forEachIndexed { index, reminder ->
                 val plant = plantsById.getValue(reminder.plantId)
+                val isWater = reminder.kind == ReminderKind.WATER
+                val titleText = if (isWater) {
+                    "${plant.nickname} · ${plant.waterAmountMl} ml"
+                } else {
+                    "${plant.nickname} · ${reminder.note.ifBlank { "Erinnerung" }}"
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -83,20 +91,20 @@ fun RemindersDialog(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(ChipAmberBg),
+                            .background(if (isWater) ChipAmberBg else ChipGreenBg),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Outlined.WaterDrop,
+                            if (isWater) Icons.Outlined.WaterDrop else Icons.Outlined.LocalFlorist,
                             contentDescription = null,
-                            tint = Gold,
+                            tint = if (isWater) Gold else ChipGreenText,
                             modifier = Modifier.size(19.dp),
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "${plant.nickname} · ${plant.waterAmountMl} ml",
+                            titleText,
                             color = Cream,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,

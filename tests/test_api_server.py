@@ -94,7 +94,16 @@ class FakeAgent:
         self.plant_calls.append((chat_id, text, nickname, scientific_name))
         if self.fail:
             raise RuntimeError("Agent kaputt")
-        return SimpleNamespace(text=f"{nickname} sagt: {text}")
+        reminder = (
+            {
+                "kind": "seasonal",
+                "note": "Ableger",
+                "due_at_epoch_ms": 1803900000000,
+            }
+            if "ableger" in text.casefold()
+            else None
+        )
+        return SimpleNamespace(text=f"{nickname} sagt: {text}", reminder=reminder)
 
 
 class ApiServerTests(unittest.TestCase):
@@ -254,6 +263,38 @@ class ApiServerTests(unittest.TestCase):
         self.assertEqual(status, 405)
         status, _ = self._request("POST", "/api/v1/health", {})
         self.assertEqual(status, 405)
+
+    def test_plant_chat_forwards_optional_reminder_metadata(self) -> None:
+        status, body = self._request(
+            "POST",
+            "/api/v1/chat",
+            {
+                "message": "[[ll:plant:1]] Erinnere mich im Frühling an Ableger",
+                "mode": "chat",
+                "plant_name": "Brian",
+                "plant_species": "Monstera deliciosa",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            body["reminder"],
+            {
+                "kind": "seasonal",
+                "note": "Ableger",
+                "due_at_epoch_ms": 1803900000000,
+            },
+        )
+        status2, body2 = self._request(
+            "POST",
+            "/api/v1/chat",
+            {
+                "message": "[[ll:plant:1]] Hallo Brian",
+                "mode": "chat",
+                "plant_name": "Brian",
+            },
+        )
+        self.assertEqual(status2, 200)
+        self.assertNotIn("reminder", body2)
 
 
 if __name__ == "__main__":

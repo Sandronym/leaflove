@@ -13,9 +13,16 @@ data class ApiHealth(
     val error: String? = null,
 )
 
+data class ApiReminder(
+    val kind: String,
+    val note: String,
+    val dueAtEpochMs: Long,
+)
+
 data class ApiChatReply(
     val text: String? = null,
     val error: String? = null,
+    val reminder: ApiReminder? = null,
 )
 
 /**
@@ -78,7 +85,8 @@ class PlantBuddyApiClient(
                             ?.ifBlank { null } ?: "HTTP $code"
                         return@withContext ApiChatReply(error = error)
                     }
-                    val rawReply = JSONObject(body).optString("reply")
+                    val json = JSONObject(body)
+                    val rawReply = json.optString("reply")
                     val parsed = ChatScopeMarkers.parseReply(rawReply)
                     if (parsed.scope != expectedScope) {
                         return@withContext ApiChatReply(error = "Antwort gehört zu einem anderen Chat")
@@ -86,7 +94,20 @@ class PlantBuddyApiClient(
                     if (parsed.text.isBlank()) {
                         return@withContext ApiChatReply(error = "Leere Antwort")
                     }
-                    ApiChatReply(text = parsed.text)
+                    val reminderJson = json.optJSONObject("reminder")
+                    val apiReminder = if (reminderJson != null) {
+                        val dueMs = reminderJson.optLong("due_at_epoch_ms", 0L)
+                        val note = reminderJson.optString("note").trim()
+                        val kind = reminderJson.optString("kind").trim().ifBlank { ReminderKind.SEASONAL }
+                        if (dueMs > 0L && note.isNotBlank()) {
+                            ApiReminder(kind = kind, note = note, dueAtEpochMs = dueMs)
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                    ApiChatReply(text = parsed.text, reminder = apiReminder)
                 } finally {
                     connection.disconnect()
                 }
