@@ -1,5 +1,6 @@
 package com.leavelover.app.data
 
+import com.leavelover.app.domain.ChatMode
 import com.leavelover.app.domain.MessageScope
 import com.leavelover.app.domain.MessageScopeType
 import com.leavelover.app.domain.MessageScopes
@@ -34,14 +35,17 @@ fun filterMessagesForChannel(
     }
 }
 
-/** Health timeline for PlantDoc: only health-relevant entries of the selected plant context. */
-fun filterHealthTimeline(
+/**
+ * Messages of the selected context for one chat surface. Chat and PlantDoc keep
+ * separate timelines, but each timeline shows every message sent in that mode
+ * (not only health-keyword entries), so normal questions and answers stay visible.
+ */
+fun filterMessagesForMode(
     messages: List<MessageEntity>,
     channel: ChatChannel,
-): List<MessageEntity> {
-    if (channel !is ChatChannel.Plant) return emptyList()
-    return filterMessagesForChannel(messages, channel).filter { it.healthRelevant }
-}
+    mode: ChatMode,
+): List<MessageEntity> = filterMessagesForChannel(messages, channel)
+    .filter { it.chatMode == mode.wire }
 
 /** Small optional caption that makes genus/user messages inside a plant chat transparent. */
 fun scopeBadgeFor(message: MessageEntity, channel: ChatChannel): String? = when (channel) {

@@ -10,7 +10,7 @@ erhalten.
 ## LeaveLover Android-App
 
 - **Package:** `com.leavelover.app`
-- **Version:** `1.1.2` (versionCode `4`)
+- **Version:** `1.1.3` (versionCode `5`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -38,10 +38,12 @@ Gießplan):
      der Ich-Perspektive (z. B. Brian) – nicht PlantDoc. Nachrichten der Pflanze,
      der Gattung und des lokalen Benutzers tragen kleine Scope-Badges
      (z. B. „Gattung Monstera“, „Allgemein“).
-   - **PlantDoc-Modus:** zeigt den Gesundheitsverlauf (nur gesundheitsrelevante
-     Nachrichten) inklusive „ohne Gewähr“-Hinweis. PlantDoc-Fotos werden über den
-     Android Photo Picker gewählt und als komprimiertes JPEG in
-     `filesDir/chat_photos` gespeichert.
+   - **PlantDoc-Modus:** eigener Chat-Verlauf getrennt vom normalen Chat, auch
+     im Allgemein-Kanal (`doc:general`). Jede gesendete Frage und jede
+     PlantDoc-Antwort bleibt dort sichtbar – nicht nur gesundheitsrelevante
+     Einträge; Gesundheitsdiagnosen erscheinen als Health-Card mit „ohne
+     Gewähr“-Hinweis. PlantDoc-Fotos werden über den Android Photo Picker
+     gewählt und als komprimiertes JPEG in `filesDir/chat_photos` gespeichert.
    - **Telegram-/Gemini-API:** Ist der Telegram-Switch aktiv und der lokale
      PlantBuddy-Server erreichbar, fragt die App PlantDoc per HTTP-API
      (`api_server.py`). Die API-Adresse ist standardmäßig
@@ -72,7 +74,8 @@ Room-Datenbank mit Tabellen `plants`, `reminders` und `messages`:
   Chatnachricht angelegt.
 - **`messages`** enthält `scopeType` (`plant`/`genus`/`user`), `scopeKey`,
   `sender` (`plant`/`user`/`plantdoc`), `text`, `createdAtEpochMs`,
-  `healthRelevant`, `priority`, `kind` (`text`/`photo_question`/`health_card`),
+  `healthRelevant`, `chatMode` (`chat`/`plantdoc`), `priority`,
+  `kind` (`text`/`photo_question`/`health_card`),
   `photoKey`, Diagnosefelder und `productKey`.
 - **Gattung:** wird aus dem ersten Wort des wissenschaftlichen Namens abgeleitet
   (z. B. `Monstera deliciosa` → `monstera`).
@@ -143,7 +146,7 @@ Debug-APK: `app/build/outputs/apk/debug/app-debug.apk`
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeaveLover-v1.1.2.apk` bereitgestellt).
+GitHub-Release als `LeaveLover-v1.1.3.apk` bereitgestellt).
 
 Hinweis zum Signing: Der Release-Build verwendet in `app/build.gradle.kts`
 bewusst `signingConfigs.getByName("debug")`, d. h. den lokalen Debug-Key. So
@@ -157,7 +160,7 @@ gitignoriert.
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leavelove`
 2. Obtainium erkennt die Releases und lädt das APK-Asset
-   (`LeaveLover-v1.1.2.apk`) aus dem passenden GitHub-Release.
+   (`LeaveLover-v1.1.3.apk`) aus dem passenden GitHub-Release.
 3. Installation erlauben; bei späteren Releases mit steigendem `versionCode`
    kann Obtainium die App direkt aktualisieren.
 

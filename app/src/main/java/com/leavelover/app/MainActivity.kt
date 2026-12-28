@@ -46,7 +46,7 @@ import com.leavelover.app.ui.components.MainTab
 import com.leavelover.app.ui.components.RemindersDialog
 import com.leavelover.app.ui.components.VacationCheckDialog
 import com.leavelover.app.ui.openExternalUrl
-import com.leavelover.app.ui.screens.ChatMode
+import com.leavelover.app.domain.ChatMode
 import com.leavelover.app.ui.screens.ChatScreen
 import com.leavelover.app.ui.screens.FleetScreen
 import com.leavelover.app.ui.screens.PlantDetailScreen

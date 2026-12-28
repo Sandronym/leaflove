@@ -80,10 +80,10 @@ import androidx.compose.ui.unit.sp
 import com.leavelover.app.data.ChatChannel
 import com.leavelover.app.data.MessageEntity
 import com.leavelover.app.data.PlantEntity
-import com.leavelover.app.data.filterHealthTimeline
-import com.leavelover.app.data.filterMessagesForChannel
+import com.leavelover.app.data.filterMessagesForMode
 import com.leavelover.app.data.scopeBadgeFor
 import com.leavelover.app.domain.AI_DISCLAIMER
+import com.leavelover.app.domain.ChatMode
 import com.leavelover.app.domain.MessageKind
 import com.leavelover.app.domain.MessageSender
 import com.leavelover.app.domain.SHOP_ITEMS
@@ -114,8 +114,6 @@ import com.leavelover.app.ui.theme.Sage
 import com.leavelover.app.ui.theme.SageDim
 import java.io.File
 
-enum class ChatMode { CHAT, PLANTDOC }
-
 @Composable
 fun ChatScreen(
     plants: List<PlantEntity>,
@@ -143,17 +141,15 @@ fun ChatScreen(
     }
 
     val visibleMessages = remember(messages, channel, mode) {
-        if (mode == ChatMode.PLANTDOC) {
-            filterHealthTimeline(messages, channel)
-        } else {
-            filterMessagesForChannel(messages, channel)
-        }
+        filterMessagesForMode(messages, channel, mode)
     }
     val prompts = remember(mode, channel, plants) { quickPrompts(mode, channel, selectedPlant?.nickname) }
-    val inputPlaceholder = if (mode == ChatMode.CHAT && selectedPlant != null) {
-        "Schreib ${selectedPlant.nickname}..."
-    } else {
-        "Nachricht schreiben oder Frage an PlantDoc..."
+    val inputPlaceholder = when {
+        mode == ChatMode.CHAT && selectedPlant != null -> "Schreib ${selectedPlant.nickname}..."
+        mode == ChatMode.PLANTDOC && selectedPlant != null ->
+            "Symptom oder Frage an PlantDoc AI..."
+        mode == ChatMode.PLANTDOC -> "Allgemeine Frage an PlantDoc AI..."
+        else -> "Nachricht schreiben..."
     }
     val listState = rememberLazyListState()
 
@@ -226,19 +222,19 @@ fun ChatScreen(
                 .weight(1f),
         ) {
             when {
-                mode == ChatMode.PLANTDOC && channel is ChatChannel.General -> {
-                    ChatEmptyState(
-                        title = "Gesundheitsverlauf pro Pflanze",
-                        text = "Wähle oben eine Pflanze aus, um ihren Gesundheitsverlauf mit PlantDoc-Einschätzungen zu sehen. $AI_DISCLAIMER.",
-                        prompts = emptyList(),
-                        onPrompt = {},
-                    )
-                }
                 visibleMessages.isEmpty() -> {
                     ChatEmptyState(
-                        title = if (mode == ChatMode.PLANTDOC) "Noch keine Gesundheitseinträge" else "Noch keine Nachrichten",
+                        title = if (mode == ChatMode.PLANTDOC) {
+                            if (selectedPlant != null) "Noch keine PlantDoc-Nachrichten" else "PlantDoc AI"
+                        } else {
+                            "Noch keine Nachrichten"
+                        },
                         text = if (mode == ChatMode.PLANTDOC) {
-                            "Beschreibe im Chat ein Symptom oder hänge ein Foto an – health-relevante Nachrichten und PlantDoc-Einschätzungen erscheinen hier im Verlauf. $AI_DISCLAIMER."
+                            if (selectedPlant != null) {
+                                "Beschreibe ein Symptom, stelle eine Pflegefrage oder hänge ein Foto an – PlantDoc AI antwortet zu ${selectedPlant.nickname}. $AI_DISCLAIMER."
+                            } else {
+                                "Stelle PlantDoc AI eine allgemeine Pflanzenfrage, beschreibe ein Symptom oder hänge ein Foto an. $AI_DISCLAIMER."
+                            }
                         } else if (selectedPlant != null) {
                             "Schreib ${selectedPlant.nickname} direkt – die Pflanze antwortet in ihrer eigenen Stimme. Für Gesundheitsfragen und Fotos wechselst du oben zu PlantDoc AI."
                         } else {
@@ -516,7 +512,11 @@ private fun PlantDocBanner(
         Spacer(Modifier.width(7.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = if (channel is ChatChannel.Plant) "Gesundheitsverlauf · $count Einträge" else "Gesundheitsverlauf",
+                text = if (channel is ChatChannel.Plant) {
+                    "PlantDoc AI · $count Nachrichten"
+                } else {
+                    "PlantDoc AI · allgemeiner Chat"
+                },
                 color = GoldBright,
                 fontSize = 12.sp,
                 lineHeight = 15.sp,
@@ -1092,19 +1092,26 @@ fun ChatPhoto(
 }
 
 private fun quickPrompts(mode: ChatMode, channel: ChatChannel, plantName: String? = null): List<String> {
-    if (channel is ChatChannel.General) {
-        return listOf(
-            "Wie gieße ich Zimmerpflanzen richtig?",
-            "Welcher Standort ist ideal?",
-            "Wie oft sollte ich düngen?",
-        )
-    }
     if (mode == ChatMode.PLANTDOC) {
+        if (channel is ChatChannel.General) {
+            return listOf(
+                "Wie gieße ich Zimmerpflanzen richtig?",
+                "Meine Blätter werden gelb",
+                "Ich habe kleine Tierchen entdeckt",
+            )
+        }
         return listOf(
             "Warum wird mein Blatt braun?",
             "Meine Pflanze hat gelbe Blätter",
             "Ich habe kleine Tierchen entdeckt",
             "Meine Blätter rollen sich ein",
+        )
+    }
+    if (channel is ChatChannel.General) {
+        return listOf(
+            "Wie gieße ich Zimmerpflanzen richtig?",
+            "Welcher Standort ist ideal?",
+            "Wie oft sollte ich düngen?",
         )
     }
     val name = plantName ?: "Pflanze"

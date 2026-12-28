@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PlantEntity::class, ReminderEntity::class, MessageEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class LeaveLoverDatabase : RoomDatabase() {
@@ -18,6 +20,19 @@ abstract class LeaveLoverDatabase : RoomDatabase() {
     companion object {
         private const val DB_NAME = "leavelover.db"
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE messages ADD COLUMN chat_mode TEXT NOT NULL DEFAULT 'chat'",
+                )
+                // Keep previously visible health entries in the PlantDoc timeline.
+                db.execSQL(
+                    "UPDATE messages SET chat_mode = 'plantdoc' " +
+                        "WHERE sender = 'plantdoc' OR health_relevant = 1",
+                )
+            }
+        }
+
         @Volatile
         private var instance: LeaveLoverDatabase? = null
 
@@ -27,7 +42,9 @@ abstract class LeaveLoverDatabase : RoomDatabase() {
                     context.applicationContext,
                     LeaveLoverDatabase::class.java,
                     DB_NAME,
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.leavelover.app.domain.ChatMode
 import com.leavelover.app.domain.HiddenPriority
 
 @Entity(tableName = "plants")
@@ -75,6 +76,8 @@ data class MessageEntity(
     val text: String,
     val createdAtEpochMs: Long,
     @ColumnInfo(name = "health_relevant") val healthRelevant: Boolean = false,
+    /** "chat" for the plant chat, "plantdoc" for PlantDoc AI. */
+    @ColumnInfo(name = "chat_mode") val chatMode: String = ChatMode.CHAT.wire,
     /** Invisible priority marker: 0 normal, 1 important, 2 health. Never rendered. */
     @ColumnInfo(name = "priority") val priority: Int = HiddenPriority.NORMAL,
     /** "text", "photo_question" or "health_card" */

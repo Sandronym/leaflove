@@ -19,6 +19,7 @@ import com.leavelover.app.data.ReminderEntity
 import com.leavelover.app.data.SettingsStore
 import com.leavelover.app.data.toChatChannel
 import com.leavelover.app.data.toEntity
+import com.leavelover.app.domain.ChatMode
 import com.leavelover.app.domain.MessageKind
 import com.leavelover.app.domain.MessageScopes
 import com.leavelover.app.domain.MessageSender
@@ -163,6 +164,7 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                     MessageScopes.user()
                 }
 
+                val chatMode = if (plantDocMode) ChatMode.PLANTDOC else ChatMode.CHAT
                 val userMessage = MessageEntity(
                     scopeType = scope.type.wire,
                     scopeKey = scope.key,
@@ -170,6 +172,7 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                     text = effectiveText,
                     createdAtEpochMs = System.currentTimeMillis(),
                     healthRelevant = healthRelevant,
+                    chatMode = chatMode.wire,
                     // Hidden marker: persisted for ordering/context, never shown in the UI.
                     priority = hiddenPriorityFor(effectiveText, healthRelevant),
                     kind = if (hasPhoto) MessageKind.PHOTO_QUESTION else MessageKind.TEXT,
@@ -222,7 +225,11 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
                 repository.insertMessage(
-                    reply.toEntity(scope = scope, createdAt = System.currentTimeMillis()),
+                    reply.toEntity(
+                        scope = scope,
+                        createdAt = System.currentTimeMillis(),
+                        chatMode = chatMode.wire,
+                    ),
                 )
             }.onFailure {
                 eventChannel.trySend("Nachricht konnte nicht gesendet werden.")

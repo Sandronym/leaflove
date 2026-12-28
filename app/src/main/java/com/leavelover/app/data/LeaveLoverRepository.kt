@@ -3,6 +3,7 @@ package com.leavelover.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.room.withTransaction
+import com.leavelover.app.domain.ChatMode
 import com.leavelover.app.domain.HiddenPriority
 import com.leavelover.app.domain.MessageKind
 import com.leavelover.app.domain.MessageScope
@@ -314,6 +315,7 @@ class LeaveLoverRepository(
                 priority = HiddenPriority.IMPORTANT,
                 kind = MessageKind.PHOTO_QUESTION,
                 photoKey = "plant_brian",
+                chatMode = ChatMode.PLANTDOC.wire,
             ),
             seedMessage(
                 scope = brian,
@@ -379,6 +381,11 @@ class LeaveLoverRepository(
         diagnosisBody: String? = null,
         treatmentTip: String? = null,
         productKey: String? = null,
+        chatMode: String = if (sender == MessageSender.PLANTDOC) {
+            ChatMode.PLANTDOC.wire
+        } else {
+            ChatMode.CHAT.wire
+        },
     ): MessageEntity = MessageEntity(
         scopeType = scope.type.wire,
         scopeKey = scope.key,
@@ -386,6 +393,7 @@ class LeaveLoverRepository(
         text = text,
         createdAtEpochMs = createdAt,
         healthRelevant = healthRelevant,
+        chatMode = chatMode,
         priority = priority,
         kind = kind,
         photoKey = photoKey,
@@ -402,13 +410,18 @@ class LeaveLoverRepository(
     }
 }
 
-fun PlantDocReply.toEntity(scope: MessageScope, createdAt: Long): MessageEntity = MessageEntity(
+fun PlantDocReply.toEntity(
+    scope: MessageScope,
+    createdAt: Long,
+    chatMode: String = ChatMode.CHAT.wire,
+): MessageEntity = MessageEntity(
     scopeType = scope.type.wire,
     scopeKey = scope.key,
     sender = sender,
     text = text,
     createdAtEpochMs = createdAt,
     healthRelevant = healthRelevant,
+    chatMode = chatMode,
     priority = priority,
     kind = kind,
     diagnosisTitle = diagnosisTitle,

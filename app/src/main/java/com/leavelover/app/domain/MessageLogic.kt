@@ -23,6 +23,12 @@ object MessageKind {
     const val HEALTH_CARD = "health_card"
 }
 
+/** Chat surface stored on each message so Chat and PlantDoc timelines stay separate. */
+enum class ChatMode(val wire: String) {
+    CHAT("chat"),
+    PLANTDOC("plantdoc"),
+}
+
 const val AI_DISCLAIMER = "KI-Einschätzung ohne Gewähr"
 
 object MessageScopes {
