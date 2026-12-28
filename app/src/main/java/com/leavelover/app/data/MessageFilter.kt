@@ -1,0 +1,54 @@
+package com.leavelover.app.data
+
+import com.leavelover.app.domain.MessageScope
+import com.leavelover.app.domain.MessageScopeType
+import com.leavelover.app.domain.MessageScopes
+import com.leavelover.app.domain.normalizeGenus
+
+/** A chat view is either the user's general channel or one plant (plant + genus + user). */
+sealed interface ChatChannel {
+    data object General : ChatChannel
+    data class Plant(val plantId: Long, val scientificName: String) : ChatChannel
+}
+
+fun PlantEntity.toChatChannel(): ChatChannel = ChatChannel.Plant(id, scientificName)
+
+/** All scopes that belong to a plant conversation, including its genus and the local user. */
+fun messageScopesForPlant(plantId: Long, scientificName: String): List<MessageScope> = listOf(
+    MessageScopes.plant(plantId),
+    MessageScope(MessageScopeType.GENUS, normalizeGenus(scientificName)),
+    MessageScopes.user(),
+)
+
+fun MessageEntity.hasScope(scope: MessageScope): Boolean =
+    scopeType == scope.type.wire && scopeKey == scope.key
+
+fun filterMessagesForChannel(
+    messages: List<MessageEntity>,
+    channel: ChatChannel,
+): List<MessageEntity> = when (channel) {
+    ChatChannel.General -> messages.filter { it.hasScope(MessageScopes.user()) }
+    is ChatChannel.Plant -> {
+        val allowed = messageScopesForPlant(channel.plantId, channel.scientificName)
+        messages.filter { message -> allowed.any { message.hasScope(it) } }
+    }
+}
+
+/** Health timeline for PlantDoc: only health-relevant entries of the selected plant context. */
+fun filterHealthTimeline(
+    messages: List<MessageEntity>,
+    channel: ChatChannel,
+): List<MessageEntity> {
+    if (channel !is ChatChannel.Plant) return emptyList()
+    return filterMessagesForChannel(messages, channel).filter { it.healthRelevant }
+}
+
+/** Small optional caption that makes genus/user messages inside a plant chat transparent. */
+fun scopeBadgeFor(message: MessageEntity, channel: ChatChannel): String? = when (channel) {
+    is ChatChannel.Plant -> when (message.scopeType) {
+        MessageScopeType.GENUS.wire -> "Gattung ${message.scopeKey.replaceFirstChar { it.uppercase() }}"
+        MessageScopeType.USER.wire -> "Allgemein"
+        else -> null
+    }
+    ChatChannel.General -> null
+}

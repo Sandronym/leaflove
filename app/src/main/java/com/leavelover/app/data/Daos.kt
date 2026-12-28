@@ -1,0 +1,79 @@
+package com.leavelover.app.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PlantDao {
+    @Query("SELECT * FROM plants ORDER BY id ASC")
+    fun observeAll(): Flow<List<PlantEntity>>
+
+    @Query("SELECT * FROM plants ORDER BY id ASC")
+    suspend fun getAll(): List<PlantEntity>
+
+    @Query("SELECT * FROM plants WHERE id = :id")
+    suspend fun getById(id: Long): PlantEntity?
+
+    @Query("SELECT COUNT(*) FROM plants")
+    suspend fun count(): Int
+
+    @Insert
+    suspend fun insert(plant: PlantEntity): Long
+
+    @Update
+    suspend fun update(plant: PlantEntity)
+
+    @Query(
+        "UPDATE plants SET lastWateredEpochDay = :todayEpochDay, " +
+            "nextWateringEpochDay = :nextEpochDay, snoozedUntilEpochMs = NULL WHERE id = :plantId",
+    )
+    suspend fun markWatered(plantId: Long, todayEpochDay: Long, nextEpochDay: Long)
+
+    @Query("UPDATE plants SET snoozedUntilEpochMs = :untilEpochMs WHERE id = :plantId")
+    suspend fun setSnooze(plantId: Long, untilEpochMs: Long?)
+
+    @Query("DELETE FROM plants")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ReminderDao {
+    @Query("SELECT * FROM reminders ORDER BY dueAtEpochMs ASC, id ASC")
+    fun observeAll(): Flow<List<ReminderEntity>>
+
+    @Query("SELECT * FROM reminders ORDER BY dueAtEpochMs ASC, id ASC")
+    suspend fun getAll(): List<ReminderEntity>
+
+    @Insert
+    suspend fun insert(reminder: ReminderEntity): Long
+
+    @Insert
+    suspend fun insertAll(reminders: List<ReminderEntity>)
+
+    @Query("UPDATE reminders SET dueAtEpochMs = :dueAtEpochMs, enabled = 1 WHERE plantId = :plantId")
+    suspend fun updateDueForPlant(plantId: Long, dueAtEpochMs: Long): Int
+
+    @Query("DELETE FROM reminders")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface MessageDao {
+    @Query("SELECT * FROM messages ORDER BY createdAtEpochMs ASC, id ASC")
+    fun observeAll(): Flow<List<MessageEntity>>
+
+    @Query("SELECT COUNT(*) FROM messages")
+    suspend fun count(): Int
+
+    @Insert
+    suspend fun insert(message: MessageEntity): Long
+
+    @Insert
+    suspend fun insertAll(messages: List<MessageEntity>)
+
+    @Query("DELETE FROM messages")
+    suspend fun deleteAll()
+}

@@ -1,5 +1,118 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# LeaveLove
+# LeaveLover
+
+LeaveLover ist eine native Android-App (Kotlin, Jetpack Compose, Room) zur
+Pflanzenpflege mit dunklem Botanical-Forest-Design und Gold-Akzenten. Im selben
+Repo bleibt der frühere Telegram-PoC **PlantBuddy** (Python, SQLite, Gemini)
+erhalten.
+
+## LeaveLover Android-App
+
+- **Package:** `com.leavelover.app`
+- **Version:** `1.0.0` (versionCode `1`)
+- **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
+- **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
+
+### Funktionen
+
+Fünf Tabs in der Bottom-Bar:
+
+1. **Flotte** – Übersicht aller Pflanzen mit Foto, Standort, Gießstatus,
+   „Gegossen“-Aktion, Snooze (heute 18:00 / morgen 09:00), Sortierung nach
+   Fälligkeit, Urlaubs-Check, Erinnerungsübersicht und „Pflanze hinzufügen“.
+   Ist die App leer (z. B. nach „Alle Daten löschen“), können Demo-Daten
+   wiederhergestellt oder eine eigene Pflanze angelegt werden.
+2. **Gießplan** – Wochenstreifen (Mo–So) mit fälligen/überfälligen Pflanzen,
+   Gießmengen und direktem Abhaken; erinnert an fällige Wassergaben.
+3. **Chat** – Chat mit lokalem Benutzerprofil:
+   - **Pflanzentchat:** Nachrichten der Pflanze, der Gattung und des lokalen
+     Benutzers. Gattungs- und Allgemein-Nachrichten tragen kleine Scope-Badges
+     (z. B. „Gattung Monstera“, „Allgemein“).
+   - **PlantDoc-Modus:** zeigt den Gesundheitsverlauf (nur gesundheitsrelevante
+     Nachrichten) inklusive „ohne Gewähr“-Hinweis. PlantDoc-Fotos werden über den
+     Android Photo Picker gewählt und als komprimiertes JPEG in
+     `filesDir/chat_photos` gespeichert.
+   - Gesundheitsdiagnosen erscheinen als Health-Card mit Produkt-CTA, der einen
+     vorausgewählten Willhaben-Suchlink extern öffnet.
+4. **Shop** – vier vorausgewählte Produkte (Nematoden, Gelbtafeln, Aroid-Mix,
+   Grünpflanzendünger) mit Preis und CTA zu Willhaben-Suchlinks. Es gibt keine
+   eigene Marktplattform in v1; die Links öffnen Willhaben extern.
+5. **Einstellungen** – Telegram-Switch (bewusst als Demo ohne Server-Anbindung
+   gekennzeichnet), Theme-Anzeige, Erinnerungen/Ruhezeit, „Alle Daten löschen“
+   und „Demo-Daten wiederherstellen“.
+
+### Datenmodell & Logik
+
+Room-Datenbank mit Tabellen `plants`, `reminders` und `messages`:
+
+- **`reminders`** (`plantId` als FK, `kind = "water"`, `dueAtEpochMs`) speichert
+  Gieß-Erinnerungen getrennt vom Chat. Eine Gieß-Erinnerung wird **nie** als
+  Chatnachricht angelegt.
+- **`messages`** enthält `scopeType` (`plant`/`genus`/`user`), `scopeKey`,
+  `sender` (`plant`/`user`/`plantdoc`), `text`, `createdAtEpochMs`,
+  `healthRelevant`, `priority`, `kind` (`text`/`photo_question`/`health_card`),
+  `photoKey`, Diagnosefelder und `productKey`.
+- **Gattung:** wird aus dem ersten Wort des wissenschaftlichen Namens abgeleitet
+  (z. B. `Monstera deliciosa` → `monstera`).
+- **Versteckter Priority-Marker:** `HiddenPriority` (`NORMAL=0`, `IMPORTANT=1`,
+  `HEALTH=2`) wird pro Nachricht persistiert, aber **nie in der UI gerendert**.
+- **Gesundheitskeywords** markieren Nachrichten als gesundheitsrelevant und
+  bestimmen den versteckten Priority-Marker; dringende Schädlinge/Schimmel
+  erhalten `HEALTH`.
+- **Lokaler Benutzer:** es gibt kein Login und kein Konto pro Gerät; Nachrichten
+  des Benutzers gehören zum Scope `user`/`local`.
+- **Demo-Seed:** Brian (Monstera deliciosa, Wohnzimmer, 100 ml/7 Tage, heute
+  fällig), Luna (Calathea orbifolia, Schlafzimmer, 120 ml/6 Tage, heute fällig),
+  Freddy (Epipremnum aureum, Büro, 80 ml/7 Tage, +3 Tage) mit drei Remindern
+  und typischen Chat-/Health-Nachrichten. Nach dem Löschen aller Daten bleibt
+  die App leer (`seeded_once`-Flag), bis Demo-Daten wiederhergestellt oder eine
+  Pflanze angelegt wird.
+- **PlantDoc:** deterministische lokale Demo-Logik in `HealthCoach.kt` – kein
+  Cloud-Call und kein API-Key in der App. Antworten enthalten den Hinweis
+  „KI-Einschätzung ohne Gewähr“ und ggf. einen Produkt-CTA.
+
+### Build & Tests
+
+Voraussetzungen: JDK 17/21 und Android SDK (`ANDROID_HOME` gesetzt).
+
+```bash
+./gradlew testDebugUnitTest assembleDebug --console=plain
+```
+
+Debug-APK: `app/build/outputs/apk/debug/app-debug.apk`
+
+```bash
+./gradlew assembleRelease --console=plain
+```
+
+Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
+GitHub-Release als `LeaveLover-v1.0.0.apk` bereitgestellt).
+
+Hinweis zum Signing: Der Release-Build verwendet in `app/build.gradle.kts`
+bewusst `signingConfigs.getByName("debug")`, d. h. den lokalen Debug-Key. So
+können mit Obtainium installierte Updates über ältere Builds derselben
+Maschine installiert werden. Für eine Veröffentlichung im Play Store wäre ein
+eigener Release-Key nötig. Build-Ausgaben (`build/`, `app/build/`, `*.apk`) sind
+gitignoriert.
+
+### Installation per Obtainium
+
+1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
+   `https://github.com/Sandronym/leavelove`
+2. Obtainium erkennt die Releases und lädt das APK-Asset
+   (`LeaveLover-v1.0.0.apk`) aus dem passenden GitHub-Release.
+3. Installation erlauben; bei späteren Releases mit steigendem `versionCode`
+   kann Obtainium die App direkt aktualisieren.
+
+## PlantBuddy Telegram-Bot (PoC)
+
+Der ursprüngliche Telegram-Bot bleibt im Repo:
+
+- `bot.py`, `ai_agent.py`, `db.py`, `personas.py`, `photo_store.py`
+- Konfiguration über `.env` (siehe `.env.example`; keine Secrets committen)
+- Tests: `.venv/bin/python -m unittest discover -s tests`
+
+---
 
 Created in [T3 Code](https://t3.codes).
