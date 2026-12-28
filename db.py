@@ -159,6 +159,21 @@ CREATE TABLE IF NOT EXISTS plant_photos (
     )
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    chat_id INTEGER PRIMARY KEY,
+    tier TEXT NOT NULL DEFAULT 'free' CHECK (tier IN ('free', 'pro')),
+    created_at TEXT NOT NULL DEFAULT (
+        strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    )
+);
+
+CREATE TABLE IF NOT EXISTS usage_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('chat', 'photo')),
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_plants_chat_alive
     ON plants(chat_id, is_alive);
 CREATE INDEX IF NOT EXISTS idx_plants_parent
@@ -171,7 +186,14 @@ CREATE INDEX IF NOT EXISTS idx_health_logs_plant
     ON health_logs(plant_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_plant_photos_plant
     ON plant_photos(plant_id, created_at, id);
+CREATE INDEX IF NOT EXISTS idx_usage_logs_chat_kind_time
+    ON usage_logs(chat_id, kind, created_at);
+CREATE INDEX IF NOT EXISTS idx_usage_logs_chat_time
+    ON usage_logs(chat_id, created_at);
 """
+
+USER_TIERS = frozenset({"free", "pro"})
+USAGE_KINDS = frozenset({"chat", "photo"})
 
 
 def _casefold(value: Any) -> Any:
@@ -724,6 +746,105 @@ def set_reminder_status(
 
 
 # ---------------------------------------------------------------------------
+# Users and AI usage tracking
+# ---------------------------------------------------------------------------
+
+
+def get_user_tier(
+    chat_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> str:
+    """Return the user's tier ('free' if no row exists yet)."""
+    with connect(db_path) as conn:
+        row = conn.execute(
+            "SELECT tier FROM users WHERE chat_id = ?", (chat_id,)
+        ).fetchone()
+        return str(row["tier"]) if row is not None else "free"
+
+
+def set_user_tier(
+    chat_id: int,
+    tier: str,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> None:
+    """Create or update a user's tier."""
+    if tier not in USER_TIERS:
+        allowed = ", ".join(sorted(USER_TIERS))
+        raise ValueError(f"tier must be one of: {allowed}")
+    with connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO users (chat_id, tier, created_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(chat_id) DO UPDATE SET tier = excluded.tier
+            """,
+            (chat_id, tier, utc_now_iso()),
+        )
+
+
+def record_usage(
+    chat_id: int,
+    kind: str,
+    at: datetime | str | None = None,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    """Record one AI usage event and return its id."""
+    if kind not in USAGE_KINDS:
+        allowed = ", ".join(sorted(USAGE_KINDS))
+        raise ValueError(f"kind must be one of: {allowed}")
+    timestamp = (
+        utc_now_iso()
+        if at is None
+        else normalize_timestamp(at, field_name="at")
+    )
+    with connect(db_path) as conn:
+        cur = conn.execute(
+            "INSERT INTO usage_logs (chat_id, kind, created_at) VALUES (?, ?, ?)",
+            (chat_id, kind, timestamp),
+        )
+        return int(cur.lastrowid)
+
+
+def count_usage(
+    chat_id: int,
+    *,
+    kind: str | None = None,
+    since: datetime | str | None = None,
+    until: datetime | str | None = None,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    """Count usage events for a chat, optionally filtered by kind/time."""
+    if kind is not None and kind not in USAGE_KINDS:
+        allowed = ", ".join(sorted(USAGE_KINDS))
+        raise ValueError(f"kind must be one of: {allowed}")
+    query = "SELECT COUNT(*) FROM usage_logs WHERE chat_id = ?"
+    params: list[Any] = [chat_id]
+    if kind is not None:
+        query += " AND kind = ?"
+        params.append(kind)
+    if since is not None:
+        query += " AND created_at >= ?"
+        params.append(normalize_timestamp(since, field_name="since"))
+    if until is not None:
+        query += " AND created_at < ?"
+        params.append(normalize_timestamp(until, field_name="until"))
+    with connect(db_path) as conn:
+        return int(conn.execute(query, params).fetchone()[0])
+
+
+def list_usage_logs(
+    chat_id: int, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> list[dict[str, Any]]:
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM usage_logs WHERE chat_id = ? ORDER BY id ASC",
+            (chat_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
+# ---------------------------------------------------------------------------
 # Plant photos
 # ---------------------------------------------------------------------------
 
@@ -913,6 +1034,10 @@ def delete_chat_data(
             "SELECT id, latest_photo_path FROM plants WHERE chat_id = ?",
             (chat_id,),
         ).fetchall()
+        # Usage/quota data belongs to the chat too and is removed even if no
+        # plants exist (e.g. after the last plant was archived).
+        conn.execute("DELETE FROM usage_logs WHERE chat_id = ?", (chat_id,))
+        conn.execute("DELETE FROM users WHERE chat_id = ?", (chat_id,))
         if not plant_rows:
             return {
                 "plants": 0,

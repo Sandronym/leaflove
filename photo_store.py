@@ -9,8 +9,9 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-MAX_HEIGHT = 1080
-MAX_WIDTH = 1920
+MAX_EDGE = 1024
+MAX_HEIGHT = MAX_EDGE
+MAX_WIDTH = MAX_EDGE
 MAX_INPUT_BYTES = 20 * 1024 * 1024
 MAX_OUTPUT_BYTES = 10 * 1024 * 1024
 JPEG_QUALITIES = (85, 80, 70, 60, 50)
@@ -34,7 +35,7 @@ def _flatten_to_rgb(image: Image.Image) -> Image.Image:
 
 
 def compress_photo(data: bytes) -> bytes:
-    """Resize to at most 1920x1080 and return an optimized JPEG below 10 MB."""
+    """Resize to at most 1024x1024 and return an optimized JPEG below 10 MB."""
     if not isinstance(data, (bytes, bytearray)) or not data:
         raise PhotoProcessingError("Die Bilddatei ist leer.")
     if len(data) > MAX_INPUT_BYTES:
@@ -59,7 +60,7 @@ def compress_photo(data: bytes) -> bytes:
                 result = buffer.getvalue()
                 if len(result) < MAX_OUTPUT_BYTES:
                     return result
-            # Practically unreachable at 1920x1080, but keep the guarantee.
+            # Practically unreachable at 1024x1024, but keep the guarantee.
             while len(result) >= MAX_OUTPUT_BYTES and min(image.size) > 320:
                 image.thumbnail(
                     (image.width * 3 // 4, image.height * 3 // 4),

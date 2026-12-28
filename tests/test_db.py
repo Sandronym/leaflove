@@ -12,6 +12,7 @@ from db import (
     add_plant_photo,
     archive_plant,
     connect,
+    count_usage,
     create_health_log,
     create_plant,
     create_reminder,
@@ -24,16 +25,20 @@ from db import (
     get_plant,
     get_plant_photo,
     get_reminder,
+    get_user_tier,
     init_db,
     list_health_logs,
     list_plant_photos,
     list_plants,
+    list_usage_logs,
     mark_watered,
     normalize_timestamp,
+    record_usage,
     reschedule_next_reminder,
     reschedule_reminder,
     resolve_health_log,
     set_reminder_status,
+    set_user_tier,
     update_health_log,
     update_plant,
 )
@@ -135,7 +140,15 @@ class SchemaAndPlantTests(DatabaseTestCase):
             ]
 
         self.assertTrue(
-            {"plants", "reminders", "health_logs", "plant_photos"} <= tables
+            {
+                "plants",
+                "reminders",
+                "health_logs",
+                "plant_photos",
+                "users",
+                "usage_logs",
+            }
+            <= tables
         )
         self.assertEqual(plant_columns, EXPECTED_PLANT_COLUMNS)
         self.assertEqual(reminder_columns, EXPECTED_REMINDER_COLUMNS)
@@ -706,6 +719,65 @@ class DeleteChatDataTests(DatabaseTestCase):
             delete_chat_data(999, db_path=self.db_path),
             {"plants": 0, "reminders": 0, "health_logs": 0, "photo_paths": []},
         )
+
+
+class UsageAndUserTests(DatabaseTestCase):
+    def test_tier_and_usage_tracking(self) -> None:
+        self.assertEqual(get_user_tier(42, db_path=self.db_path), "free")
+        set_user_tier(42, "pro", db_path=self.db_path)
+        self.assertEqual(get_user_tier(42, db_path=self.db_path), "pro")
+        set_user_tier(42, "free", db_path=self.db_path)
+        self.assertEqual(get_user_tier(42, db_path=self.db_path), "free")
+        with self.assertRaises(ValueError):
+            set_user_tier(42, "gold", db_path=self.db_path)
+
+        first = record_usage(
+            42,
+            "chat",
+            at="2026-07-01T10:00:00Z",
+            db_path=self.db_path,
+        )
+        second = record_usage(
+            42,
+            "photo",
+            at="2026-07-01T10:01:00Z",
+            db_path=self.db_path,
+        )
+        record_usage(43, "chat", at="2026-07-01T10:00:00Z", db_path=self.db_path)
+
+        self.assertEqual(
+            count_usage(42, db_path=self.db_path), 2
+        )
+        self.assertEqual(
+            count_usage(42, kind="chat", db_path=self.db_path), 1
+        )
+        self.assertEqual(
+            count_usage(
+                42,
+                since="2026-07-01T10:00:30Z",
+                db_path=self.db_path,
+            ),
+            1,
+        )
+        logs = list_usage_logs(42, db_path=self.db_path)
+        self.assertEqual([row["id"] for row in logs], [first, second])
+        with self.assertRaises(ValueError):
+            record_usage(42, "bad", db_path=self.db_path)
+        with self.assertRaises(ValueError):
+            count_usage(42, kind="bad", db_path=self.db_path)
+
+    def test_delete_chat_data_removes_usage_and_user(self) -> None:
+        record_usage(55, "chat", at="2026-07-01T10:00:00Z", db_path=self.db_path)
+        set_user_tier(55, "pro", db_path=self.db_path)
+        record_usage(56, "chat", at="2026-07-01T10:00:00Z", db_path=self.db_path)
+        result = delete_chat_data(55, db_path=self.db_path)
+        self.assertEqual(
+            result,
+            {"plants": 0, "reminders": 0, "health_logs": 0, "photo_paths": []},
+        )
+        self.assertEqual(count_usage(55, db_path=self.db_path), 0)
+        self.assertEqual(get_user_tier(55, db_path=self.db_path), "free")
+        self.assertEqual(count_usage(56, db_path=self.db_path), 1)
 
 
 class TimestampTests(unittest.TestCase):

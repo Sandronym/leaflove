@@ -10,7 +10,7 @@ erhalten.
 ## LeaveLover Android-App
 
 - **Package:** `com.leavelover.app`
-- **Version:** `1.1.3` (versionCode `5`)
+- **Version:** `1.2.0` (versionCode `6`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -146,7 +146,7 @@ Debug-APK: `app/build/outputs/apk/debug/app-debug.apk`
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeaveLover-v1.1.3.apk` bereitgestellt).
+GitHub-Release als `LeaveLover-v1.2.0.apk` bereitgestellt).
 
 Hinweis zum Signing: Der Release-Build verwendet in `app/build.gradle.kts`
 bewusst `signingConfigs.getByName("debug")`, d. h. den lokalen Debug-Key. So
@@ -160,7 +160,7 @@ gitignoriert.
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leavelove`
 2. Obtainium erkennt die Releases und lädt das APK-Asset
-   (`LeaveLover-v1.1.3.apk`) aus dem passenden GitHub-Release.
+   (`LeaveLover-v1.2.0.apk`) aus dem passenden GitHub-Release.
 3. Installation erlauben; bei späteren Releases mit steigendem `versionCode`
    kann Obtainium die App direkt aktualisieren.
 
@@ -168,9 +168,35 @@ gitignoriert.
 
 Der ursprüngliche Telegram-Bot bleibt im Repo:
 
-- `bot.py`, `ai_agent.py`, `api_server.py`, `db.py`, `personas.py`, `photo_store.py`
+- `bot.py`, `ai_agent.py`, `api_server.py`, `db.py`, `personas.py`,
+  `photo_store.py`, `guardrails.py`, `usage.py`
 - Konfiguration über `.env` (siehe `.env.example`; keine Secrets committen)
 - Tests: `.venv/bin/python -m unittest discover -s tests`
+
+### Kosten-, Modell- & Missbrauchsschutz
+
+- **Modelle:** Standard für Chat, PlantDoc und Vision-Preflight ist
+  `gemini-3.5-flash-lite` (`GEMINI_MODEL`); für die Foto-Diagnose kann optional
+  `GEMINI_VISION_MODEL` gesetzt werden. Ausgabengrenzen: 400 Tokens (Chat),
+  800 (Foto-Diagnose), 300 (Reminder), 32 (Vision-Preflight); max. 6
+  Gesprächs-Turns Historie, Fotos werden auf 1024 px Kante verkleinert.
+- **Limits in SQLite:** Tabellen `users` und `usage_logs`; im Free-Tier
+  5 Pflanzen, 2 Foto-Diagnosen/Monat, 30 KI-Chats/Monat, max. 5 KI-Nachrichten
+  pro Minute pro Chat und max. 500 Zeichen pro Nutzernachricht. Monatszählung
+  in UTC; Limits sind per `.env` konfigurierbar. Bei Erreichen des Limits
+  antwortet der Bot freundlich ohne Gemini-Aufruf.
+- **Guardrails & Domain-Lock:** Off-Topic-/Injection-/Code-Anfragen werden
+  lokal abgefangen; System-Prompt und Pflanzen werden als isolierter
+  JSON-Datenblock behandelt; finale Antworten laufen über Structured Output
+  (`reply_to_user` bzw. JSON-Schema), damit `in_scope=false` eine
+  Standard-Absage erzwingt. Die Foto-Diagnose prüft vorab mit einem günstigen
+  Preflight (ohne Caption), ob das Bild überhaupt eine Pflanze zeigt.
+- **Zero-LLM Fast-Path:** Erinnerungen werden deterministisch ohne LLM
+  verschickt und enthalten Inline-Buttons **[Gegossen]**, **[18:00]**,
+  **[+1 Std]**, **[Später]**. Callbacks schreiben direkt in SQLite
+  (nächster Gießtermin, Snooze bis 18:00 / +1 Std / morgen 09:00), ohne
+  Gemini-/Agent-Aufruf.
+- **API-Health:** `GET /api/v1/health` meldet `model` und `vision_model`.
 
 ---
 

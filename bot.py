@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
 from zoneinfo import ZoneInfo
@@ -28,7 +28,12 @@ from telegram.ext import (
     filters,
 )
 
-from ai_agent import DEFAULT_MODEL, PlantBuddyAgent, format_reminder_fallback
+from ai_agent import (
+    DEFAULT_MODEL,
+    PlantBuddyAgent,
+    effective_watering_interval_days,
+    format_reminder_fallback,
+)
 from api_server import (
     DEFAULT_API_HOST,
     DEFAULT_API_PORT,
@@ -37,15 +42,19 @@ from api_server import (
 from db import (
     DEFAULT_DB_PATH,
     add_plant_photo,
+    close_active_reminders,
     create_plant,
     create_reminder,
     delete_chat_data,
     find_plants_by_name,
     get_due_reminders,
     get_plant,
+    get_reminder,
     init_db,
     list_plant_photos,
     list_plants,
+    mark_watered,
+    reschedule_next_reminder,
     set_reminder_status,
 )
 from personas import PERSONAS
@@ -123,8 +132,104 @@ def ensure_test_plant(
 
 
 def format_reminder(plant: dict[str, Any], reminder: dict[str, Any]) -> str:
-    """Fallback reminder text when Gemini is not available."""
+    """Deterministic first-person reminder text (no LLM call)."""
     return format_reminder_fallback(plant, reminder)
+
+
+def _bot_timezone() -> ZoneInfo:
+    name = os.getenv("BOT_TIMEZONE", "Europe/Berlin").strip() or "Europe/Berlin"
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        return ZoneInfo("Europe/Berlin")
+
+
+def _as_utc(now: datetime | None) -> datetime:
+    if now is None:
+        return datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        return now.replace(tzinfo=timezone.utc)
+    return now.astimezone(timezone.utc)
+
+
+def _snooze_due(
+    mode: str,
+    *,
+    now: datetime | None = None,
+    tz: ZoneInfo | None = None,
+) -> datetime:
+    """Compute a snooze target in UTC without any LLM involvement."""
+    timezone_local = tz or _bot_timezone()
+    now_utc = _as_utc(now)
+    now_local = now_utc.astimezone(timezone_local)
+    if mode == "1h":
+        return now_utc + timedelta(hours=1)
+    if mode == "18:00":
+        target = now_local.replace(hour=18, minute=0, second=0, microsecond=0)
+        if target <= now_local:
+            target += timedelta(days=1)
+        return target.astimezone(timezone.utc)
+    if mode == "later":
+        target_date = now_local.date() + timedelta(days=1)
+        return datetime.combine(
+            target_date, time(hour=9, minute=0), tzinfo=timezone_local
+        ).astimezone(timezone.utc)
+    raise ValueError(f"Unbekannter Snooze-Modus: {mode!r}")
+
+
+def _water_plant_fast(
+    plant_id: int,
+    *,
+    now: datetime | None = None,
+    tz: ZoneInfo | None = None,
+) -> tuple[dict[str, Any] | None, datetime | None]:
+    """Mark watered and schedule the next reminder directly in SQLite."""
+    now_utc = _as_utc(now)
+    updated = mark_watered(plant_id, now_utc, db_path=DEFAULT_DB_PATH)
+    if updated is None:
+        return None, None
+    close_active_reminders(plant_id, db_path=DEFAULT_DB_PATH)
+    next_due_local: datetime | None = None
+    if updated.get("water_interval_days") is not None:
+        timezone_local = tz or _bot_timezone()
+        now_local = now_utc.astimezone(timezone_local)
+        interval = effective_watering_interval_days(
+            updated, now_local.date()
+        )
+        due_date = now_local.date() + timedelta(days=interval)
+        next_due_local = datetime.combine(
+            due_date, time(hour=9, minute=0), tzinfo=timezone_local
+        )
+        create_reminder(
+            plant_id,
+            next_due_local,
+            note="Gießen",
+            db_path=DEFAULT_DB_PATH,
+        )
+    return updated, next_due_local
+
+
+def _reminder_keyboard(reminder_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    "Gegossen", callback_data=f"rem:water:{reminder_id}"
+                ),
+                InlineKeyboardButton(
+                    "18:00", callback_data=f"rem:snooze:{reminder_id}:18:00"
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    "+1 Std", callback_data=f"rem:snooze:{reminder_id}:1h"
+                ),
+                InlineKeyboardButton(
+                    "Später", callback_data=f"rem:snooze:{reminder_id}:later"
+                ),
+            ],
+        ]
+    )
 
 
 def _get_bot_data(
@@ -365,6 +470,26 @@ async def _process_plant_photo(
         await reply_target.reply_text(str(exc))
         return
 
+    agent = _get_agent(context)
+    preflight_done = False
+    validate_photo = getattr(agent, "validate_plant_photo", None)
+    if callable(validate_photo):
+        try:
+            blocked = await validate_photo(chat_id, jpeg, caption)
+        except Exception:
+            logger.exception(
+                "Photo preflight failed for chat %s", chat_id
+            )
+            await reply_target.reply_text(
+                "Das Foto konnte gerade nicht geprüft werden. Bitte versuch "
+                "es gleich noch einmal."
+            )
+            return
+        if blocked is not None:
+            await reply_target.reply_text(blocked.text)
+            return
+        preflight_done = True
+
     base = base_dir or BASE_DIR
     try:
         rel_path = save_photo_file(
@@ -392,7 +517,6 @@ async def _process_plant_photo(
         )
         return
 
-    agent = _get_agent(context)
     if agent is None:
         await reply_target.reply_text(
             f"Das Foto für {plant['nickname']} ist gespeichert. Die KI-Analyse "
@@ -402,7 +526,12 @@ async def _process_plant_photo(
 
     try:
         reply = await agent.handle_photo(
-            chat_id, plant, jpeg, caption, photo_path=rel_path
+            chat_id,
+            plant,
+            jpeg,
+            caption,
+            photo_path=rel_path,
+            preflight_done=preflight_done,
         )
     except Exception:
         logger.exception(
@@ -659,8 +788,95 @@ async def personas_command(
     await message.reply_text("\n".join(lines))
 
 
+async def reminder_action_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    """Handle [Gegossen]/[18:00]/[+1 Std]/[Später] directly in SQLite."""
+    del context
+    query = update.callback_query
+    if query is None:
+        return
+    await query.answer()
+    data = query.data or ""
+    parts = data.split(":")
+    message = getattr(query, "message", None)
+    chat = getattr(message, "chat", None) or getattr(
+        update, "effective_chat", None
+    )
+    chat_id = getattr(chat, "id", None)
+    if len(parts) < 3 or parts[0] != "rem" or chat_id is None:
+        return
+    action = parts[1]
+    try:
+        reminder_id = int(parts[2])
+    except (ValueError, TypeError):
+        return
+    try:
+        reminder = get_reminder(reminder_id, db_path=DEFAULT_DB_PATH)
+        plant = (
+            get_plant(reminder["plant_id"], db_path=DEFAULT_DB_PATH)
+            if reminder is not None
+            else None
+        )
+    except Exception:
+        logger.exception("Could not load reminder %s", reminder_id)
+        await message.reply_text(
+            "Die Erinnerung konnte gerade nicht geladen werden. Bitte versuch es noch einmal."
+        )
+        return
+    if (
+        plant is None
+        or plant.get("chat_id") != chat_id
+        or not plant.get("is_alive")
+    ):
+        text = "Diese Erinnerung ist nicht mehr verfügbar."
+        try:
+            await query.edit_message_text(text, reply_markup=None)
+        except TelegramError:
+            logger.debug("Could not edit reminder message", exc_info=True)
+        return
+
+    now = datetime.now(timezone.utc)
+    try:
+        if action == "water":
+            updated, next_due = _water_plant_fast(plant["id"], now=now)
+            if updated is None:
+                raise ValueError("Pflanze nicht gefunden")
+            text = f"💧 {plant['nickname']} wurde als gegossen markiert."
+            if next_due is not None:
+                local_due = next_due.astimezone(_bot_timezone())
+                text += (
+                    " Nächste Erinnerung: "
+                    f"{local_due.strftime('%d.%m.%Y %H:%M')}."
+                )
+        elif action == "snooze":
+            mode = parts[3] if len(parts) > 3 else "later"
+            due = _snooze_due(mode, now=now)
+            reschedule_next_reminder(
+                plant["id"], due, note="Verschoben", db_path=DEFAULT_DB_PATH
+            )
+            local_due = due.astimezone(_bot_timezone())
+            text = (
+                f"⏰ Erinnerung für {plant['nickname']} verschoben auf "
+                f"{local_due.strftime('%d.%m.%Y %H:%M')}."
+            )
+        else:
+            return
+    except Exception:
+        logger.exception(
+            "Fast-path reminder action %s failed for reminder %s",
+            action,
+            reminder_id,
+        )
+        text = "Das hat gerade nicht geklappt. Bitte versuch es noch einmal."
+    try:
+        await query.edit_message_text(text, reply_markup=None)
+    except TelegramError:
+        logger.debug("Could not edit reminder message", exc_info=True)
+
+
 async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """JobQueue job: deliver due reminders and mark them as done."""
+    """JobQueue job: deliver due reminders with zero-LLM action buttons."""
     try:
         reminders = get_due_reminders()
     except Exception:
@@ -680,18 +896,11 @@ async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
             continue
 
         text = format_reminder(plant, reminder)
-        if agent is not None:
-            try:
-                text = await agent.generate_reminder(plant, reminder)
-            except Exception:
-                logger.exception(
-                    "Agent reminder generation failed; using fallback"
-                )
-
         try:
             await context.bot.send_message(
                 chat_id=plant["chat_id"],
                 text=text,
+                reply_markup=_reminder_keyboard(reminder_id),
             )
         except Forbidden:
             logger.warning(
@@ -790,6 +999,9 @@ def build_application(
         )
     )
     application.add_handler(
+        CallbackQueryHandler(reminder_action_callback, pattern=r"^rem:")
+    )
+    application.add_handler(
         MessageHandler(filters.PHOTO & ~filters.COMMAND, photo_message)
     )
     application.add_handler(
@@ -842,8 +1054,14 @@ def main() -> None:
         ) from exc
 
     model = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+    vision_model = os.getenv("GEMINI_VISION_MODEL", "").strip() or model
     init_db()
-    agent = PlantBuddyAgent(api_key, timezone_name=timezone_name, model=model)
+    agent = PlantBuddyAgent(
+        api_key,
+        timezone_name=timezone_name,
+        model=model,
+        vision_model=vision_model,
+    )
     application = build_application(token, agent=agent)
 
     api_enabled = os.getenv("API_ENABLED", "1").strip().lower() not in (

@@ -36,7 +36,7 @@ def make_image(
 
 
 class CompressPhotoTests(unittest.TestCase):
-    def test_large_portrait_is_resized_to_1080_height_jpeg(self) -> None:
+    def test_large_portrait_is_resized_to_1024_height_jpeg(self) -> None:
         raw = make_image(2400, 3200, fmt="PNG")
         result = compress_photo(raw)
 
@@ -46,17 +46,18 @@ class CompressPhotoTests(unittest.TestCase):
             self.assertEqual(image.format, "JPEG")
             self.assertLessEqual(image.height, MAX_HEIGHT)
             self.assertLessEqual(image.width, MAX_WIDTH)
-            self.assertEqual(image.height, MAX_HEIGHT)
-            self.assertEqual(image.width, 810)
+            self.assertEqual(image.height, 1024)
+            self.assertEqual(image.width, 768)
 
-    def test_landscape_is_limited_to_1080_height_and_1920_width(self) -> None:
+    def test_landscape_is_limited_to_1024_edge(self) -> None:
         raw = make_image(4000, 3000, fmt="PNG")
         with Image.open(io.BytesIO(compress_photo(raw))) as image:
-            self.assertEqual((image.width, image.height), (1440, MAX_HEIGHT))
+            self.assertEqual((image.width, image.height), (1024, 768))
 
         wide = make_image(4000, 1000, fmt="PNG")
         with Image.open(io.BytesIO(compress_photo(wide))) as image:
-            self.assertEqual(image.width, MAX_WIDTH)
+            self.assertEqual(image.width, 1024)
+            self.assertEqual(image.height, 256)
             self.assertLessEqual(image.height, MAX_HEIGHT)
 
     def test_transparent_png_is_flattened_and_small_image_kept(self) -> None:

@@ -220,7 +220,7 @@ fun SettingsScreen(
                 LogoMark(Modifier.size(44.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "LeaveLover 1.1.3",
+                    text = "LeaveLover 1.2.0",
                     color = Sage,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,

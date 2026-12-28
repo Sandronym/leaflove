@@ -21,6 +21,8 @@ from bot import (
     TEST_PLANT_NICKNAME,
     TEST_PLANT_SCIENCE_NAME,
     _delete_photo_files,
+    _snooze_due,
+    _water_plant_fast,
     delete_my_data_command,
     ensure_test_plant,
     find_plant_from_caption,
@@ -29,6 +31,7 @@ from bot import (
     photo_choice_callback,
     photo_message,
     photos_command,
+    reminder_action_callback,
     send_due_reminders,
     text_message,
 )
@@ -36,10 +39,12 @@ from db import (
     add_plant_photo,
     archive_plant,
     create_plant,
+    create_reminder,
     delete_chat_data,
     get_active_reminders,
     get_due_reminders,
     get_plant,
+    get_reminder,
     init_db,
     list_plant_photos,
     list_plants,
@@ -217,14 +222,16 @@ class FakeBot:
     def __init__(self, file_bytes: bytes = b"") -> None:
         self.actions: list[tuple[int, str]] = []
         self.messages: list[tuple[int, str]] = []
+        self.markups: list[Any] = []
         self.file_bytes = file_bytes
         self.file_ids: list[str] = []
 
     async def send_chat_action(self, *, chat_id, action) -> None:
         self.actions.append((chat_id, action))
 
-    async def send_message(self, *, chat_id, text) -> None:
+    async def send_message(self, *, chat_id, text, reply_markup=None) -> None:
         self.messages.append((chat_id, text))
+        self.markups.append(reply_markup)
 
     async def get_file(self, file_id: str) -> FakeDownloadedFile:
         self.file_ids.append(file_id)
@@ -619,31 +626,11 @@ class BotHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(99, bot_data[PENDING_PHOTOS_KEY])
         self.assertIn("gelöscht", message.replies[0])
 
-    async def test_send_due_reminders_uses_agent_and_records_reminder(self) -> None:
+    async def test_send_due_reminders_uses_fallback_buttons_without_llm(self) -> None:
         reminder = {"id": 5, "plant_id": 9}
         plant = {"id": 9, "chat_id": 42, "nickname": "Brian"}
         agent = SimpleNamespace(
-            generate_reminder=AsyncMock(return_value="Ich bin durstig!"),
-            record_reminder=MagicMock(),
-        )
-        bot = FakeBot()
-        context = make_context(agent, bot)
-        with (
-            patch("bot.get_due_reminders", return_value=[reminder]),
-            patch("bot.get_plant", return_value=plant),
-            patch("bot.set_reminder_status") as set_status,
-        ):
-            await send_due_reminders(context)
-        self.assertEqual(bot.messages, [(42, "Ich bin durstig!")])
-        set_status.assert_called_once_with(5, "done")
-        agent.generate_reminder.assert_awaited_once_with(plant, reminder)
-        agent.record_reminder.assert_called_once_with(42, "Ich bin durstig!")
-
-    async def test_send_due_reminders_falls_back_when_agent_fails(self) -> None:
-        reminder = {"id": 5, "plant_id": 9}
-        plant = {"id": 9, "chat_id": 42, "nickname": "Brian"}
-        agent = SimpleNamespace(
-            generate_reminder=AsyncMock(side_effect=RuntimeError("Gemini down")),
+            generate_reminder=AsyncMock(),
             record_reminder=MagicMock(),
         )
         bot = FakeBot()
@@ -653,12 +640,158 @@ class BotHandlerTests(unittest.IsolatedAsyncioTestCase):
             patch("bot.get_due_reminders", return_value=[reminder]),
             patch("bot.get_plant", return_value=plant),
             patch("bot.set_reminder_status") as set_status,
-            self.assertLogs("plantbuddy.bot", level="ERROR"),
         ):
             await send_due_reminders(context)
         self.assertEqual(bot.messages, [(42, fallback)])
         set_status.assert_called_once_with(5, "done")
+        agent.generate_reminder.assert_not_awaited()
         agent.record_reminder.assert_called_once_with(42, fallback)
+        markup = bot.markups[0]
+        buttons = [button for row in markup.inline_keyboard for button in row]
+        self.assertEqual(
+            [button.text for button in buttons],
+            ["Gegossen", "18:00", "+1 Std", "Später"],
+        )
+        self.assertEqual(
+            [button.callback_data for button in buttons],
+            [
+                "rem:water:5",
+                "rem:snooze:5:18:00",
+                "rem:snooze:5:1h",
+                "rem:snooze:5:later",
+            ],
+        )
+
+    async def test_send_due_reminders_works_without_agent(self) -> None:
+        reminder = {"id": 5, "plant_id": 9}
+        plant = {"id": 9, "chat_id": 42, "nickname": "Brian"}
+        bot = FakeBot()
+        context = make_context(None, bot)
+        fallback = format_reminder_fallback(plant, reminder)
+        with (
+            patch("bot.get_due_reminders", return_value=[reminder]),
+            patch("bot.get_plant", return_value=plant),
+            patch("bot.set_reminder_status") as set_status,
+        ):
+            await send_due_reminders(context)
+        self.assertEqual(bot.messages, [(42, fallback)])
+        set_status.assert_called_once_with(5, "done")
+
+    def test_snooze_due_is_deterministic(self) -> None:
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo("Europe/Berlin")
+        before = datetime(2026, 7, 15, 15, 0, tzinfo=timezone.utc)  # 17:00 local
+        self.assertEqual(
+            _snooze_due("18:00", now=before, tz=tz),
+            datetime(2026, 7, 15, 16, 0, tzinfo=timezone.utc),
+        )
+        after = datetime(2026, 7, 15, 16, 30, tzinfo=timezone.utc)  # 18:30 local
+        self.assertEqual(
+            _snooze_due("18:00", now=after, tz=tz),
+            datetime(2026, 7, 16, 16, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            _snooze_due("1h", now=before, tz=tz),
+            datetime(2026, 7, 15, 16, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            _snooze_due("later", now=before, tz=tz),
+            datetime(2026, 7, 16, 7, 0, tzinfo=timezone.utc),
+        )
+
+    async def test_water_fast_path_and_button_callback_stay_in_db(self) -> None:
+        plant_id = create_plant(
+            42, "Brian", water_interval_days=7, db_path=self.db_path
+        )
+        old_reminder = create_reminder(
+            plant_id,
+            datetime.now(timezone.utc) - timedelta(minutes=1),
+            db_path=self.db_path,
+        )
+        updated, next_due = _water_plant_fast(
+            plant_id, now=datetime(2026, 7, 15, 10, 0, tzinfo=timezone.utc)
+        )
+        self.assertIsNotNone(updated)
+        self.assertIsNotNone(next_due)
+        planted = get_plant(plant_id, db_path=self.db_path)
+        assert planted is not None
+        self.assertEqual(planted["last_watered_at"], "2026-07-15T10:00:00Z")
+        active = get_active_reminders(plant_id, db_path=self.db_path)
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]["status"], "pending")
+        self.assertEqual(active[0]["due_at"], "2026-07-22T07:00:00Z")
+
+        # A fresh reminder for the callback test.
+        reminder_id = create_reminder(
+            plant_id,
+            datetime.now(timezone.utc) - timedelta(minutes=1),
+            db_path=self.db_path,
+        )
+        message = FakeMessage(None, chat_id=42)
+        query = FakeCallbackQuery(f"rem:water:{reminder_id}", message)
+        agent = SimpleNamespace(
+            handle_text=AsyncMock(side_effect=AssertionError("LLM called")),
+            handle_photo=AsyncMock(side_effect=AssertionError("LLM called")),
+        )
+        await reminder_action_callback(
+            SimpleNamespace(
+                callback_query=query,
+                effective_chat=SimpleNamespace(id=42),
+            ),
+            make_context(agent),
+        )
+        self.assertEqual(query.answered, 1)
+        self.assertIn("als gegossen markiert", query.edits[-1])
+        active_after = get_active_reminders(plant_id, db_path=self.db_path)
+        self.assertEqual(len(active_after), 1)
+        self.assertNotEqual(active_after[0]["id"], reminder_id)
+        self.assertEqual(
+            get_reminder(old_reminder, db_path=self.db_path)["status"], "done"
+        )
+
+    async def test_snooze_button_callback_reschedules_without_llm(self) -> None:
+        plant_id = create_plant(
+            42, "Brian", water_interval_days=7, db_path=self.db_path
+        )
+        reminder_id = create_reminder(
+            plant_id,
+            datetime.now(timezone.utc) - timedelta(minutes=1),
+            db_path=self.db_path,
+        )
+        message = FakeMessage(None, chat_id=42)
+        query = FakeCallbackQuery(f"rem:snooze:{reminder_id}:1h", message)
+        await reminder_action_callback(
+            SimpleNamespace(
+                callback_query=query,
+                effective_chat=SimpleNamespace(id=42),
+            ),
+            make_context(SimpleNamespace()),
+        )
+        self.assertEqual(query.answered, 1)
+        self.assertIn("verschoben", query.edits[-1])
+        active = get_active_reminders(plant_id, db_path=self.db_path)
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]["status"], "snoozed")
+        due = datetime.fromisoformat(active[0]["due_at"].replace("Z", "+00:00"))
+        self.assertGreater(due, datetime.now(timezone.utc))
+
+    async def test_photo_preflight_refusal_does_not_save_photo(self) -> None:
+        plant_id = create_plant(42, "Brian", db_path=self.db_path)
+        validate = AsyncMock(return_value=AgentReply("Kein Pflanzenfoto"))
+        agent = SimpleNamespace(
+            validate_plant_photo=validate,
+            handle_photo=AsyncMock(),
+        )
+        bot = FakeBot(file_bytes=make_jpeg_bytes())
+        context = make_context(agent, bot)
+        message = FakeMessage(None, photo=[SimpleNamespace(file_id="p")])
+        await photo_message(make_update(message), context)
+        self.assertEqual(message.replies, ["Kein Pflanzenfoto"])
+        agent.handle_photo.assert_not_awaited()
+        self.assertEqual(
+            list_plant_photos(plant_id, db_path=self.db_path), []
+        )
 
 
 if __name__ == "__main__":

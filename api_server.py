@@ -165,6 +165,11 @@ class PlantBuddyApiServer(ThreadingHTTPServer):
         model = getattr(getattr(self, "agent", None), "model", None)
         return model if isinstance(model, str) and model else DEFAULT_MODEL
 
+    @property
+    def vision_model(self) -> str:
+        model = getattr(getattr(self, "agent", None), "vision_model", None)
+        return model if isinstance(model, str) and model else self.model
+
     def server_close(self) -> None:
         try:
             super().server_close()
@@ -225,6 +230,7 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
                 "status": "ok",
                 "service": "leavelover-api",
                 "model": self.server.model,
+                "vision_model": self.server.vision_model,
                 "telegram_bot": self.server.bot_username or "",
             },
         )
@@ -346,6 +352,7 @@ def main() -> None:
     timezone_name = os.getenv("BOT_TIMEZONE", "Europe/Berlin").strip()
     timezone_name = timezone_name or "Europe/Berlin"
     model = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+    vision_model = os.getenv("GEMINI_VISION_MODEL", "").strip() or model
     host = os.getenv("API_HOST", DEFAULT_API_HOST).strip() or DEFAULT_API_HOST
     try:
         port = int(os.getenv("API_PORT", str(DEFAULT_API_PORT)).strip())
@@ -354,7 +361,12 @@ def main() -> None:
     bot_username = os.getenv("TELEGRAM_BOT_USERNAME", "").strip() or None
 
     init_db(DEFAULT_DB_PATH)
-    agent = PlantBuddyAgent(api_key, timezone_name=timezone_name, model=model)
+    agent = PlantBuddyAgent(
+        api_key,
+        timezone_name=timezone_name,
+        model=model,
+        vision_model=vision_model,
+    )
     server = create_server(
         agent,
         host=host,
