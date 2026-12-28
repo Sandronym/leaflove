@@ -37,6 +37,7 @@ from ai_agent import (
 from api_server import (
     DEFAULT_API_HOST,
     DEFAULT_API_PORT,
+    is_app_chat_id,
     start_server_thread,
 )
 from db import (
@@ -894,6 +895,10 @@ async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
         if plant is None:
             set_reminder_status(reminder_id, "done")
             continue
+        if is_app_chat_id(plant["chat_id"]):
+            # The app notifies about its own plants; Telegram has no such chat.
+            set_reminder_status(reminder_id, "done")
+            continue
 
         text = format_reminder(plant, reminder)
         try:
@@ -1084,9 +1089,18 @@ def main() -> None:
             api_enabled = False
         if api_enabled:
             bot_username = os.getenv("TELEGRAM_BOT_USERNAME", "").strip() or None
+            # Separate agent: only the owner's local app may see every plant,
+            # Telegram chats stay limited to their own.
+            api_agent = PlantBuddyAgent(
+                api_key,
+                timezone_name=timezone_name,
+                model=model,
+                vision_model=vision_model,
+                shared_plant_db=True,
+            )
             try:
                 api_server = start_server_thread(
-                    agent,
+                    api_agent,
                     host=api_host,
                     port=api_port,
                     bot_username=bot_username,

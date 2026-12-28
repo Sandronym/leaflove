@@ -183,6 +183,7 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                 repository.insertMessage(userMessage)
                 _pendingPhotoPath.value = null
 
+                val allPlants = uiState.value.plants
                 val isPlantChat = channel is ChatChannel.Plant && plant != null && !plantDocMode
                 val remoteResponse = if (settings.telegramConnected && settings.apiBaseUrl.isNotBlank()) {
                     val chatScope = ChatScopeMarkers.scopeFor(channel, plantDocMode)
@@ -194,36 +195,43 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                         mode = if (isPlantChat) PlantBuddyApiClient.MODE_CHAT else PlantBuddyApiClient.MODE_PLANTDOC,
                         plantName = plant?.nickname,
                         plantSpecies = plant?.scientificName,
+                        plants = allPlants,
                     )
                 } else {
                     null
                 }
                 val remoteReply = remoteResponse?.text
-                val localSeasonal = if (isPlantChat && remoteResponse?.reminder == null) {
+                val remoteReminders = remoteResponse?.reminders.orEmpty()
+                val localSeasonal = if (isPlantChat && remoteReminders.isEmpty()) {
                     parseSeasonalReminder(effectiveText)
                 } else {
                     null
                 }
 
-                if (isPlantChat && plant != null) {
-                    val apiReminder = remoteResponse?.reminder
-                    if (apiReminder != null) {
-                        repository.addCustomReminder(
-                            plantId = plant.id,
-                            kind = apiReminder.kind.ifBlank { ReminderKind.SEASONAL },
-                            dueAtEpochMs = apiReminder.dueAtEpochMs,
-                            note = apiReminder.note,
-                        )
-                        eventChannel.trySend("Erinnerung „${apiReminder.note}“ gespeichert. 📅")
-                    } else if (localSeasonal != null) {
-                        repository.addCustomReminder(
-                            plantId = plant.id,
-                            kind = ReminderKind.SEASONAL,
-                            dueAtEpochMs = localSeasonal.dueAtEpochMs,
-                            note = localSeasonal.note,
-                        )
-                        eventChannel.trySend("Erinnerung „${localSeasonal.note}“ gespeichert. 📅")
+                if (remoteReminders.isNotEmpty()) {
+                    remoteReminders.forEach { apiReminder ->
+                        val targetPlant = allPlants.firstOrNull {
+                            apiReminder.plantName.isNotBlank() &&
+                                it.nickname.equals(apiReminder.plantName, ignoreCase = true)
+                        } ?: plant
+                        if (targetPlant != null) {
+                            repository.addCustomReminder(
+                                plantId = targetPlant.id,
+                                kind = apiReminder.kind.ifBlank { ReminderKind.SEASONAL },
+                                dueAtEpochMs = apiReminder.dueAtEpochMs,
+                                note = apiReminder.note,
+                            )
+                            eventChannel.trySend("Erinnerung „${apiReminder.note}“ für ${targetPlant.nickname} gespeichert. 📅")
+                        }
                     }
+                } else if (isPlantChat && localSeasonal != null && plant != null) {
+                    repository.addCustomReminder(
+                        plantId = plant.id,
+                        kind = ReminderKind.SEASONAL,
+                        dueAtEpochMs = localSeasonal.dueAtEpochMs,
+                        note = localSeasonal.note,
+                    )
+                    eventChannel.trySend("Erinnerung „${localSeasonal.note}“ gespeichert. 📅")
                 }
 
                 val reply = when {
@@ -241,7 +249,7 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                         if (remoteReply == null) delay(200)
                         plantChatReplyFor(
                             input = effectiveText,
-                            context = plant?.toCareContext(),
+                            context = plant.toCareContext(),
                             seasonalReminder = localSeasonal,
                         )
                     }

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 from types import SimpleNamespace
 
 from api_server import (
@@ -14,7 +16,9 @@ from api_server import (
     chat_id_for_scope,
     create_server,
     parse_chat_message,
+    sync_plants_for_chat,
 )
+from db import init_db, list_plants, mark_watered
 
 
 class ScopeProtocolTests(unittest.TestCase):
@@ -74,14 +78,38 @@ class FakeAgent:
 
     def __init__(self) -> None:
         self.calls: list[tuple[int, str]] = []
+        self.active_plants: list[str | None] = []
         self.plant_calls: list[tuple[int, str, str, str]] = []
         self.fail = False
 
-    async def handle_text(self, chat_id: int, text: str) -> SimpleNamespace:
+    async def handle_text(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        active_plant_name: str | None = None,
+    ) -> SimpleNamespace:
         self.calls.append((chat_id, text))
+        self.active_plants.append(active_plant_name)
         if self.fail:
             raise RuntimeError("Agent kaputt")
-        return SimpleNamespace(text=f"Antwort {chat_id}: {text}")
+        reminders = (
+            [
+                {
+                    "kind": "custom",
+                    "plant_name": active_plant_name or "Brian",
+                    "note": "Zweite Dosis Nematoden",
+                    "due_at_epoch_ms": 1800000000000,
+                }
+            ]
+            if "nematoden" in text.casefold()
+            else []
+        )
+        return SimpleNamespace(
+            text=f"Antwort {chat_id}: {text}",
+            reminder=reminders[0] if reminders else None,
+            reminders=reminders,
+        )
 
     async def handle_plant_chat(
         self,
@@ -295,6 +323,88 @@ class ApiServerTests(unittest.TestCase):
         )
         self.assertEqual(status2, 200)
         self.assertNotIn("reminder", body2)
+
+    def test_sync_plants_for_chat_is_idempotent_and_preserves_watering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "plants.db"
+            init_db(db_path)
+            count = sync_plants_for_chat(
+                -1001,
+                [
+                    {
+                        "nickname": "Brian",
+                        "scientific_name": "Monstera deliciosa",
+                        "room": "Wohnzimmer",
+                        "water_amount_ml": 100,
+                        "water_interval_days": 7,
+                    },
+                    {
+                        "nickname": "Luna",
+                        "scientific_name": "Calathea orbifolia",
+                        "room": "Schlafzimmer",
+                    },
+                ],
+                db_path=db_path,
+            )
+            self.assertEqual(count, 2)
+            plants = list_plants(-1001, db_path=db_path)
+            brian = next(p for p in plants if p["nickname"] == "Brian")
+            mark_watered(brian["id"], "2026-12-20T10:00:00Z", db_path=db_path)
+
+            # Re-sync with updated room must keep last_watered_at intact and not duplicate
+            sync_plants_for_chat(
+                -1001,
+                [
+                    {
+                        "nickname": "Brian",
+                        "scientific_name": "Monstera deliciosa",
+                        "room": "Büro",
+                    }
+                ],
+                db_path=db_path,
+            )
+            plants_after = list_plants(-1001, db_path=db_path)
+            self.assertEqual(len(plants_after), 2)
+            brian_after = next(p for p in plants_after if p["nickname"] == "Brian")
+            self.assertEqual(brian_after["room"], "Büro")
+            self.assertEqual(brian_after["last_watered_at"], "2026-12-20T10:00:00Z")
+
+    def test_plantdoc_syncs_plants_passes_active_plant_and_returns_reminders(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "plants.db"
+            init_db(db_path)
+            self.agent.db_path = db_path
+            status, body = self._request(
+                "POST",
+                "/api/v1/chat",
+                {
+                    "message": "[[ll:plant:1]] brian bekommt nematoden, erinnere mich in 14 Tagen an die zweite dosis",
+                    "mode": "plantdoc",
+                    "plant_name": "Brian",
+                    "plant_species": "Monstera deliciosa",
+                    "plants": [
+                        {
+                            "nickname": "Brian",
+                            "scientific_name": "Monstera deliciosa",
+                            "room": "Wohnzimmer",
+                            "water_amount_ml": 100,
+                            "water_interval_days": 7,
+                        },
+                        {
+                            "nickname": "Luna",
+                            "scientific_name": "Calathea orbifolia",
+                            "room": "Schlafzimmer",
+                        },
+                    ],
+                },
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(self.agent.active_plants[-1], "Brian")
+            synced = list_plants(-1001, db_path=db_path)
+            self.assertEqual({p["nickname"] for p in synced}, {"Brian", "Luna"})
+            self.assertEqual(len(body["reminders"]), 1)
+            self.assertEqual(body["reminders"][0]["plant_name"], "Brian")
+            self.assertEqual(body["reminders"][0]["note"], "Zweite Dosis Nematoden")
 
 
 if __name__ == "__main__":

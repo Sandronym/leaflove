@@ -26,7 +26,13 @@ from typing import Any
 from dotenv import load_dotenv
 
 from ai_agent import DEFAULT_MODEL, PlantBuddyAgent
-from db import DEFAULT_DB_PATH, init_db
+from db import (
+    DEFAULT_DB_PATH,
+    create_plant,
+    find_plants_by_name,
+    init_db,
+    update_plant,
+)
 
 logger = logging.getLogger("plantbuddy.api")
 
@@ -34,6 +40,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_API_HOST = "127.0.0.1"
 DEFAULT_API_PORT = 8787
 MAX_BODY_BYTES = 64 * 1024
+MAX_SYNC_PLANTS = 50
 
 DOC_GENERAL_SCOPE = "doc:general"
 FLEET_GENERAL_SCOPE = "fleet:general"
@@ -41,6 +48,8 @@ PLANT_SCOPE_PREFIX = "plant:"
 DOC_GENERAL_CHAT_ID = -1
 FLEET_GENERAL_CHAT_ID = -2
 PLANT_CHAT_ID_BASE = 1000
+# Synthetic app ids are small negatives; real Telegram group ids are far lower.
+APP_CHAT_ID_MIN = -1_000_000
 
 _MARKER_RE = re.compile(r"\[\[ll:([^\[\]]+)\]\]")
 _VALID_SCOPE_RE = re.compile(r"^(?:doc:general|fleet:general|plant:[1-9][0-9]*)$")
@@ -48,6 +57,11 @@ _VALID_SCOPE_RE = re.compile(r"^(?:doc:general|fleet:general|plant:[1-9][0-9]*)$
 
 def is_valid_scope(scope: str) -> bool:
     return bool(_VALID_SCOPE_RE.fullmatch(scope))
+
+
+def is_app_chat_id(chat_id: int) -> bool:
+    """True for synthetic app chats, which Telegram cannot deliver to."""
+    return APP_CHAT_ID_MIN < chat_id < 0
 
 
 def chat_id_for_scope(scope: str) -> int:
@@ -88,6 +102,88 @@ def attach_marker(scope: str, reply_text: str) -> str:
     return f"[[ll:{scope}]] {clean_reply}".strip()
 
 
+def _clean_sync_str(value: Any, limit: int = 160) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    return cleaned[:limit] if cleaned else None
+
+
+def _clean_sync_pos_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value > 0 else None
+
+
+def sync_plants_for_chat(
+    chat_id: int,
+    raw_plants: Any,
+    *,
+    fallback_name: Any = None,
+    fallback_species: Any = None,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    """Idempotently mirror plants sent by the app into ``plants.db``.
+
+    Only updates metadata fields; never overwrites watering timestamps,
+    personas, reminders, or health logs.
+    """
+    candidates: list[dict[str, Any]] = []
+    if isinstance(raw_plants, list):
+        for item in raw_plants[:MAX_SYNC_PLANTS]:
+            if isinstance(item, dict):
+                candidates.append(item)
+    fallback_clean = _clean_sync_str(fallback_name, 120)
+    if fallback_clean and not any(
+        (_clean_sync_str(item.get("nickname"), 120) or "").casefold()
+        == fallback_clean.casefold()
+        for item in candidates
+    ):
+        candidates.append(
+            {
+                "nickname": fallback_clean,
+                "scientific_name": _clean_sync_str(fallback_species, 160),
+            }
+        )
+
+    synced = 0
+    for item in candidates:
+        nickname = _clean_sync_str(item.get("nickname"), 120)
+        if not nickname:
+            continue
+        fields: dict[str, Any] = {}
+        for key, limit in (
+            ("scientific_name", 160),
+            ("room", 80),
+            ("light_level", 120),
+            ("substrate_type", 120),
+            ("toxicity_pets", 40),
+            ("toxicity_kids", 40),
+        ):
+            text = _clean_sync_str(item.get(key), limit)
+            if text is not None:
+                fields[key] = text
+        for key in ("water_amount_ml", "water_interval_days", "fertilizer_interval_days"):
+            num = _clean_sync_pos_int(item.get(key))
+            if num is not None:
+                fields[key] = num
+
+        existing = find_plants_by_name(chat_id, nickname, db_path=db_path)
+        if existing:
+            plant = existing[0]
+            updates = {
+                key: value
+                for key, value in fields.items()
+                if plant.get(key) != value
+            }
+            if updates:
+                update_plant(plant["id"], db_path=db_path, **updates)
+        else:
+            create_plant(chat_id, nickname, db_path=db_path, **fields)
+        synced += 1
+    return synced
+
+
 class _AgentRunner:
     """Runs async agent calls on one persistent event loop with a lock."""
 
@@ -106,7 +202,9 @@ class _AgentRunner:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
-    def _await_reply(self, coroutine: Any) -> tuple[str, dict[str, Any] | None]:
+    def _await_reply(
+        self, coroutine: Any
+    ) -> tuple[str, dict[str, Any] | None, list[dict[str, Any]]]:
         with self._lock:
             future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
             reply = future.result(timeout=120)
@@ -115,9 +213,29 @@ class _AgentRunner:
             reply_text = str(reply)
         raw_reminder = getattr(reply, "reminder", None)
         reminder = raw_reminder if isinstance(raw_reminder, dict) else None
-        return reply_text.strip(), reminder
+        raw_reminders = getattr(reply, "reminders", None)
+        reminders = (
+            [item for item in raw_reminders if isinstance(item, dict)]
+            if isinstance(raw_reminders, list)
+            else ([reminder] if reminder is not None else [])
+        )
+        if reminder is None and reminders:
+            reminder = reminders[0]
+        return reply_text.strip(), reminder, reminders
 
-    def handle_text(self, chat_id: int, text: str) -> tuple[str, dict[str, Any] | None]:
+    def handle_text(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        active_plant_name: str | None = None,
+    ) -> tuple[str, dict[str, Any] | None, list[dict[str, Any]]]:
+        if active_plant_name:
+            return self._await_reply(
+                self._agent.handle_text(
+                    chat_id, text, active_plant_name=active_plant_name
+                )
+            )
         return self._await_reply(self._agent.handle_text(chat_id, text))
 
     def handle_plant_chat(
@@ -127,7 +245,7 @@ class _AgentRunner:
         *,
         nickname: str,
         scientific_name: str = "",
-    ) -> tuple[str, dict[str, Any] | None]:
+    ) -> tuple[str, dict[str, Any] | None, list[dict[str, Any]]]:
         return self._await_reply(
             self._agent.handle_plant_chat(
                 chat_id,
@@ -259,21 +377,40 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
         mode = payload.get("mode")
         plant_name = payload.get("plant_name")
         plant_species = payload.get("plant_species")
+        raw_plants = payload.get("plants")
         plant_chat = (
             scope.startswith(PLANT_SCOPE_PREFIX)
             and mode == "chat"
         )
-        if plant_chat:
-            clean_name = (
-                plant_name.strip()[:120]
-                if isinstance(plant_name, str) and plant_name.strip()
-                else "Pflanze"
-            )
-            clean_species = (
-                plant_species.strip()[:160]
-                if isinstance(plant_species, str)
-                else ""
-            )
+        clean_name = (
+            plant_name.strip()[:120]
+            if isinstance(plant_name, str) and plant_name.strip()
+            else ("Pflanze" if plant_chat else "")
+        )
+        clean_species = (
+            plant_species.strip()[:160]
+            if isinstance(plant_species, str)
+            else ""
+        )
+
+        # Keep synthetic app chat ids populated with the app's plant fleet so
+        # PlantDoc always knows Brian, Luna, Freddy and any newly added plants.
+        agent_db_path = getattr(self.server.agent, "db_path", None)
+        if agent_db_path is not None and (
+            isinstance(raw_plants, list) or clean_name
+        ):
+            try:
+                sync_plants_for_chat(
+                    chat_id,
+                    raw_plants,
+                    fallback_name=clean_name or None,
+                    fallback_species=clean_species or None,
+                    db_path=agent_db_path,
+                )
+            except Exception:
+                logger.exception(
+                    "Plant sync failed for scope %s (chat %s)", scope, chat_id
+                )
 
         try:
             if plant_chat:
@@ -284,7 +421,14 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
                     scientific_name=clean_species,
                 )
             else:
-                result = self.server.runner.handle_text(chat_id, clean_text)
+                active_name = (
+                    clean_name if scope.startswith(PLANT_SCOPE_PREFIX) and clean_name else None
+                )
+                result = self.server.runner.handle_text(
+                    chat_id,
+                    clean_text,
+                    active_plant_name=active_name,
+                )
         except Exception:
             logger.exception("Agent failed for scope %s (chat %s)", scope, chat_id)
             self._send_json(
@@ -293,10 +437,13 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if isinstance(result, tuple):
+        if isinstance(result, tuple) and len(result) == 3:
+            reply_text, reminder_meta, reminders_list = result
+        elif isinstance(result, tuple) and len(result) == 2:
             reply_text, reminder_meta = result
+            reminders_list = [reminder_meta] if isinstance(reminder_meta, dict) else []
         else:
-            reply_text, reminder_meta = str(result), None
+            reply_text, reminder_meta, reminders_list = str(result), None, []
 
         response_payload: dict[str, Any] = {
             "reply": attach_marker(scope, reply_text),
@@ -304,6 +451,8 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
         }
         if isinstance(reminder_meta, dict):
             response_payload["reminder"] = reminder_meta
+        if reminders_list:
+            response_payload["reminders"] = reminders_list
         self._send_json(200, response_payload)
 
 
@@ -373,6 +522,7 @@ def main() -> None:
         timezone_name=timezone_name,
         model=model,
         vision_model=vision_model,
+        shared_plant_db=True,
     )
     server = create_server(
         agent,

@@ -156,9 +156,12 @@ class BotHelperTests(unittest.TestCase):
         self.assertIsNone(find_plant_from_caption(duplicate, "Der Ficus"))
 
     def test_format_reminder_is_first_person(self) -> None:
-        text = format_reminder({"nickname": "Brian"}, {"note": "egal"})
+        text = format_reminder({"nickname": "Brian"}, {"note": "Gießen"})
         self.assertIn("Hallo, ich bin Brian!", text)
         self.assertIn("Wasser", text)
+        custom = format_reminder({"nickname": "Brian"}, {"note": "Umtopfen"})
+        self.assertIn("Umtopfen", custom)
+        self.assertNotIn("Wasser", custom)
 
     def test_delete_photo_files_stays_inside_base_directory(self) -> None:
         base = self.root / "project"
@@ -661,6 +664,22 @@ class BotHandlerTests(unittest.IsolatedAsyncioTestCase):
                 "rem:snooze:5:later",
             ],
         )
+
+    async def test_send_due_reminders_skips_app_only_plants(self) -> None:
+        reminder = {"id": 7, "plant_id": 1, "note": "Gießen"}
+        plant = {"id": 1, "chat_id": -1001, "nickname": "Luna"}
+        context = SimpleNamespace(
+            bot=SimpleNamespace(send_message=AsyncMock()),
+            application=SimpleNamespace(bot_data={}),
+        )
+        with (
+            patch("bot.get_due_reminders", return_value=[reminder]),
+            patch("bot.get_plant", return_value=plant),
+            patch("bot.set_reminder_status") as set_status,
+        ):
+            await send_due_reminders(context)
+        context.bot.send_message.assert_not_awaited()
+        set_status.assert_called_once_with(7, "done")
 
     async def test_send_due_reminders_works_without_agent(self) -> None:
         reminder = {"id": 5, "plant_id": 9}

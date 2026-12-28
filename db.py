@@ -441,6 +441,63 @@ def list_plants(
         return [dict(row) for row in conn.execute(query, (chat_id,)).fetchall()]
 
 
+def list_all_plants(
+    *,
+    include_archived: bool = False,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Return plants across all chat_ids, preferring positive (Telegram) rows first."""
+    where = "" if include_archived else "WHERE is_alive = 1"
+    query = f"""
+        SELECT * FROM plants
+        {where}
+        ORDER BY
+            CASE WHEN chat_id > 0 THEN 0 WHEN chat_id = -1 THEN 1 ELSE 2 END ASC,
+            is_alive DESC,
+            nickname COLLATE NOCASE ASC,
+            id ASC
+    """
+    with connect(db_path) as conn:
+        return [dict(row) for row in conn.execute(query).fetchall()]
+
+
+def find_plants_by_name_all(
+    name: str,
+    *,
+    include_archived: bool = False,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    """Find plants across all chat_ids by nickname or scientific name."""
+    if not isinstance(name, str) or not name.strip():
+        return []
+    name_key = name.strip().casefold()
+    alive_filter = "" if include_archived else " AND is_alive = 1"
+    order = (
+        "ORDER BY CASE WHEN chat_id > 0 THEN 0 WHEN chat_id = -1 THEN 1 ELSE 2 END ASC, "
+        "is_alive DESC, id ASC"
+    )
+    with connect(db_path) as conn:
+        rows = conn.execute(
+            f"""
+            SELECT * FROM plants
+            WHERE casefold(trim(nickname)) = ?{alive_filter}
+            {order}
+            """,
+            (name_key,),
+        ).fetchall()
+        if not rows:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM plants
+                WHERE scientific_name IS NOT NULL
+                  AND casefold(trim(scientific_name)) = ?{alive_filter}
+                {order}
+                """,
+                (name_key,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+
 def find_plants_by_name(
     chat_id: int,
     name: str,

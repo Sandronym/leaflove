@@ -2,6 +2,7 @@ package com.leavelover.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -17,12 +18,14 @@ data class ApiReminder(
     val kind: String,
     val note: String,
     val dueAtEpochMs: Long,
+    val plantName: String = "",
 )
 
 data class ApiChatReply(
     val text: String? = null,
     val error: String? = null,
     val reminder: ApiReminder? = null,
+    val reminders: List<ApiReminder> = emptyList(),
 )
 
 /**
@@ -63,6 +66,7 @@ class PlantBuddyApiClient(
         mode: String = MODE_PLANTDOC,
         plantName: String? = null,
         plantSpecies: String? = null,
+        plants: List<PlantEntity> = emptyList(),
     ): ApiChatReply =
         withContext(Dispatchers.IO) {
             try {
@@ -75,6 +79,23 @@ class PlantBuddyApiClient(
                         .put("mode", mode)
                     if (!plantName.isNullOrBlank()) payload.put("plant_name", plantName)
                     if (!plantSpecies.isNullOrBlank()) payload.put("plant_species", plantSpecies)
+                    if (plants.isNotEmpty()) {
+                        val array = JSONArray()
+                        plants.take(50).forEach { plant ->
+                            val item = JSONObject()
+                                .put("nickname", plant.nickname)
+                                .put("scientific_name", plant.scientificName)
+                                .put("room", plant.room)
+                                .put("light_level", plant.light)
+                                .put("substrate_type", plant.substrate)
+                                .put("toxicity_pets", if (plant.toxicToPets) "giftig" else "ungiftig")
+                            if (plant.waterAmountMl > 0) item.put("water_amount_ml", plant.waterAmountMl)
+                            if (plant.waterIntervalDays > 0) item.put("water_interval_days", plant.waterIntervalDays)
+                            if (plant.fertilizeDays > 0) item.put("fertilizer_interval_days", plant.fertilizeDays)
+                            array.put(item)
+                        }
+                        payload.put("plants", array)
+                    }
                     connection.outputStream.use { out ->
                         out.write(payload.toString().toByteArray(Charsets.UTF_8))
                     }
@@ -94,20 +115,21 @@ class PlantBuddyApiClient(
                     if (parsed.text.isBlank()) {
                         return@withContext ApiChatReply(error = "Leere Antwort")
                     }
-                    val reminderJson = json.optJSONObject("reminder")
-                    val apiReminder = if (reminderJson != null) {
-                        val dueMs = reminderJson.optLong("due_at_epoch_ms", 0L)
-                        val note = reminderJson.optString("note").trim()
-                        val kind = reminderJson.optString("kind").trim().ifBlank { ReminderKind.SEASONAL }
-                        if (dueMs > 0L && note.isNotBlank()) {
-                            ApiReminder(kind = kind, note = note, dueAtEpochMs = dueMs)
+                    val parsedReminders = buildList {
+                        val arr = json.optJSONArray("reminders")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                parseReminderJson(arr.optJSONObject(i))?.let(::add)
+                            }
                         } else {
-                            null
+                            parseReminderJson(json.optJSONObject("reminder"))?.let(::add)
                         }
-                    } else {
-                        null
                     }
-                    ApiChatReply(text = parsed.text, reminder = apiReminder)
+                    ApiChatReply(
+                        text = parsed.text,
+                        reminder = parsedReminders.firstOrNull(),
+                        reminders = parsedReminders,
+                    )
                 } finally {
                     connection.disconnect()
                 }
@@ -115,6 +137,19 @@ class PlantBuddyApiClient(
                 ApiChatReply(error = exc.message ?: "Nicht erreichbar")
             }
         }
+
+    private fun parseReminderJson(reminderJson: JSONObject?): ApiReminder? {
+        if (reminderJson == null) return null
+        val dueMs = reminderJson.optLong("due_at_epoch_ms", 0L)
+        val note = reminderJson.optString("note").trim()
+        val kind = reminderJson.optString("kind").trim().ifBlank { ReminderKind.SEASONAL }
+        val plantName = reminderJson.optString("plant_name").trim()
+        return if (dueMs > 0L && note.isNotBlank()) {
+            ApiReminder(kind = kind, note = note, dueAtEpochMs = dueMs, plantName = plantName)
+        } else {
+            null
+        }
+    }
 
     private fun open(url: String, method: String): HttpURLConnection {
         val connection = (URL(url).openConnection() as HttpURLConnection)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 import tempfile
 import unittest
@@ -1429,9 +1430,16 @@ class SafetyAndCostControlTests(AgentTestBase):
             now=SUMMER_NOW,
         )
         reply = await agent.handle_text(
-            self.chat, "Erinnere mich im Frühling an Brians Ableger"
+            self.chat,
+            "Erinnere mich im Frühling an Brians Ableger",
+            active_plant_name="Brian",
         )
         self.assertIn("create_reminder", reply.tools_used)
+        self.assertEqual(len(reply.reminders), 1)
+        self.assertEqual(reply.reminders[0]["plant_name"], "Brian")
+        self.assertEqual(reply.reminders[0]["note"], "Ableger")
+        self.assertIsInstance(reply.reminders[0]["due_at_epoch_ms"], int)
+        self.assertEqual(reply.reminder, reply.reminders[0])
         reminders = get_active_reminders(plant_id, db_path=self.db_path)
         self.assertEqual(len(reminders), 2)
         water_row = get_reminder(water_id, db_path=self.db_path)
@@ -1439,6 +1447,31 @@ class SafetyAndCostControlTests(AgentTestBase):
         self.assertEqual(water_row["note"], "Gießen")
         self.assertEqual(reminders[1]["note"], "Ableger")
         self.assertEqual(reminders[1]["due_at"], "2027-03-01T11:00:00Z")
+
+    async def test_shared_plant_db_sees_all_plants_only_when_enabled(self) -> None:
+        brian = self.seed_plant("Brian", water_interval_days=7)
+        create_plant(-1001, "Brian", db_path=self.db_path, room="Büro")
+        create_plant(-1001, "Luna", db_path=self.db_path)
+
+        isolated, _ = self.make_agent([])
+        self.assertEqual(
+            json.loads(isolated._plant_context(-1))["plants"], []
+        )
+        self.assertFalse(
+            isolated._execute_tool(-1, "mark_watered", {"plant_name": "Brian"})["ok"]
+        )
+
+        shared, _ = self.make_agent([])
+        shared.shared_plant_db = True
+        plants = json.loads(shared._plant_context(-1))["plants"]
+        self.assertEqual([p["nickname"] for p in plants], ["Brian", "Luna"])
+        self.assertEqual(plants[0]["room"], "Büro")
+        self.assertEqual(plants[0]["water_interval_days"], 7)
+        self.assertTrue(
+            shared._execute_tool(-1, "mark_watered", {"plant_name": "Brian"})["ok"]
+        )
+        watered = get_plant(brian["id"], db_path=self.db_path)
+        self.assertIsNotNone(watered["last_watered_at"])
 
     async def test_custom_note_reminder_fallback_and_prompt(self) -> None:
         plant = self.seed_plant("Brian", persona_prompt="Du bist Brian.")
