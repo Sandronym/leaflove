@@ -28,6 +28,7 @@ from ai_agent import (
     parse_seasonal_reminder,
 )
 from db import (
+    upsert_products,
     add_plant_photo,
     count_usage,
     create_plant,
@@ -1447,6 +1448,30 @@ class SafetyAndCostControlTests(AgentTestBase):
         self.assertEqual(water_row["note"], "Gießen")
         self.assertEqual(reminders[1]["note"], "Ableger")
         self.assertEqual(reminders[1]["due_at"], "2027-03-01T11:00:00Z")
+
+    async def test_find_products_returns_stored_products(self) -> None:
+        base = {"category": "nematoden", "shop_name": "garten-bienen.at", "is_austrian": True, "in_stock": True}
+        upsert_products(
+            [
+                {**base, "title": "Nematoden gegen Trauermücken", "price_eur": 9.0, "product_url": "https://x.at/1"},
+                {**base, "title": "Faltblatt Nematoden", "price_eur": 0.0, "product_url": "https://x.at/2"},
+            ],
+            db_path=self.db_path,
+        )
+        agent, _ = self.make_agent(
+            [
+                function_call_response(
+                    "find_products",
+                    {"category": "nematoden", "keywords": "Trauermücken"},
+                ),
+                text_response("Diese passen gut."),
+            ]
+        )
+        reply = await agent.handle_text(self.chat, "ich brauche eine Produktempfehlung")
+        self.assertEqual([p["url"] for p in reply.products], ["https://x.at/1"])
+        self.assertFalse(
+            agent._execute_tool(self.chat, "find_products", {"category": "autos"})["ok"]
+        )
 
     async def test_shared_plant_db_sees_all_plants_only_when_enabled(self) -> None:
         brian = self.seed_plant("Brian", water_interval_days=7)

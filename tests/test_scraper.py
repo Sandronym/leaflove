@@ -184,13 +184,13 @@ class PriceAndAffiliateTests(unittest.TestCase):
             self.assertEqual(apply_affiliate_tag(url, "garten-bienen.at"), url)
         with patch.dict(
             os.environ,
-            {"GARTENBIENEN_AFF_PARAM": "ref=abc&source=leavelove"},
+            {"GARTENBIENEN_AFF_PARAM": "ref=abc&source=leaflove"},
             clear=True,
         ):
             tagged = apply_affiliate_tag(url, "garten-bienen.at")
             self.assertEqual(
                 tagged,
-                "https://shop.garten-bienen.at/produkt.html?sort=1&ref=abc&source=leavelove#top",
+                "https://shop.garten-bienen.at/produkt.html?sort=1&ref=abc&source=leaflove#top",
             )
         with patch.dict(
             os.environ, {"GARTENWELT_AFF_PARAM": "nurcode"}, clear=True
@@ -200,13 +200,13 @@ class PriceAndAffiliateTests(unittest.TestCase):
                 "https://www.gartenwelt.at/x?ref=nurcode",
             )
         with patch.dict(
-            os.environ, {"AMAZON_AFF_TAG": "leavelove-21"}, clear=True
+            os.environ, {"AMAZON_AFF_TAG": "leaflove-21"}, clear=True
         ):
             self.assertEqual(
                 apply_affiliate_tag(
                     "https://www.amazon.at/dp/B000?th=1", "amazon.at"
                 ),
-                "https://www.amazon.at/dp/B000?th=1&tag=leavelove-21",
+                "https://www.amazon.at/dp/B000?th=1&tag=leaflove-21",
             )
         with patch.dict(
             os.environ,
@@ -390,7 +390,7 @@ class ProductSelectionTests(unittest.TestCase):
             [
                 {
                     "category": "nematoden",
-                    "title": "AT günstig",
+                    "title": "AT Nematoden günstig",
                     "shop_name": "gartenwelt.at",
                     "price_eur": 19.99,
                     "product_url": "https://www.gartenwelt.at/guenstig",
@@ -438,25 +438,25 @@ class ProductSelectionTests(unittest.TestCase):
             os.environ,
             {
                 "GARTENWELT_AFF_PARAM": "ref=at",
-                "AMAZON_AFF_TAG": "leavelove-21",
+                "AMAZON_AFF_TAG": "leaflove-21",
             },
             clear=True,
         ):
             best = get_best_products("nematoden", db_path=self.db_path)
         self.assertEqual(len(best), 2)
-        self.assertEqual(best[0]["title"], "AT günstig")
+        self.assertEqual(best[0]["title"], "AT Nematoden günstig")
         self.assertEqual(best[0]["affiliate_url"], "https://www.gartenwelt.at/guenstig?ref=at")
         self.assertEqual(best[1]["title"], "Amazon günstig")
         self.assertEqual(
             best[1]["affiliate_url"],
-            "https://www.amazon.at/dp/B1?tag=leavelove-21",
+            "https://www.amazon.at/dp/B1?tag=leaflove-21",
         )
 
         only_primary = get_best_products(
             "nematoden", show_amazon_option=False, db_path=self.db_path
         )
         self.assertEqual(len(only_primary), 1)
-        self.assertEqual(only_primary[0]["title"], "AT günstig")
+        self.assertEqual(only_primary[0]["title"], "AT Nematoden günstig")
 
     def test_amazon_is_primary_fallback_when_no_austrian_available(self) -> None:
         upsert_products(

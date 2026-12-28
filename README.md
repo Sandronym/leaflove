@@ -1,16 +1,17 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# LeaveLover
+# LeafLover
 
-LeaveLover ist eine native Android-App (Kotlin, Jetpack Compose, Room) zur
+LeafLover ist eine native Android-App (Kotlin, Jetpack Compose, Room) zur
 Pflanzenpflege mit dunklem Botanical-Forest-Design und Gold-Akzenten. Im selben
 Repo bleibt der frühere Telegram-PoC **PlantBuddy** (Python, SQLite, Gemini)
 erhalten.
 
-## LeaveLover Android-App
+## LeafLover Android-App
 
-- **Package:** `com.leavelover.app`
-- **Version:** `1.2.0` (versionCode `6`)
+- **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
+  gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
+- **Version:** `1.3.0` (versionCode `9`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -55,12 +56,18 @@ Gießplan):
      bleiben; der Server entfernt den Marker vor Gemini und hängt ihn an die
      Antwort. Bei Fehler oder offline antwortet die lokale PlantDoc-Logik.
    - Gesundheitsdiagnosen erscheinen als Health-Card mit „ohne Gewähr“-Hinweis
-     und Produkt-CTA, der den aktuell gewählten österreichischen Shop öffnet.
-4. **Shop** – vier österreichische Online-Händler zur Auswahl (**Bellaflora**,
-   **biohelp Garten & Bienen**, **Samen Maier**, **Gartenwelt Trapp**). Die vier
-   Produkte (Nematoden, Gelbtafeln, Aroid-Mix, Grünpflanzendünger) öffnen die
-   Suche im gewählten Shop. Willhaben wird ausschließlich für die Suche nach
-   Pflanzen, Stecklingen und Ablegern genutzt.
+     und Produkt-CTA, der die passende Kategorie im Shop-Tab öffnet.
+   - **Produktempfehlungen:** PlantDoc sucht mit dem Werkzeug `find_products` im
+     gespeicherten Produktkatalog (keine Online-Suche). Treffer erscheinen als
+     Produktkarten unter der Antwort, in Telegram als Liste mit Links.
+4. **Shop** – vom Server gescrapte Produkte österreichischer Händler
+   (**Bellaflora**, **biohelp Garten & Bienen**, **Samen Maier**, **Gartenwelt
+   Trapp**) mit Preis und Direktlink, filterbar nach Kategorie und Händler. Die
+   letzte Liste bleibt offline verfügbar. Willhaben wird ausschließlich für die
+   Suche nach Pflanzen, Stecklingen und Ablegern genutzt.
+
+   Die Zurück-Taste führt aus jedem Tab zur Flotte; erst zweimal kurz
+   hintereinander schließt sie die App.
 5. **Einstellungen** – Telegram-/PlantDoc-API-Dialog (Status, API-Adresse,
    Telegram-Bot-Name, „Speichern & prüfen“, Bot-öffnen-Link), Theme-Anzeige,
    Erinnerungen/Ruhezeit, „Alle Daten löschen“ und „Demo-Daten wiederherstellen“.
@@ -146,7 +153,7 @@ Debug-APK: `app/build/outputs/apk/debug/app-debug.apk`
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeaveLover-v1.2.0.apk` bereitgestellt).
+GitHub-Release als `LeafLover-v1.2.0.apk` bereitgestellt).
 
 Hinweis zum Signing: Der Release-Build verwendet in `app/build.gradle.kts`
 bewusst `signingConfigs.getByName("debug")`, d. h. den lokalen Debug-Key. So
@@ -160,7 +167,7 @@ gitignoriert.
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leavelove`
 2. Obtainium erkennt die Releases und lädt das APK-Asset
-   (`LeaveLover-v1.2.0.apk`) aus dem passenden GitHub-Release.
+   (`LeafLover-v1.2.0.apk`) aus dem passenden GitHub-Release.
 3. Installation erlauben; bei späteren Releases mit steigendem `versionCode`
    kann Obtainium die App direkt aktualisieren.
 
@@ -231,13 +238,18 @@ Der ursprüngliche Telegram-Bot bleibt im Repo:
   URLs bleiben unverändert:
   - `GARTENBIENEN_AFF_PARAM`, `SAMENMAIER_AFF_PARAM`,
     `GARTENWELT_AFF_PARAM`, `BELLAFLORA_AFF_PARAM`: Query-Paare wie
-    `ref=abc&source=leavelove` oder Einzelwert (wird zu `ref=...`).
+    `ref=abc&source=leaflove` oder Einzelwert (wird zu `ref=...`).
   - `AMAZON_AFF_TAG`: Amazon-Tag, wird als `tag=...` ergänzt.
   - Optionale `*_AFF_URL_TEMPLATE`-Variablen mit `{url}`-Platzhalter für
     Netzwerk-/Redirect-Links (URL-kodiert).
-- **Noch offen (nur konzeptionell):** geplanter Hintergrund-Scrape-Lauf sowie
-  eine lokale/token-geschützte Admin-Übersicht für Scraper-Status, Affiliates
-  und alle SQLite-Datenbanken.
+- **Automatik:** Der Bot-Dienst prüft stündlich, ob der letzte Lauf älter als
+  24 h ist, und scrapt dann alle Kategorien (`refresh_products` in `bot.py`).
+- **Auswahl:** `products.py` filtert Fehltreffer der Shop-Suchen (Faltblätter,
+  Bücher, Tiersnacks), sortiert Zimmerpflanzen-Produkte nach vorn und lässt
+  Produkte fallen, die 14 Tage nicht mehr gelistet waren. Die App lädt sie über
+  `GET /api/v1/products`.
+- **Noch offen (nur konzeptionell):** lokale/token-geschützte Admin-Übersicht
+  für Scraper-Status, Affiliates und alle SQLite-Datenbanken.
 
 ---
 

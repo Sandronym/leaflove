@@ -1,4 +1,4 @@
-"""Tests for the local LeaveLover HTTP API and its hidden scope markers."""
+"""Tests for the local LeafLover HTTP API and its hidden scope markers."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from api_server import (
     parse_chat_message,
     sync_plants_for_chat,
 )
-from db import init_db, list_plants, mark_watered
+from db import init_db, list_plants, mark_watered, upsert_products
 
 
 class ScopeProtocolTests(unittest.TestCase):
@@ -81,6 +81,7 @@ class FakeAgent:
         self.active_plants: list[str | None] = []
         self.plant_calls: list[tuple[int, str, str, str]] = []
         self.fail = False
+        self.products: list[dict] = []
 
     async def handle_text(
         self,
@@ -109,6 +110,7 @@ class FakeAgent:
             text=f"Antwort {chat_id}: {text}",
             reminder=reminders[0] if reminders else None,
             reminders=reminders,
+            products=self.products,
         )
 
     async def handle_plant_chat(
@@ -323,6 +325,34 @@ class ApiServerTests(unittest.TestCase):
         )
         self.assertEqual(status2, 200)
         self.assertNotIn("reminder", body2)
+
+    def test_products_endpoint_and_chat_products(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "plants.db"
+            init_db(db_path)
+            upsert_products(
+                [
+                    {
+                        "category": "gelbtafeln",
+                        "title": "Gelbtafeln",
+                        "shop_name": "garten-bienen.at",
+                        "is_austrian": True,
+                        "price_eur": 9.2,
+                        "product_url": "https://x.at/g",
+                        "in_stock": True,
+                    }
+                ],
+                db_path=db_path,
+            )
+            self.agent.db_path = db_path
+            status, body = self._request("GET", "/api/v1/products")
+            self.assertEqual(status, 200)
+            self.assertEqual(body["products"][0]["url"], "https://x.at/g")
+            self.agent.products = body["products"]
+            _, chat = self._request(
+                "POST", "/api/v1/chat", {"message": "[[ll:doc:general]] Produkt?"}
+            )
+            self.assertEqual(chat["products"], body["products"])
 
     def test_sync_plants_for_chat_is_idempotent_and_preserves_watering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

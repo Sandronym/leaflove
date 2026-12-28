@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import re
@@ -11,6 +12,8 @@ from typing import Any, Sequence
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
+from products import format_product_links, scrape_is_due
+from scraper import scrape_all
 from telegram import (
     BotCommand,
     InlineKeyboardButton,
@@ -73,6 +76,8 @@ TEST_PLANT_NICKNAME = "Brian"
 TEST_PLANT_SCIENCE_NAME = "Monstera deliciosa"
 TEST_REMINDER_DELAY_SECONDS = 60
 REMINDER_CHECK_INTERVAL_SECONDS = 10
+# Scrapes run at most once per 24 h; this is how often we check if one is due.
+PRODUCT_CHECK_INTERVAL_SECONDS = 60 * 60
 PENDING_PHOTOS_KEY = "pending_photos"
 MAX_TIMELINE_PHOTOS = 30
 
@@ -408,6 +413,13 @@ async def delete_my_data_command(
     )
 
 
+def _with_product_links(reply: Any) -> str:
+    products = getattr(reply, "products", None)
+    if not products:
+        return reply.text
+    return f"{reply.text}\n\n{format_product_links(products)}"
+
+
 async def text_message(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
@@ -441,7 +453,7 @@ async def text_message(
         )
         return
 
-    await message.reply_text(reply.text)
+    await message.reply_text(_with_product_links(reply))
 
 
 async def _process_plant_photo(
@@ -546,7 +558,7 @@ async def _process_plant_photo(
         )
         return
 
-    await reply_target.reply_text(reply.text)
+    await reply_target.reply_text(_with_product_links(reply))
 
 
 async def photo_message(
@@ -876,6 +888,28 @@ async def reminder_action_callback(
         logger.debug("Could not edit reminder message", exc_info=True)
 
 
+async def refresh_products(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """JobQueue job: scrape the shops once a day, off the event loop."""
+    del context
+    try:
+        if not await asyncio.to_thread(scrape_is_due):
+            return
+        outcomes = await asyncio.to_thread(scrape_all)
+    except Exception:
+        logger.exception("Product scrape failed")
+        return
+    logger.info(
+        "Product scrape finished: %s products, problems: %s",
+        sum(len(outcome.products) for outcome in outcomes),
+        [
+            f"{outcome.shop_name}/{outcome.category}: {outcome.status}"
+            for outcome in outcomes
+            if outcome.status not in ("ok", "empty")
+        ]
+        or "none",
+    )
+
+
 async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
     """JobQueue job: deliver due reminders with zero-LLM action buttons."""
     try:
@@ -1024,6 +1058,12 @@ def build_application(
         interval=REMINDER_CHECK_INTERVAL_SECONDS,
         first=5,
         name="due-reminders",
+    )
+    application.job_queue.run_repeating(
+        refresh_products,
+        interval=PRODUCT_CHECK_INTERVAL_SECONDS,
+        first=60,
+        name="refresh-products",
     )
     return application
 

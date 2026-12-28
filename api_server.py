@@ -1,4 +1,4 @@
-"""Local HTTP API for the LeaveLover Android app.
+"""Local HTTP API for the LeafLover Android app.
 
 The app talks to this server so PlantDoc answers can come from Gemini while
 chats stay strictly separated. Every message carries a hidden scope marker:
@@ -33,6 +33,7 @@ from db import (
     init_db,
     update_plant,
 )
+from products import select_products
 
 logger = logging.getLogger("plantbuddy.api")
 
@@ -184,6 +185,12 @@ def sync_plants_for_chat(
     return synced
 
 
+# Reply text, first reminder, all reminders, products.
+ApiReply = tuple[
+    str, dict[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]]
+]
+
+
 class _AgentRunner:
     """Runs async agent calls on one persistent event loop with a lock."""
 
@@ -202,9 +209,7 @@ class _AgentRunner:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
-    def _await_reply(
-        self, coroutine: Any
-    ) -> tuple[str, dict[str, Any] | None, list[dict[str, Any]]]:
+    def _await_reply(self, coroutine: Any) -> ApiReply:
         with self._lock:
             future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
             reply = future.result(timeout=120)
@@ -221,7 +226,8 @@ class _AgentRunner:
         )
         if reminder is None and reminders:
             reminder = reminders[0]
-        return reply_text.strip(), reminder, reminders
+        products = getattr(reply, "products", None) or []
+        return reply_text.strip(), reminder, reminders, products
 
     def handle_text(
         self,
@@ -229,7 +235,7 @@ class _AgentRunner:
         text: str,
         *,
         active_plant_name: str | None = None,
-    ) -> tuple[str, dict[str, Any] | None, list[dict[str, Any]]]:
+    ) -> ApiReply:
         if active_plant_name:
             return self._await_reply(
                 self._agent.handle_text(
@@ -245,7 +251,7 @@ class _AgentRunner:
         *,
         nickname: str,
         scientific_name: str = "",
-    ) -> tuple[str, dict[str, Any] | None, list[dict[str, Any]]]:
+    ) -> ApiReply:
         return self._await_reply(
             self._agent.handle_plant_chat(
                 chat_id,
@@ -338,6 +344,16 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        if path == "/api/v1/products":
+            db_path = getattr(self.server.agent, "db_path", DEFAULT_DB_PATH)
+            try:
+                products = select_products(db_path=db_path)
+            except Exception:
+                logger.exception("Could not load products")
+                self._send_json(500, {"error": "Produkte nicht verfügbar."})
+                return
+            self._send_json(200, {"products": products})
+            return
         if path != "/api/v1/health":
             if path == "/api/v1/chat":
                 self._send_json(405, {"error": "Methode nicht erlaubt."})
@@ -348,7 +364,7 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             200,
             {
                 "status": "ok",
-                "service": "leavelover-api",
+                "service": "leaflover-api",
                 "model": self.server.model,
                 "vision_model": self.server.vision_model,
                 "telegram_bot": self.server.bot_username or "",
@@ -437,13 +453,7 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if isinstance(result, tuple) and len(result) == 3:
-            reply_text, reminder_meta, reminders_list = result
-        elif isinstance(result, tuple) and len(result) == 2:
-            reply_text, reminder_meta = result
-            reminders_list = [reminder_meta] if isinstance(reminder_meta, dict) else []
-        else:
-            reply_text, reminder_meta, reminders_list = str(result), None, []
+        reply_text, reminder_meta, reminders_list, products = result
 
         response_payload: dict[str, Any] = {
             "reply": attach_marker(scope, reply_text),
@@ -453,6 +463,8 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             response_payload["reminder"] = reminder_meta
         if reminders_list:
             response_payload["reminders"] = reminders_list
+        if products:
+            response_payload["products"] = products
         self._send_json(200, response_payload)
 
 
@@ -531,7 +543,7 @@ def main() -> None:
         bot_username=bot_username,
     )
     logger.info(
-        "LeaveLover API lauscht auf http://%s:%s (Gemini %s)",
+        "LeafLover API lauscht auf http://%s:%s (Gemini %s)",
         host,
         server.server_address[1],
         model,
@@ -539,7 +551,7 @@ def main() -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        logger.info("LeaveLover API wird beendet")
+        logger.info("LeafLover API wird beendet")
     finally:
         server.server_close()
 

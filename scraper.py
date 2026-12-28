@@ -24,6 +24,7 @@ import httpx
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
+from products import is_relevant
 from db import (
     DEFAULT_DB_PATH,
     PRODUCT_CATEGORIES,
@@ -37,7 +38,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 FALLBACK_PRODUCTS_PATH = PROJECT_ROOT / "fallback_products.json"
 
 USER_AGENT = (
-    "PlantBuddyBot/0.1 (LeaveLover plant-care app; "
+    "PlantBuddyBot/0.1 (LeafLover plant-care app; "
     "+https://github.com/Sandronym/leavelove)"
 )
 USER_AGENT_TOKEN = "PlantBuddyBot"
@@ -160,7 +161,7 @@ def apply_affiliate_tag(url: str, shop_name: str) -> str:
 
     ``*_AFF_URL_TEMPLATE`` (with ``{url}`` placeholder) wins over query
     parameters. For shops, ``*_AFF_PARAM`` may contain one or more query
-    pairs (e.g. ``ref=abc&source=leavelove``) or a bare value (-> ``ref=...``).
+    pairs (e.g. ``ref=abc&source=leaflove``) or a bare value (-> ``ref=...``).
     Amazon uses ``AMAZON_AFF_TAG`` (appended as ``tag``).
     """
     if not isinstance(url, str) or not url.strip():
@@ -790,6 +791,7 @@ def get_best_products(
         and row["is_austrian"]
         and row["in_stock"]
         and row["price_eur"] is not None
+        and is_relevant(category, row["title"], row["price_eur"])
     ]
     amazon = [
         row

@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.leavelover.app"
+    namespace = "com.leaflover.app"
     compileSdk {
         version = release(37) {
             minorApiLevel = 1
@@ -14,11 +14,12 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
+        // Keep the original id: changing it would install a second, empty app.
         applicationId = "com.leavelover.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.2.3"
+        versionCode = 9
+        versionName = "1.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
