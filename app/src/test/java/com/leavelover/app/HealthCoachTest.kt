@@ -2,8 +2,11 @@ package com.leavelover.app
 
 import com.leavelover.app.domain.HiddenPriority
 import com.leavelover.app.domain.MessageKind
+import com.leavelover.app.domain.MessageSender
 import com.leavelover.app.domain.PlantCareContext
+import com.leavelover.app.domain.apiPlantChatReplyFor
 import com.leavelover.app.domain.apiPlantDocReplyFor
+import com.leavelover.app.domain.plantChatReplyFor
 import com.leavelover.app.domain.plantDocReplyFor
 import com.leavelover.app.domain.shopItemByKey
 import com.leavelover.app.domain.suggestedProductKeyFor
@@ -145,5 +148,69 @@ class HealthCoachTest {
         assertEquals(HiddenPriority.NORMAL, reply.priority)
         assertNull(reply.productKey)
         assertEquals("Hallo! Schön, dass du da bist.", reply.text)
+    }
+
+    @Test
+    fun plantChatGreetsAsBrianNotPlantDoc() {
+        val reply = plantChatReplyFor("hey brian was geht?", brian)
+        assertEquals(MessageSender.PLANT, reply.sender)
+        assertEquals(MessageKind.TEXT, reply.kind)
+        assertFalse(reply.healthRelevant)
+        assertTrue(reply.text.contains("Brian"))
+        assertTrue(reply.text.contains("Monstera deliciosa"))
+        assertFalse(reply.text.contains("Ich bin PlantDoc"))
+        assertFalse(reply.text.contains("Notiert!"))
+    }
+
+    @Test
+    fun plantChatExplainsCorrectionWithoutBecomingPlantDoc() {
+        val reply = plantChatReplyFor("du solltest brian sein nicht der doc", brian)
+        assertEquals(MessageSender.PLANT, reply.sender)
+        assertTrue(reply.text.contains("Brian"))
+        assertTrue(reply.text.contains("nicht PlantDoc"))
+        assertTrue(reply.text.contains("PlantDoc AI"))
+    }
+
+    @Test
+    fun plantChatHealthQuestionPointsToPlantDocAiWithDisclaimer() {
+        val reply = plantChatReplyFor("Meine Blätter werden braun", brian)
+        assertEquals(MessageSender.PLANT, reply.sender)
+        assertEquals(MessageKind.TEXT, reply.kind)
+        assertTrue(reply.healthRelevant)
+        assertTrue(reply.text.contains("PlantDoc AI"))
+        assertTrue(reply.text.contains("ohne Gewähr"))
+        assertEquals(HiddenPriority.IMPORTANT, reply.priority)
+    }
+
+    @Test
+    fun plantChatAnswersThirstAndLightInFirstPerson() {
+        val thirst = plantChatReplyFor("Hast du Durst?", brian)
+        assertEquals(MessageSender.PLANT, thirst.sender)
+        assertTrue(thirst.text.contains("7"))
+        assertTrue(thirst.text.contains("100 ml"))
+
+        val light = plantChatReplyFor("Welches Licht magst du?", brian)
+        assertEquals(MessageSender.PLANT, light.sender)
+        assertTrue(light.text.contains("Indirektes Licht"))
+    }
+
+    @Test
+    fun apiPlantChatReplyKeepsPlantSenderAndAddsDisclaimer() {
+        val reply = apiPlantChatReplyFor(
+            input = "Meine Pflanze hat gelbe Blätter",
+            replyText = "Mir geht es nicht so gut.",
+        )
+        assertEquals(MessageSender.PLANT, reply.sender)
+        assertEquals(MessageKind.TEXT, reply.kind)
+        assertTrue(reply.healthRelevant)
+        assertTrue(reply.text.contains("ohne Gewähr"))
+
+        val casual = apiPlantChatReplyFor(
+            input = "hey brian was geht?",
+            replyText = "Mir geht's super!",
+        )
+        assertEquals(MessageSender.PLANT, casual.sender)
+        assertFalse(casual.healthRelevant)
+        assertEquals("Mir geht's super!", casual.text)
     }
 }

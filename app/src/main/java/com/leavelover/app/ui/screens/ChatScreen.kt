@@ -149,7 +149,12 @@ fun ChatScreen(
             filterMessagesForChannel(messages, channel)
         }
     }
-    val prompts = remember(mode, channel, plants) { quickPrompts(mode, channel) }
+    val prompts = remember(mode, channel, plants) { quickPrompts(mode, channel, selectedPlant?.nickname) }
+    val inputPlaceholder = if (mode == ChatMode.CHAT && selectedPlant != null) {
+        "Schreib ${selectedPlant.nickname}..."
+    } else {
+        "Nachricht schreiben oder Frage an PlantDoc..."
+    }
     val listState = rememberLazyListState()
 
     LaunchedEffect(visibleMessages.size, channel, mode) {
@@ -235,9 +240,9 @@ fun ChatScreen(
                         text = if (mode == ChatMode.PLANTDOC) {
                             "Beschreibe im Chat ein Symptom oder hänge ein Foto an – health-relevante Nachrichten und PlantDoc-Einschätzungen erscheinen hier im Verlauf. $AI_DISCLAIMER."
                         } else if (selectedPlant != null) {
-                            "Frag PlantDoc nach einem Tipp oder beschreibe ein Symptom von ${selectedPlant.nickname}. Du kannst auch ein Foto anhängen."
+                            "Schreib ${selectedPlant.nickname} direkt – die Pflanze antwortet in ihrer eigenen Stimme. Für Gesundheitsfragen und Fotos wechselst du oben zu PlantDoc AI."
                         } else {
-                            "Hier schreibst du allgemeine Nachrichten an PlantDoc – zum Beispiel zur Pflege deiner Zimmerpflanzen."
+                            "Hier schreibst du allgemeine Nachrichten an PlantBuddy – zum Beispiel zur Pflege deiner Zimmerpflanzen."
                         },
                         prompts = prompts,
                         onPrompt = {
@@ -272,6 +277,7 @@ fun ChatScreen(
         ChatInputArea(
             input = input,
             onInputChange = { input = it },
+            placeholder = inputPlaceholder,
             mode = mode,
             pendingPhotoPath = pendingPhotoPath,
             canSend = canSend,
@@ -302,7 +308,7 @@ fun ChatScreen(
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                "PlantDoc AI ist eine lokale Demo-Einschätzung und ersetzt keine fachliche Beratung. $AI_DISCLAIMER.",
+                "Im Chat mit einer Pflanze antwortet die Pflanze selbst in der Ich-Perspektive. PlantDoc AI ist der Gesundheitsmodus für Einschätzungen und Fotos und ersetzt keine fachliche Beratung. $AI_DISCLAIMER.",
                 color = Sage,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -903,6 +909,7 @@ private fun HealthCard(
 private fun ChatInputArea(
     input: String,
     onInputChange: (String) -> Unit,
+    placeholder: String,
     mode: ChatMode,
     pendingPhotoPath: String?,
     canSend: Boolean,
@@ -1030,7 +1037,7 @@ private fun ChatInputArea(
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (input.isEmpty()) {
                             Text(
-                                text = "Nachricht schreiben oder Frage an PlantDoc...",
+                                text = placeholder,
                                 color = SageDim,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -1084,7 +1091,7 @@ fun ChatPhoto(
     }
 }
 
-private fun quickPrompts(mode: ChatMode, channel: ChatChannel): List<String> {
+private fun quickPrompts(mode: ChatMode, channel: ChatChannel, plantName: String? = null): List<String> {
     if (channel is ChatChannel.General) {
         return listOf(
             "Wie gieße ich Zimmerpflanzen richtig?",
@@ -1092,19 +1099,19 @@ private fun quickPrompts(mode: ChatMode, channel: ChatChannel): List<String> {
             "Wie oft sollte ich düngen?",
         )
     }
-    return if (mode == ChatMode.PLANTDOC) {
-        listOf(
+    if (mode == ChatMode.PLANTDOC) {
+        return listOf(
             "Warum wird mein Blatt braun?",
             "Meine Pflanze hat gelbe Blätter",
             "Ich habe kleine Tierchen entdeckt",
             "Meine Blätter rollen sich ein",
         )
-    } else {
-        listOf(
-            "Wie oft sollte ich gießen?",
-            "Welches Licht brauche ich?",
-            "Warum wird mein Blatt braun?",
-            "Hallo PlantDoc",
-        )
     }
+    val name = plantName ?: "Pflanze"
+    return listOf(
+        "Hey $name, wie geht's?",
+        "Hast du Durst?",
+        "Wie oft sollte ich gießen?",
+        "Wer bist du?",
+    )
 }

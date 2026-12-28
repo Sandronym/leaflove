@@ -614,6 +614,42 @@ Pflanzen in diesem Chat:
             chat_id, model_text=text, history_user_text=text
         )
 
+    async def handle_plant_chat(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        nickname: str,
+        scientific_name: str = "",
+    ) -> AgentReply:
+        """Chat as the plant itself (normal Chat mode), not as PlantDoc."""
+        text = (text or "").strip()
+        clean_name = (nickname or "").strip() or "Pflanze"
+        clean_species = (scientific_name or "").strip() or "Zimmerpflanze"
+        if not text:
+            return AgentReply(f"Hallo! Ich bin {clean_name}, deine {clean_species}.")
+        system_prompt = (
+            f"Du bist {clean_name}, eine {clean_species} – eine echte Zimmerpflanze "
+            "mit eigener, warmer und leicht humorvoller Persönlichkeit.\n\n"
+            f"Aktuelle Ortszeit: {self._format_local(self._now_local())} "
+            f"({self.timezone_name}).\n\n"
+            "Regeln:\n"
+            "- Sprich IMMER in der Ich-Perspektive als Pflanze. Du bist NICHT "
+            "PlantDoc und nicht der KI-Assistent.\n"
+            "- Antworte auf Deutsch, freundlich und kurz (1–3 Sätze).\n"
+            "- Erfinde keine Diagnosen. Bei Gesundheitsfragen oder Symptomen sagst "
+            "du, was du spürst, und verweist auf den PlantDoc-AI-Modus für eine "
+            "Einschätzung ohne Gewähr.\n"
+            "- Beziehe dich nicht auf interne Werkzeuge oder Datenbanken."
+        )
+        return await self._run_turn(
+            chat_id,
+            model_text=text,
+            history_user_text=text,
+            system_prompt=system_prompt,
+            tools_enabled=False,
+        )
+
     async def handle_photo(
         self,
         chat_id: int,
@@ -669,8 +705,11 @@ Pflanzen in diesem Chat:
         image_bytes: bytes | None = None,
         photo_path: str | None = None,
         force_disclaimer: bool = False,
+        system_prompt: str | None = None,
+        tools_enabled: bool = True,
     ) -> AgentReply:
-        system_prompt = self._build_system_prompt(chat_id)
+        if system_prompt is None:
+            system_prompt = self._build_system_prompt(chat_id)
         contents = self._history_contents(chat_id)
         parts = [types.Part(text=model_text)]
         if image_bytes:
@@ -685,11 +724,11 @@ Pflanzen in diesem Chat:
             response = await self._generate(
                 contents,
                 system_instruction=system_prompt,
-                tools_enabled=True,
+                tools_enabled=tools_enabled,
                 temperature=0.5,
                 max_output_tokens=2048,
             )
-            calls = list(response.function_calls or [])
+            calls = list(response.function_calls or []) if tools_enabled else []
             if not calls:
                 reply_text = (response.text or "").strip()
                 break

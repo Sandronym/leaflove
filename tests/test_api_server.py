@@ -74,6 +74,7 @@ class FakeAgent:
 
     def __init__(self) -> None:
         self.calls: list[tuple[int, str]] = []
+        self.plant_calls: list[tuple[int, str, str, str]] = []
         self.fail = False
 
     async def handle_text(self, chat_id: int, text: str) -> SimpleNamespace:
@@ -81,6 +82,19 @@ class FakeAgent:
         if self.fail:
             raise RuntimeError("Agent kaputt")
         return SimpleNamespace(text=f"Antwort {chat_id}: {text}")
+
+    async def handle_plant_chat(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        nickname: str,
+        scientific_name: str = "",
+    ) -> SimpleNamespace:
+        self.plant_calls.append((chat_id, text, nickname, scientific_name))
+        if self.fail:
+            raise RuntimeError("Agent kaputt")
+        return SimpleNamespace(text=f"{nickname} sagt: {text}")
 
 
 class ApiServerTests(unittest.TestCase):
@@ -145,6 +159,44 @@ class ApiServerTests(unittest.TestCase):
         self.assertTrue(body["reply"].startswith("[[ll:plant:7]] "))
         self.assertIn("Warum wird mein Blatt braun?", body["reply"])
         self.assertEqual(self.agent.calls, [(-1007, "Warum wird mein Blatt braun?")])
+
+    def test_plant_chat_mode_uses_plant_voice_and_context(self) -> None:
+        status, body = self._request(
+            "POST",
+            "/api/v1/chat",
+            {
+                "message": "[[ll:plant:7]] hey brian was geht?",
+                "mode": "chat",
+                "plant_name": "Brian",
+                "plant_species": "Monstera deliciosa",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(body["reply"].startswith("[[ll:plant:7]] "))
+        self.assertIn("Brian sagt:", body["reply"])
+        self.assertEqual(
+            self.agent.plant_calls,
+            [(-1007, "hey brian was geht?", "Brian", "Monstera deliciosa")],
+        )
+        self.assertEqual(self.agent.calls, [])
+
+    def test_plantdoc_mode_keeps_assistant_agent(self) -> None:
+        status, _ = self._request(
+            "POST",
+            "/api/v1/chat",
+            {
+                "message": "[[ll:plant:7]] Warum wird mein Blatt braun?",
+                "mode": "plantdoc",
+                "plant_name": "Brian",
+                "plant_species": "Monstera deliciosa",
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.agent.plant_calls, [])
+        self.assertEqual(
+            self.agent.calls,
+            [(-1007, "Warum wird mein Blatt braun?")],
+        )
 
     def test_general_chats_use_separate_histories(self) -> None:
         self._request(

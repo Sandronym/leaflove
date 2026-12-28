@@ -33,6 +33,88 @@ private val FUNGUS_KEYWORDS = listOf("schimmel", "pilz", "faul", "fäul", "faeul
 
 private fun String.containsAny(words: List<String>): Boolean = words.any { contains(it) }
 
+private val PLANT_GREETING_WORDS = listOf(
+    "hallo", "hi ", "hey", "servus", "moin", "guten tag", "guten morgen", "was geht", "wie geht",
+)
+private val PLANT_IDENTITY_WORDS = listOf(
+    "nicht der doc", "nicht plantdoc", "nicht plant doc", "plantdoc", "plant doc", "wer bist du", "wer bist denn du",
+)
+private val PLANT_THIRST_WORDS = listOf("durst", "wasser", "gieß", "giess", "trinken", "trocken")
+private val PLANT_LIGHT_WORDS = listOf("licht", "standort", "sonne", "hell", "dunkel")
+private val PLANT_FERTILIZER_WORDS = listOf("düng", "dueng", "nährstoff", "naehrstoff")
+private val PLANT_THANKS_WORDS = listOf("danke", "top", "super", "cool", "nice", "perfekt")
+
+/**
+ * First-person reply of the selected plant in normal Chat mode. PlantDoc AI
+ * (health diagnosis, product CTA) stays in the separate PlantDoc mode.
+ */
+fun plantChatReplyFor(
+    input: String,
+    context: PlantCareContext?,
+): PlantDocReply {
+    val normalized = input.trim().lowercase()
+    val name = context?.nickname ?: "deine Pflanze"
+    val species = context?.scientificName?.takeIf { it.isNotBlank() } ?: "Zimmerpflanze"
+    val healthRelevant = isHealthRelevant(input)
+
+    val text = when {
+        normalized.isEmpty() ->
+            "Hallo! 🌿 Ich bin $name, deine $species. Was möchtest du wissen?"
+        normalized.containsAny(PLANT_IDENTITY_WORDS) ->
+            "Sorry! 😅 Ich bin $name, deine $species – nicht PlantDoc. PlantDoc AI ist der Gesundheitsmodus oben; hier im Chat rede ich als Pflanze mit dir."
+        normalized.containsAny(PLANT_GREETING_WORDS) ->
+            "Hey! 🌿 Schön, dass du vorbeischaust – ich bin $name, deine $species. Mir geht's gut, danke der Nachfrage!"
+        normalized.containsAny(PLANT_THIRST_WORDS) && context != null ->
+            if (context.waterIntervalDays > 0) {
+                "Meine Erde fühlt sich gerade " +
+                    (if (normalized.contains("durst")) "ein bisschen trocken an. 💧" else "okay an.") +
+                    " Laut Plan bekomme ich alle ${context.waterIntervalDays} Tage ${context.waterAmountMl} ml – lieber etwas zu wenig als zu viel."
+            } else {
+                "Ich trinke am liebsten lauwarmes Wasser, wenn meine oberste Erdschicht abgetrocknet ist."
+            }
+        normalized.containsAny(PLANT_LIGHT_WORDS) && context != null ->
+            "Ich stehe am liebsten bei: ${context.light}. Ein fester Platz ohne Zugluft tut mir richtig gut."
+        normalized.containsAny(PLANT_FERTILIZER_WORDS) && context != null ->
+            "Dünger brauche ich in der Wachstumsphase etwa alle ${context.fertilizeDays} Tage – im Winter deutlich weniger."
+        normalized.containsAny(PLANT_THANKS_WORDS) ->
+            "Sehr gerne! 🌱 Ich melde mich, wenn ich Durst habe."
+        healthRelevant ->
+            "Oh je, mir geht es gerade nicht so gut. 🥺 Wechsle oben zu „PlantDoc AI“ – dort bekommst du eine Einschätzung ohne Gewähr und passende Pflegetipps."
+        normalized.containsAny(listOf("wie oft", "pflege", "tipp")) && context != null ->
+            "Für mich gilt: alle ${context.waterIntervalDays} Tage ${context.waterAmountMl} ml, Standort ${context.light.lowercase()} und Substrat ${context.substrate}. 🌿"
+        else ->
+            "Ich bin $name, deine $species. 🌿 Frag mich gern, wie es mir geht, ob ich Durst habe oder was ich für Licht mag – oder erzähl mir einfach was."
+    }
+
+    return PlantDocReply(
+        sender = MessageSender.PLANT,
+        kind = MessageKind.TEXT,
+        text = text,
+        healthRelevant = healthRelevant,
+        priority = hiddenPriorityFor(input, healthRelevant),
+    )
+}
+
+/** Wraps a Gemini reply for normal plant chat (first-person plant voice). */
+fun apiPlantChatReplyFor(
+    input: String,
+    replyText: String,
+    hasPhoto: Boolean = false,
+): PlantDocReply {
+    val healthRelevant = hasPhoto || isHealthRelevant(input)
+    var text = replyText.trim()
+    if (healthRelevant && !text.contains("ohne gewähr", ignoreCase = true)) {
+        text = "$text\n\n$AI_DISCLAIMER"
+    }
+    return PlantDocReply(
+        sender = MessageSender.PLANT,
+        kind = MessageKind.TEXT,
+        text = text,
+        healthRelevant = healthRelevant,
+        priority = hiddenPriorityFor(input, healthRelevant),
+    )
+}
+
 /** Product recommendation derived from the symptom text, shared by local and API replies. */
 fun suggestedProductKeyFor(input: String): String? {
     val normalized = input.trim().lowercase()

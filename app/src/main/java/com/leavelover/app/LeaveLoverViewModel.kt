@@ -23,7 +23,9 @@ import com.leavelover.app.domain.MessageKind
 import com.leavelover.app.domain.MessageScopes
 import com.leavelover.app.domain.MessageSender
 import com.leavelover.app.domain.PlantCareContext
+import com.leavelover.app.domain.apiPlantChatReplyFor
 import com.leavelover.app.domain.apiPlantDocReplyFor
+import com.leavelover.app.domain.plantChatReplyFor
 import com.leavelover.app.domain.hiddenPriorityFor
 import com.leavelover.app.domain.isHealthRelevant
 import com.leavelover.app.domain.plantDocReplyFor
@@ -166,27 +168,48 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                 repository.insertMessage(userMessage)
                 _pendingPhotoPath.value = null
 
+                val isPlantChat = channel is ChatChannel.Plant && plant != null && !plantDocMode
                 val remoteReply = if (settings.telegramConnected && settings.apiBaseUrl.isNotBlank()) {
                     val chatScope = ChatScopeMarkers.scopeFor(channel, plantDocMode)
                     val wireMessage = ChatScopeMarkers.encodeMessage(effectiveText, chatScope)
-                    apiClient.sendMessage(settings.apiBaseUrl, wireMessage, chatScope).text
+                    apiClient.sendMessage(
+                        baseUrl = settings.apiBaseUrl,
+                        messageWithMarker = wireMessage,
+                        expectedScope = chatScope,
+                        mode = if (isPlantChat) PlantBuddyApiClient.MODE_CHAT else PlantBuddyApiClient.MODE_PLANTDOC,
+                        plantName = plant?.nickname,
+                        plantSpecies = plant?.scientificName,
+                    ).text
                 } else {
                     null
                 }
 
-                val reply = if (!remoteReply.isNullOrBlank()) {
-                    apiPlantDocReplyFor(
+                val reply = when {
+                    !remoteReply.isNullOrBlank() && isPlantChat -> apiPlantChatReplyFor(
                         input = effectiveText,
                         replyText = remoteReply,
                         hasPhoto = hasPhoto,
                     )
-                } else {
-                    if (remoteReply == null) delay(200)
-                    plantDocReplyFor(
+                    !remoteReply.isNullOrBlank() -> apiPlantDocReplyFor(
                         input = effectiveText,
-                        context = plant?.toCareContext(),
+                        replyText = remoteReply,
                         hasPhoto = hasPhoto,
                     )
+                    isPlantChat -> {
+                        if (remoteReply == null) delay(200)
+                        plantChatReplyFor(
+                            input = effectiveText,
+                            context = plant?.toCareContext(),
+                        )
+                    }
+                    else -> {
+                        if (remoteReply == null) delay(200)
+                        plantDocReplyFor(
+                            input = effectiveText,
+                            context = plant?.toCareContext(),
+                            hasPhoto = hasPhoto,
+                        )
+                    }
                 }
                 repository.insertMessage(
                     reply.toEntity(scope = scope, createdAt = System.currentTimeMillis()),

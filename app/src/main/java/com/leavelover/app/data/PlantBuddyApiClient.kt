@@ -49,15 +49,27 @@ class PlantBuddyApiClient(
         }
     }
 
-    suspend fun sendMessage(baseUrl: String, messageWithMarker: String, expectedScope: String): ApiChatReply =
+    suspend fun sendMessage(
+        baseUrl: String,
+        messageWithMarker: String,
+        expectedScope: String,
+        mode: String = MODE_PLANTDOC,
+        plantName: String? = null,
+        plantSpecies: String? = null,
+    ): ApiChatReply =
         withContext(Dispatchers.IO) {
             try {
                 val connection = open("${normalize(baseUrl)}/api/v1/chat", "POST")
                 try {
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    val payload = JSONObject()
+                        .put("message", messageWithMarker)
+                        .put("mode", mode)
+                    if (!plantName.isNullOrBlank()) payload.put("plant_name", plantName)
+                    if (!plantSpecies.isNullOrBlank()) payload.put("plant_species", plantSpecies)
                     connection.outputStream.use { out ->
-                        out.write(JSONObject().put("message", messageWithMarker).toString().toByteArray(Charsets.UTF_8))
+                        out.write(payload.toString().toByteArray(Charsets.UTF_8))
                     }
                     val code = connection.responseCode
                     val body = readBody(connection, code)
@@ -98,4 +110,9 @@ class PlantBuddyApiClient(
     }
 
     private fun normalize(baseUrl: String): String = baseUrl.trim().trimEnd('/')
+
+    companion object {
+        const val MODE_CHAT = "chat"
+        const val MODE_PLANTDOC = "plantdoc"
+    }
 }

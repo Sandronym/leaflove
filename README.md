@@ -10,7 +10,7 @@ erhalten.
 ## LeaveLover Android-App
 
 - **Package:** `com.leavelover.app`
-- **Version:** `1.1.0` (versionCode `2`)
+- **Version:** `1.1.1` (versionCode `3`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -34,8 +34,9 @@ Gießplan):
 3. **Chat** – kompakte Header-/Footer-UI mit lokalem Benutzerprofil, getrennten
    Channel-Chips pro Pflanze und Allgemein-Chat sowie Modus-Umschalter
    „Chat“ / „PlantDoc AI“:
-   - **Pflanzentchat:** Nachrichten der Pflanze, der Gattung und des lokalen
-     Benutzers. Gattungs- und Allgemein-Nachrichten tragen kleine Scope-Badges
+   - **Pflanzentchat:** Im Modus „Chat“ antwortet die gewählte Pflanze selbst in
+     der Ich-Perspektive (z. B. Brian) – nicht PlantDoc. Nachrichten der Pflanze,
+     der Gattung und des lokalen Benutzers tragen kleine Scope-Badges
      (z. B. „Gattung Monstera“, „Allgemein“).
    - **PlantDoc-Modus:** zeigt den Gesundheitsverlauf (nur gesundheitsrelevante
      Nachrichten) inklusive „ohne Gewähr“-Hinweis. PlantDoc-Fotos werden über den
@@ -101,7 +102,9 @@ Room-Datenbank mit Tabellen `plants`, `reminders` und `messages`:
 - `POST /api/v1/chat` mit `{"message": "[[ll:<scope>]] Text"}` → validierter
   Scope, synthetische getrennte Chat-ID (`doc:general` → `-1`,
   `fleet:general` → `-2`, `plant:<id>` → `-(1000+id)`), Antwort mit Marker
-  `{"reply": "[[ll:<scope>]] Antwort"}`
+  `{"reply": "[[ll:<scope>]] Antwort"}`. Optional `mode: "chat"` mit
+  `plant_name`/`plant_species` lässt Gemini als die Pflanze selbst antworten
+  (normaler Chat); ohne `mode` bzw. mit `"plantdoc"` antwortet PlantBuddy.
 
 Startmöglichkeiten:
 
@@ -130,7 +133,7 @@ Debug-APK: `app/build/outputs/apk/debug/app-debug.apk`
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeaveLover-v1.1.0.apk` bereitgestellt).
+GitHub-Release als `LeaveLover-v1.1.1.apk` bereitgestellt).
 
 Hinweis zum Signing: Der Release-Build verwendet in `app/build.gradle.kts`
 bewusst `signingConfigs.getByName("debug")`, d. h. den lokalen Debug-Key. So
@@ -144,7 +147,7 @@ gitignoriert.
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leavelove`
 2. Obtainium erkennt die Releases und lädt das APK-Asset
-   (`LeaveLover-v1.1.0.apk`) aus dem passenden GitHub-Release.
+   (`LeaveLover-v1.1.1.apk`) aus dem passenden GitHub-Release.
 3. Installation erlauben; bei späteren Releases mit steigendem `versionCode`
    kann Obtainium die App direkt aktualisieren.
 
