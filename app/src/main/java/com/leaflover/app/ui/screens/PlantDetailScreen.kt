@@ -1,5 +1,8 @@
 package com.leaflover.app.ui.screens
 
+import com.leaflover.app.domain.PlantSpecies
+import com.leaflover.app.domain.speciesLabel
+import com.leaflover.app.ui.components.SpeciesDialog
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -89,14 +92,24 @@ fun PlantDetailScreen(
     onOpenChat: () -> Unit,
     onWatered: () -> Unit,
     onNotice: (String) -> Unit,
+    onSetSpecies: (PlantSpecies) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    var showSpeciesDialog by rememberSaveable(plant.id) { mutableStateOf(false) }
+    if (showSpeciesDialog) {
+        SpeciesDialog(
+            current = plant.scientificName,
+            currentGermanName = plant.germanName,
+            onDismiss = { showSpeciesDialog = false },
+            onSave = onSetSpecies,
+        )
+    }
     var careExpanded by rememberSaveable(plant.id) { mutableStateOf(false) }
 
     val shareLineage: () -> Unit = {
         val lineage = listOfNotNull(plant.parentName, plant.nickname, plant.childName).joinToString(" → ")
-        val shareText = "${plant.nickname} (${plant.scientificName}) · Stammbaum: $lineage · ${plant.room} · geteilt aus LeafLover"
+        val shareText = "${plant.nickname} (${speciesLabel(plant.scientificName, plant.germanName)}) · Stammbaum: $lineage · ${plant.room} · geteilt aus LeafLover"
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareText)
@@ -157,8 +170,8 @@ fun PlantDetailScreen(
                     Spacer(Modifier.width(10.dp))
                     CircleIconButton(
                         icon = Icons.Outlined.Settings,
-                        onClick = { onNotice("Pflanze bearbeiten folgt in einem Update.") },
-                        contentDescription = "Pflanze bearbeiten",
+                        onClick = { showSpeciesDialog = true },
+                        contentDescription = "Art festlegen",
                         backgroundColor = ForestBg.copy(alpha = 0.74f),
                         borderColor = Color.Transparent,
                     )
@@ -180,7 +193,8 @@ fun PlantDetailScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${plant.scientificName} · ${plant.room}",
+                    text = "${speciesLabel(plant.scientificName, plant.germanName)} · ${plant.room}",
+                    modifier = Modifier.clickable { showSpeciesDialog = true },
                     color = Gold,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,

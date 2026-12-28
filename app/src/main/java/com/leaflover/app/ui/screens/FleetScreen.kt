@@ -1,5 +1,6 @@
 package com.leaflover.app.ui.screens
 
+import com.leaflover.app.domain.speciesLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -89,7 +90,7 @@ fun FleetScreen(
         } else {
             plants.filter {
                 it.nickname.contains(q, ignoreCase = true) ||
-                    it.scientificName.contains(q, ignoreCase = true) ||
+                    speciesLabel(it.scientificName, it.germanName).contains(q, ignoreCase = true) ||
                     it.room.contains(q, ignoreCase = true)
             }
         }
@@ -303,7 +304,7 @@ private fun FleetPlantCard(
                     lineHeight = 28.sp,
                 )
                 Text(
-                    text = "${plant.scientificName} · ${plant.room}",
+                    text = "${speciesLabel(plant.scientificName, plant.germanName)} · ${plant.room}",
                     color = Sage,
                     fontSize = 14.sp,
                     lineHeight = 19.sp,

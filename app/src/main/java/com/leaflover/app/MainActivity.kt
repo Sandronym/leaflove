@@ -237,6 +237,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                     },
                     onWatered = { viewModel.markWatered(detailPlant.id) },
                     onNotice = { viewModel.postEvent(it) },
+                    onSetSpecies = { viewModel.setSpecies(detailPlant.id, it) },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {

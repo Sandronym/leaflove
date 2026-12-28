@@ -1,5 +1,6 @@
 package com.leaflover.app.ui.screens
 
+import com.leaflover.app.domain.speciesLabel
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -366,7 +367,7 @@ private fun ChatHeader(
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = selectedPlant?.let { "${it.scientificName} · ${it.room}" }
+                        text = selectedPlant?.let { "${speciesLabel(it.scientificName, it.germanName)} · ${it.room}" }
                             ?: "Chats & Gesundheitsverlauf",
                         color = Sage,
                         fontSize = 11.sp,

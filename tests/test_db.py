@@ -82,6 +82,7 @@ EXPECTED_PLANT_COLUMNS = [
     "is_muted",
     "latest_photo_path",
     "created_at",
+    "app_pending",
 ]
 EXPECTED_REMINDER_COLUMNS = ["id", "plant_id", "due_at", "status", "note"]
 EXPECTED_PLANT_PHOTO_COLUMNS = [

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from time import sleep
 import logging
 import os
 import re
@@ -1068,6 +1069,17 @@ def build_application(
     return application
 
 
+def _start_api_with_retry(agent: Any, *, attempts: int = 20, **kwargs: Any) -> Any:
+    """Start the API; after a restart the old process may still hold the port."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return start_server_thread(agent, **kwargs)
+        except OSError:
+            if attempt == attempts:
+                raise
+            sleep(1)
+
+
 def main() -> None:
     logging.basicConfig(
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -1139,7 +1151,7 @@ def main() -> None:
                 shared_plant_db=True,
             )
             try:
-                api_server = start_server_thread(
+                api_server = _start_api_with_retry(
                     api_agent,
                     host=api_host,
                     port=api_port,

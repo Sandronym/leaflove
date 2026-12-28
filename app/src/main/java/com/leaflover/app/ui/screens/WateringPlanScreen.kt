@@ -1,5 +1,6 @@
 package com.leaflover.app.ui.screens
 
+import com.leaflover.app.domain.speciesLabel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -515,7 +516,7 @@ private fun WateringPlantCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "${plant.nickname} (${plant.scientificName.substringBefore(" ")})",
+                    text = "${plant.nickname} (${speciesLabel(plant.scientificName).substringBefore(" ")})",
                     color = Cream,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,

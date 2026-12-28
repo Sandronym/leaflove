@@ -1,5 +1,7 @@
 package com.leaflover.app.ui.components
 
+import com.leaflover.app.domain.PlantSpecies
+import com.leaflover.app.domain.plantImageFor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -242,6 +244,7 @@ private val ADD_PLANT_IMAGES = listOf(
     "plant_brian" to "Monstera",
     "plant_luna" to "Calathea",
     "plant_freddy" to "Efeutute",
+    "plant_generic" to "Andere",
 )
 
 @Composable
@@ -250,22 +253,22 @@ fun AddPlantDialog(
     onAdd: (NewPlantDraft) -> Unit,
 ) {
     var nickname by remember { mutableStateOf("") }
-    var scientificName by remember { mutableStateOf("") }
+    var species by remember { mutableStateOf<PlantSpecies?>(null) }
     var room by remember { mutableStateOf("Wohnzimmer") }
     var potType by remember { mutableStateOf("Terrakotta") }
     var waterAmount by remember { mutableStateOf("100") }
     var intervalDays by remember { mutableStateOf("7") }
     var toxic by remember { mutableStateOf(false) }
-    var imageRes by remember { mutableStateOf("plant_brian") }
+    var imageRes by remember { mutableStateOf("plant_generic") }
 
     val amountValue = waterAmount.toIntOrNull() ?: 0
     val intervalValue = intervalDays.toIntOrNull() ?: 0
-    val canAdd = nickname.isNotBlank() && scientificName.isNotBlank() &&
+    val canAdd = nickname.isNotBlank() && species != null &&
         amountValue > 0 && intervalValue > 0
 
     ForestDialog(onDismiss = onDismiss, title = "Pflanze hinzufügen") {
         Text(
-            text = "Die Gattung wird automatisch aus dem wissenschaftlichen Namen abgeleitet.",
+            text = "Suche die Art und tippe auf den passenden Treffer.",
             color = Sage,
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -279,12 +282,12 @@ fun AddPlantDialog(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(10.dp))
-        ForestTextField(
-            value = scientificName,
-            onValueChange = { scientificName = it },
-            label = "Wissenschaftlicher Name",
-            placeholder = "z. B. Peperomia obtusifolia",
-            modifier = Modifier.fillMaxWidth(),
+        SpeciesPicker(
+            selected = species,
+            onSelect = {
+                species = it
+                if (it != null) imageRes = plantImageFor(it.scientificName)
+            },
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -376,7 +379,8 @@ fun AddPlantDialog(
                     onAdd(
                         NewPlantDraft(
                             nickname = nickname.trim(),
-                            scientificName = scientificName.trim(),
+                            scientificName = species?.scientificName.orEmpty(),
+                            germanName = species?.germanName,
                             room = room.trim().ifEmpty { "Wohnzimmer" },
                             waterAmountMl = amountValue,
                             waterIntervalDays = intervalValue,

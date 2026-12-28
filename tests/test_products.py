@@ -71,6 +71,14 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("5,50 €", text)
         self.assertIn("https://x.at/Dünger", text)
 
+    def test_api_start_waits_for_a_busy_port(self) -> None:
+        with (
+            patch("bot.start_server_thread", side_effect=[OSError, "server"]) as start,
+            patch("bot.sleep"),
+        ):
+            self.assertEqual(bot._start_api_with_retry(None, port=1), "server")
+        self.assertEqual(start.call_count, 2)
+
     async def test_refresh_job_only_scrapes_when_due(self) -> None:
         for due in (False, True):
             with (

@@ -11,7 +11,7 @@ erhalten.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.3.0` (versionCode `9`)
+- **Version:** `1.4.0` (versionCode `10`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -26,6 +26,10 @@ Gießplan):
    Fälligkeit, Urlaubs-Check, Erinnerungsübersicht und „Pflanze hinzufügen“.
    Ist die App leer (z. B. nach „Alle Daten löschen“), können Demo-Daten
    wiederhergestellt oder eine eigene Pflanze angelegt werden.
+   Die Art wird beim Anlegen (und später in der Detailansicht) über die freie
+   Botanik-Datenbank **GBIF** gesucht, ergänzt um eine kleine Liste deutscher
+   Zimmerpflanzennamen. Von PlantDoc angelegte Pflanzen holt die App über
+   `GET /api/v1/plants/pending` ab und bestätigt sie mit `POST /api/v1/plants/ack`.
 2. **Gießplan** – horizontal scrollbarer Kalender (7 Tage zurück bis 13 Tage
    voraus). Der heutige Tag bleibt gold markiert; andere Tage sind antippbar und
    zeigen mit breiterem Goldrahmen, welche Pflanzen an diesem Tag gegossen werden
@@ -165,7 +169,7 @@ gitignoriert.
 ### Installation per Obtainium
 
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
-   `https://github.com/Sandronym/leavelove`
+   `https://github.com/Sandronym/leaflove`
 2. Obtainium erkennt die Releases und lädt das APK-Asset
    (`LeafLover-v1.2.0.apk`) aus dem passenden GitHub-Release.
 3. Installation erlauben; bei späteren Releases mit steigendem `versionCode`

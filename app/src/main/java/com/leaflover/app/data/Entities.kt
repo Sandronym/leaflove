@@ -13,6 +13,7 @@ data class PlantEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val nickname: String,
     val scientificName: String,
+    val germanName: String? = null,
     val room: String,
     val waterAmountMl: Int,
     val waterIntervalDays: Int,

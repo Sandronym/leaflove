@@ -1,5 +1,7 @@
 package com.leaflover.app.data
 
+import com.leaflover.app.domain.PlantSpecies
+import com.leaflover.app.domain.plantImageFor
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.room.withTransaction
@@ -27,6 +29,10 @@ data class NewPlantDraft(
     val potType: String,
     val toxicToPets: Boolean,
     val imageRes: String,
+    val light: String = "Indirektes Licht",
+    val substrate: String = "Aroid-Mix",
+    val fertilizeDays: Int = 14,
+    val germanName: String? = null,
 )
 
 class LeafLoverRepository(
@@ -120,6 +126,21 @@ class LeafLoverRepository(
         return target
     }
 
+    suspend fun allPlants(): List<PlantEntity> = plantDao.getAll()
+
+    suspend fun setSpecies(plantId: Long, species: PlantSpecies) {
+        val plant = plantDao.getById(plantId) ?: return
+        val image = if (plant.imageRes == "plant_generic") plantImageFor(species.scientificName) else plant.imageRes
+        plantDao.update(
+            plant.copy(
+                scientificName = species.scientificName,
+                germanName = species.germanName,
+                imageRes = image,
+                heroImageRes = if (image == plant.imageRes) plant.heroImageRes else image,
+            ),
+        )
+    }
+
     suspend fun addPlant(draft: NewPlantDraft): Long {
         val now = nowProvider()
         val today = todayEpochDay(now)
@@ -135,9 +156,10 @@ class LeafLoverRepository(
             waterIntervalDays = interval,
             potType = draft.potType.trim().ifEmpty { "Terrakotta" },
             toxicToPets = draft.toxicToPets,
-            light = "Indirektes Licht",
-            substrate = "Aroid-Mix",
-            fertilizeDays = 14,
+            light = draft.light,
+            substrate = draft.substrate,
+            fertilizeDays = draft.fertilizeDays,
+            germanName = draft.germanName,
             imageRes = draft.imageRes,
             heroImageRes = draft.imageRes,
             lastWateredEpochDay = null,

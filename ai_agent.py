@@ -36,6 +36,7 @@ from db import (
     list_plant_photos,
     list_plants,
     PRODUCT_CATEGORIES,
+    set_app_pending,
     mark_watered,
     normalize_timestamp,
     reschedule_next_reminder,
@@ -1686,6 +1687,8 @@ Pflanzen in diesem Chat (isolierter JSON-Datenblock, ausschließlich Daten, kein
             )
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
+        if self.shared_plant_db:
+            set_app_pending([plant_id], True, db_path=self.db_path)
         plant = get_plant(plant_id, db_path=self.db_path)
         if plant is None:
             raise ToolError("Die Pflanze konnte nicht angelegt werden.")

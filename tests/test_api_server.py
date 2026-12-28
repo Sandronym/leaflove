@@ -18,7 +18,7 @@ from api_server import (
     parse_chat_message,
     sync_plants_for_chat,
 )
-from db import init_db, list_plants, mark_watered, upsert_products
+from db import create_plant, set_app_pending, init_db, list_plants, mark_watered, upsert_products
 
 
 class ScopeProtocolTests(unittest.TestCase):
@@ -353,6 +353,24 @@ class ApiServerTests(unittest.TestCase):
                 "POST", "/api/v1/chat", {"message": "[[ll:doc:general]] Produkt?"}
             )
             self.assertEqual(chat["products"], body["products"])
+
+    def test_pending_plants_are_listed_until_acknowledged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "plants.db"
+            init_db(db_path)
+            self.agent.db_path = db_path
+            tommy = create_plant(-1001, "Tommy", db_path=db_path, water_interval_days=21)
+            create_plant(-1001, "Brian", db_path=db_path)
+            set_app_pending([tommy], True, db_path=db_path)
+            _, body = self._request("GET", "/api/v1/plants/pending")
+            self.assertEqual([p["nickname"] for p in body["plants"]], ["Tommy"])
+            self.assertEqual(body["plants"][0]["water_interval_days"], 21)
+            status, _ = self._request("POST", "/api/v1/plants/ack", {"ids": ["x"]})
+            self.assertEqual(status, 400)
+            status, _ = self._request("POST", "/api/v1/plants/ack", {"ids": [tommy]})
+            self.assertEqual(status, 200)
+            _, body = self._request("GET", "/api/v1/plants/pending")
+            self.assertEqual(body["plants"], [])
 
     def test_sync_plants_for_chat_is_idempotent_and_preserves_watering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,5 +1,6 @@
 package com.leaflover.app.data
 
+import com.leaflover.app.domain.plantImageFor
 import com.leaflover.app.domain.ShopProduct
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +22,8 @@ data class ApiReminder(
     val dueAtEpochMs: Long,
     val plantName: String = "",
 )
+
+data class PendingPlant(val serverId: Long, val draft: NewPlantDraft)
 
 data class ApiChatReply(
     val text: String? = null,
@@ -73,6 +76,57 @@ class PlantBuddyApiClient(
                 connection.disconnect()
             }
         }.getOrNull()
+    }
+
+    /** Plants PlantDoc created on the server that the app does not have yet. */
+    suspend fun pendingPlants(baseUrl: String): List<PendingPlant> = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = open("${normalize(baseUrl)}/api/v1/plants/pending", "GET")
+            try {
+                val code = connection.responseCode
+                if (code !in 200..299) return@runCatching emptyList()
+                val array = JSONObject(readBody(connection, code)).getJSONArray("plants")
+                List(array.length()) { parsePendingPlant(array.getJSONObject(it)) }
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun acknowledgePlants(baseUrl: String, ids: List<Long>) = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = open("${normalize(baseUrl)}/api/v1/plants/ack", "POST")
+            try {
+                connection.doOutput = true
+                val body = JSONObject().put("ids", JSONArray(ids)).toString()
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                connection.responseCode
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
+    private fun parsePendingPlant(json: JSONObject): PendingPlant {
+        fun text(key: String) = if (json.isNull(key)) "" else json.optString(key).trim()
+        fun number(key: String, fallback: Int) = json.optInt(key, 0).takeIf { it > 0 } ?: fallback
+        val species = text("scientific_name")
+        return PendingPlant(
+            serverId = json.getLong("id"),
+            draft = NewPlantDraft(
+                nickname = text("nickname"),
+                scientificName = species,
+                room = text("room").ifEmpty { "Ohne Raum" },
+                waterAmountMl = number("water_amount_ml", 100),
+                waterIntervalDays = number("water_interval_days", 7),
+                potType = text("pot_material").ifEmpty { "Topf unbekannt" },
+                toxicToPets = text("toxicity_pets").startsWith("giftig", ignoreCase = true),
+                imageRes = plantImageFor(species),
+                light = text("light_level").ifEmpty { "Indirektes Licht" },
+                substrate = text("substrate_type").ifEmpty { "Substrat unbekannt" },
+                fertilizeDays = number("fertilizer_interval_days", 14),
+            ),
+        )
     }
 
     suspend fun sendMessage(

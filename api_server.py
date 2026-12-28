@@ -31,6 +31,8 @@ from db import (
     create_plant,
     find_plants_by_name,
     init_db,
+    list_all_plants,
+    set_app_pending,
     update_plant,
 )
 from products import select_products
@@ -42,6 +44,19 @@ DEFAULT_API_HOST = "127.0.0.1"
 DEFAULT_API_PORT = 8787
 MAX_BODY_BYTES = 64 * 1024
 MAX_SYNC_PLANTS = 50
+PENDING_PLANT_FIELDS = (
+    "id",
+    "nickname",
+    "scientific_name",
+    "room",
+    "light_level",
+    "substrate_type",
+    "pot_material",
+    "water_amount_ml",
+    "water_interval_days",
+    "fertilizer_interval_days",
+    "toxicity_pets",
+)
 
 DOC_GENERAL_SCOPE = "doc:general"
 FLEET_GENERAL_SCOPE = "fleet:general"
@@ -354,6 +369,15 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(200, {"products": products})
             return
+        if path == "/api/v1/plants/pending":
+            db_path = getattr(self.server.agent, "db_path", DEFAULT_DB_PATH)
+            plants = [
+                {key: plant[key] for key in PENDING_PLANT_FIELDS}
+                for plant in list_all_plants(db_path=db_path)
+                if plant["app_pending"]
+            ]
+            self._send_json(200, {"plants": plants})
+            return
         if path != "/api/v1/health":
             if path == "/api/v1/chat":
                 self._send_json(405, {"error": "Methode nicht erlaubt."})
@@ -371,8 +395,26 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _ack_plants(self) -> None:
+        try:
+            ids = self._read_json().get("ids")
+            if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+                raise ValueError("ids muss eine Liste ganzer Zahlen sein.")
+        except OverflowError as exc:
+            self._send_json(413, {"error": str(exc)})
+            return
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        db_path = getattr(self.server.agent, "db_path", DEFAULT_DB_PATH)
+        set_app_pending(ids, False, db_path=db_path)
+        self._send_json(200, {"ok": True})
+
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        if path == "/api/v1/plants/ack":
+            self._ack_plants()
+            return
         if path != "/api/v1/chat":
             if path == "/api/v1/health":
                 self._send_json(405, {"error": "Methode nicht erlaubt."})

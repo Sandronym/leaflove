@@ -1495,6 +1495,11 @@ class SafetyAndCostControlTests(AgentTestBase):
         self.assertTrue(
             shared._execute_tool(-1, "mark_watered", {"plant_name": "Brian"})["ok"]
         )
+        for agent, pending in ((shared, 1), (isolated, 0)):
+            result = agent._execute_tool(-1001, "create_plant", {"nickname": f"Neu{pending}"})
+            self.assertTrue(result["ok"])
+            created = agent._resolve_plant(-1001, f"Neu{pending}")
+            self.assertEqual(created["app_pending"], pending)
         watered = get_plant(brian["id"], db_path=self.db_path)
         self.assertIsNotNone(watered["last_watered_at"])
 

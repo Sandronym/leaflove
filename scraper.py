@@ -39,7 +39,7 @@ FALLBACK_PRODUCTS_PATH = PROJECT_ROOT / "fallback_products.json"
 
 USER_AGENT = (
     "PlantBuddyBot/0.1 (LeafLover plant-care app; "
-    "+https://github.com/Sandronym/leavelove)"
+    "+https://github.com/Sandronym/leaflove)"
 )
 USER_AGENT_TOKEN = "PlantBuddyBot"
 REQUEST_TIMEOUT_SECONDS = 20.0

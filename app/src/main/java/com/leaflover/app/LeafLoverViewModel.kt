@@ -1,5 +1,9 @@
 package com.leaflover.app
 
+import com.leaflover.app.domain.PlantSpecies
+import com.leaflover.app.domain.speciesLabel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -75,6 +79,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private val settingsStore = SettingsStore(application)
     private val apiClient = PlantBuddyApiClient()
     private val productStore = ProductStore(application)
+    private val plantImportMutex = Mutex()
 
     private val _products = MutableStateFlow<List<ShopProduct>>(emptyList())
     val products: StateFlow<List<ShopProduct>> = _products.asStateFlow()
@@ -210,6 +215,9 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     null
                 }
+                // PlantDoc may just have created a plant, possibly with a reminder.
+                if (remoteResponse?.text != null) importPendingPlants()
+                val knownPlants = repository.allPlants()
                 val remoteReply = remoteResponse?.text
                 val remoteReminders = remoteResponse?.reminders.orEmpty()
                 val localSeasonal = if (isPlantChat && remoteReminders.isEmpty()) {
@@ -220,7 +228,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
                 if (remoteReminders.isNotEmpty()) {
                     remoteReminders.forEach { apiReminder ->
-                        val targetPlant = allPlants.firstOrNull {
+                        val targetPlant = knownPlants.firstOrNull {
                             apiReminder.plantName.isNotBlank() &&
                                 it.nickname.equals(apiReminder.plantName, ignoreCase = true)
                         } ?: plant
@@ -322,6 +330,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             _apiConnection.value = health.toState()
             if (health.ok) {
                 refreshProducts()
+                importPendingPlants()
                 val learnedBot = health.botUsername
                     ?.trim()
                     ?.removePrefix("@")
@@ -420,6 +429,33 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             if (plant != null && target != null) {
                 eventChannel.trySend("Erinnerung für ${plant.nickname} auf morgen 09:00 verschoben.")
             }
+        }
+    }
+
+    /** Copies plants PlantDoc created on the server into the fleet. */
+    private suspend fun importPendingPlants() = plantImportMutex.withLock {
+        val baseUrl = settingsStore.settings.value.apiBaseUrl
+        if (baseUrl.isBlank()) return@withLock
+        val pending = apiClient.pendingPlants(baseUrl)
+        if (pending.isEmpty()) return@withLock
+        val done = mutableListOf<Long>()
+        for (item in pending) {
+            val name = item.draft.nickname
+            val exists = repository.allPlants().any { it.nickname.equals(name, ignoreCase = true) }
+            if (!exists) {
+                if (runCatching { repository.addPlant(item.draft) }.isFailure) continue
+                eventChannel.trySend("$name ist jetzt in deiner Flotte. 🌿")
+            }
+            done += item.serverId
+        }
+        if (done.isNotEmpty()) apiClient.acknowledgePlants(baseUrl, done)
+    }
+
+    fun setSpecies(plantId: Long, species: PlantSpecies) {
+        viewModelScope.launch {
+            runCatching { repository.setSpecies(plantId, species) }
+                .onSuccess { eventChannel.trySend("Art gespeichert: ${speciesLabel(species.scientificName, species.germanName)}") }
+                .onFailure { eventChannel.trySend("Art konnte nicht gespeichert werden.") }
         }
     }
 

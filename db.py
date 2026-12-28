@@ -286,6 +286,10 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
         conn.executescript(SCHEMA)
         # Lightweight migrations for databases created by earlier steps.
         _ensure_column(conn, "plants", "persona_key", "TEXT")
+        # 1 = created by PlantDoc in the app chat, not yet copied into the app.
+        _ensure_column(
+            conn, "plants", "app_pending", "INTEGER NOT NULL DEFAULT 0"
+        )
 
 
 def utc_now_iso() -> str:
@@ -459,6 +463,16 @@ def list_all_plants(
     """
     with connect(db_path) as conn:
         return [dict(row) for row in conn.execute(query).fetchall()]
+
+
+def set_app_pending(
+    plant_ids: list[int], pending: bool, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> None:
+    with connect(db_path) as conn:
+        conn.executemany(
+            "UPDATE plants SET app_pending = ? WHERE id = ?",
+            [(int(pending), plant_id) for plant_id in plant_ids],
+        )
 
 
 def find_plants_by_name_all(
