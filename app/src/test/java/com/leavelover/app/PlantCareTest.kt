@@ -1,12 +1,15 @@
 package com.leavelover.app
 
+import com.leavelover.app.data.PlantEntity
 import com.leavelover.app.domain.WateringCandidate
 import com.leavelover.app.domain.dayOfMonthLabel
 import com.leavelover.app.domain.nextWateringDateLabel
 import com.leavelover.app.domain.nextWateringEpochDay
 import com.leavelover.app.domain.plantStatusInfo
+import com.leavelover.app.domain.plantsDueOnDate
 import com.leavelover.app.domain.shortWeekdayLabel
 import com.leavelover.app.domain.vacationPlan
+import com.leavelover.app.domain.wateringCalendarDays
 import com.leavelover.app.domain.wateringWeek
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -107,4 +110,57 @@ class PlantCareTest {
         )
         assertTrue(plan.isEmpty())
     }
+
+    @Test
+    fun calendarCoversOneWeekBackAndTwoWeeksAhead() {
+        val today = LocalDate.of(2026, 12, 28)
+        val days = wateringCalendarDays(today)
+        assertEquals(21, days.size)
+        assertEquals(today.minusDays(7), days.first())
+        assertEquals(today, days[7])
+        assertEquals(today.plusDays(13), days.last())
+        assertEquals(days.size, days.map { it.toEpochDay() }.toSet().size)
+    }
+
+    @Test
+    fun plantsDueOnDateShowsOverdueOnTodayAndExactMatchesElsewhere() {
+        val today = 100L
+        val overdue = plant(id = 1, nextWatering = 98)
+        val dueToday = plant(id = 2, nextWatering = 100)
+        val tomorrow = plant(id = 3, nextWatering = 101)
+        val later = plant(id = 4, nextWatering = 105)
+        val plants = listOf(overdue, dueToday, tomorrow, later)
+
+        assertEquals(
+            listOf(1L, 2L),
+            plantsDueOnDate(plants, selectedEpochDay = today, todayEpochDay = today).map { it.id },
+        )
+        assertEquals(
+            listOf(3L),
+            plantsDueOnDate(plants, selectedEpochDay = 101, todayEpochDay = today).map { it.id },
+        )
+        assertEquals(
+            emptyList<Long>(),
+            plantsDueOnDate(plants, selectedEpochDay = 99, todayEpochDay = today).map { it.id },
+        )
+    }
+
+    private fun plant(id: Long, nextWatering: Long): PlantEntity = PlantEntity(
+        id = id,
+        nickname = "Pflanze $id",
+        scientificName = "Monstera deliciosa",
+        room = "Wohnzimmer",
+        waterAmountMl = 100,
+        waterIntervalDays = 7,
+        potType = "Ton",
+        toxicToPets = true,
+        light = "Hell",
+        substrate = "Aroid-Mix",
+        fertilizeDays = 14,
+        imageRes = "plant_monstera",
+        heroImageRes = "plant_monstera",
+        nextWateringEpochDay = nextWatering,
+        ownYear = 2025,
+        createdAtEpochMs = 0L,
+    )
 }

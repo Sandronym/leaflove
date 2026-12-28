@@ -33,6 +33,46 @@ private val FUNGUS_KEYWORDS = listOf("schimmel", "pilz", "faul", "fäul", "faeul
 
 private fun String.containsAny(words: List<String>): Boolean = words.any { contains(it) }
 
+/** Product recommendation derived from the symptom text, shared by local and API replies. */
+fun suggestedProductKeyFor(input: String): String? {
+    val normalized = input.trim().lowercase()
+    if (normalized.isEmpty()) return null
+    return when {
+        normalized.containsAny(PEST_KEYWORDS) || normalized.containsAny(BROWN_KEYWORDS) -> "nematoden"
+        normalized.containsAny(FUNGUS_KEYWORDS) || normalized.containsAny(WILT_KEYWORDS) -> "aroid_mix"
+        normalized.containsAny(YELLOW_KEYWORDS) -> "duenger"
+        else -> null
+    }
+}
+
+/** Wraps a free-form Gemini/API answer in the same health-card contract as local PlantDoc. */
+fun apiPlantDocReplyFor(
+    input: String,
+    replyText: String,
+    hasPhoto: Boolean = false,
+): PlantDocReply {
+    val healthRelevant = hasPhoto || isHealthRelevant(input)
+    val text = replyText.trim()
+    if (!healthRelevant) {
+        return PlantDocReply(
+            kind = MessageKind.TEXT,
+            text = text,
+            healthRelevant = false,
+            priority = HiddenPriority.NORMAL,
+        )
+    }
+    return PlantDocReply(
+        kind = MessageKind.HEALTH_CARD,
+        text = text,
+        healthRelevant = true,
+        priority = hiddenPriorityFor(input, healthRelevant = true),
+        diagnosisTitle = "PlantDoc AI Einschätzung",
+        diagnosisBody = text,
+        treatmentTip = null,
+        productKey = suggestedProductKeyFor(input) ?: "duenger",
+    )
+}
+
 fun plantDocReplyFor(
     input: String,
     context: PlantCareContext?,

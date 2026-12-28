@@ -29,6 +29,11 @@ from telegram.ext import (
 )
 
 from ai_agent import DEFAULT_MODEL, PlantBuddyAgent, format_reminder_fallback
+from api_server import (
+    DEFAULT_API_HOST,
+    DEFAULT_API_PORT,
+    start_server_thread,
+)
 from db import (
     DEFAULT_DB_PATH,
     add_plant_photo,
@@ -840,13 +845,59 @@ def main() -> None:
     init_db()
     agent = PlantBuddyAgent(api_key, timezone_name=timezone_name, model=model)
     application = build_application(token, agent=agent)
+
+    api_enabled = os.getenv("API_ENABLED", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
+    api_server = None
+    if api_enabled:
+        api_host = os.getenv("API_HOST", DEFAULT_API_HOST).strip() or DEFAULT_API_HOST
+        try:
+            api_port = int(
+                os.getenv("API_PORT", str(DEFAULT_API_PORT)).strip()
+            )
+        except ValueError:
+            logger.warning(
+                "API_PORT ist keine gültige Portnummer; API wird nicht gestartet."
+            )
+            api_enabled = False
+        if api_enabled:
+            bot_username = os.getenv("TELEGRAM_BOT_USERNAME", "").strip() or None
+            try:
+                api_server = start_server_thread(
+                    agent,
+                    host=api_host,
+                    port=api_port,
+                    bot_username=bot_username,
+                )
+            except OSError:
+                logger.exception(
+                    "Lokale API konnte nicht auf %s:%s gestartet werden",
+                    api_host,
+                    api_port,
+                )
+            else:
+                logger.info(
+                    "Lokale API lauscht auf http://%s:%s",
+                    api_host,
+                    api_server.server_address[1],
+                )
+
     logger.info(
         "PlantBuddy startet (Gemini %s, Zeitzone %s, DB %s)",
         model,
         timezone_name,
         DEFAULT_DB_PATH,
     )
-    application.run_polling(allowed_updates=Update.ALL_TYPES)
+    try:
+        application.run_polling(allowed_updates=Update.ALL_TYPES)
+    finally:
+        if api_server is not None:
+            api_server.shutdown()
+            api_server.server_close()
 
 
 if __name__ == "__main__":

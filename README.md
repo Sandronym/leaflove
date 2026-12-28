@@ -10,22 +10,30 @@ erhalten.
 ## LeaveLover Android-App
 
 - **Package:** `com.leavelover.app`
-- **Version:** `1.0.0` (versionCode `1`)
+- **Version:** `1.1.0` (versionCode `2`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
 ### Funktionen
 
-Fünf Tabs in der Bottom-Bar:
+Fünf Tabs in der Bottom-Bar, zwischen denen per Wischgeste nach links/rechts
+gewechselt wird (ausgenommen der horizontal scrollbare Kalenderstreifen im
+Gießplan):
 
 1. **Flotte** – Übersicht aller Pflanzen mit Foto, Standort, Gießstatus,
    „Gegossen“-Aktion, Snooze (heute 18:00 / morgen 09:00), Sortierung nach
    Fälligkeit, Urlaubs-Check, Erinnerungsübersicht und „Pflanze hinzufügen“.
    Ist die App leer (z. B. nach „Alle Daten löschen“), können Demo-Daten
    wiederhergestellt oder eine eigene Pflanze angelegt werden.
-2. **Gießplan** – Wochenstreifen (Mo–So) mit fälligen/überfälligen Pflanzen,
-   Gießmengen und direktem Abhaken; erinnert an fällige Wassergaben.
-3. **Chat** – Chat mit lokalem Benutzerprofil:
+2. **Gießplan** – horizontal scrollbarer Kalender (7 Tage zurück bis 13 Tage
+   voraus). Der heutige Tag bleibt gold markiert; andere Tage sind antippbar und
+   zeigen mit breiterem Goldrahmen, welche Pflanzen an diesem Tag gegossen werden
+   müssen. Sobald „Heute“ weggescrollt ist, erscheint seitlich ein schmaler
+   „Heute“-Knopf zum Zurückspringen. Darunter: Urlaubs-Check, Gießmengen und
+   direktes Abhaken.
+3. **Chat** – kompakte Header-/Footer-UI mit lokalem Benutzerprofil, getrennten
+   Channel-Chips pro Pflanze und Allgemein-Chat sowie Modus-Umschalter
+   „Chat“ / „PlantDoc AI“:
    - **Pflanzentchat:** Nachrichten der Pflanze, der Gattung und des lokalen
      Benutzers. Gattungs- und Allgemein-Nachrichten tragen kleine Scope-Badges
      (z. B. „Gattung Monstera“, „Allgemein“).
@@ -33,14 +41,23 @@ Fünf Tabs in der Bottom-Bar:
      Nachrichten) inklusive „ohne Gewähr“-Hinweis. PlantDoc-Fotos werden über den
      Android Photo Picker gewählt und als komprimiertes JPEG in
      `filesDir/chat_photos` gespeichert.
-   - Gesundheitsdiagnosen erscheinen als Health-Card mit Produkt-CTA, der einen
-     vorausgewählten Willhaben-Suchlink extern öffnet.
-4. **Shop** – vier vorausgewählte Produkte (Nematoden, Gelbtafeln, Aroid-Mix,
-   Grünpflanzendünger) mit Preis und CTA zu Willhaben-Suchlinks. Es gibt keine
-   eigene Marktplattform in v1; die Links öffnen Willhaben extern.
-5. **Einstellungen** – Telegram-Switch (bewusst als Demo ohne Server-Anbindung
-   gekennzeichnet), Theme-Anzeige, Erinnerungen/Ruhezeit, „Alle Daten löschen“
-   und „Demo-Daten wiederherstellen“.
+   - **Telegram-/Gemini-API:** Ist der Telegram-Switch aktiv und der lokale
+     PlantBuddy-Server erreichbar, fragt die App PlantDoc per HTTP-API
+     (`api_server.py`). Jede Nachricht trägt einen versteckten Scope-Marker
+     (`[[ll:plant:<id>]]`, `[[ll:doc:general]]`, `[[ll:fleet:general]]`), damit
+     die Chats getrennt bleiben; der Server entfernt den Marker vor Gemini und
+     hängt ihn an die Antwort. Bei Fehler oder offline antwortet die lokale
+     PlantDoc-Logik.
+   - Gesundheitsdiagnosen erscheinen als Health-Card mit „ohne Gewähr“-Hinweis
+     und Produkt-CTA, der den aktuell gewählten österreichischen Shop öffnet.
+4. **Shop** – vier österreichische Online-Händler zur Auswahl (**Bellaflora**,
+   **biohelp Garten & Bienen**, **Samen Maier**, **Gartenwelt Trapp**). Die vier
+   Produkte (Nematoden, Gelbtafeln, Aroid-Mix, Grünpflanzendünger) öffnen die
+   Suche im gewählten Shop. Willhaben wird ausschließlich für die Suche nach
+   Pflanzen, Stecklingen und Ablegern genutzt.
+5. **Einstellungen** – Telegram-/PlantDoc-API-Dialog (Status, API-Adresse,
+   Telegram-Bot-Name, „Speichern & prüfen“, Bot-öffnen-Link), Theme-Anzeige,
+   Erinnerungen/Ruhezeit, „Alle Daten löschen“ und „Demo-Daten wiederherstellen“.
 
 ### Datenmodell & Logik
 
@@ -68,9 +85,35 @@ Room-Datenbank mit Tabellen `plants`, `reminders` und `messages`:
   und typischen Chat-/Health-Nachrichten. Nach dem Löschen aller Daten bleibt
   die App leer (`seeded_once`-Flag), bis Demo-Daten wiederhergestellt oder eine
   Pflanze angelegt wird.
-- **PlantDoc:** deterministische lokale Demo-Logik in `HealthCoach.kt` – kein
-  Cloud-Call und kein API-Key in der App. Antworten enthalten den Hinweis
-  „KI-Einschätzung ohne Gewähr“ und ggf. einen Produkt-CTA.
+- **PlantDoc:** lokale Logik in `HealthCoach.kt` als Fallback; optionaler
+  Gemini-Call über den lokalen PlantBuddy-Server. Es liegt kein API-Key in der
+  App. Antworten enthalten den Hinweis „KI-Einschätzung ohne Gewähr“ und ggf.
+  einen Produkt-CTA.
+- **Shop-Auswahl:** `preferredShopKey`, `apiBaseUrl` und `telegramBotUsername`
+  werden lokal in `SharedPreferences` gespeichert.
+
+### Lokale API für die App
+
+`api_server.py` (Python-Standardbibliothek, `ThreadingHTTPServer`, Standard
+`127.0.0.1:8787`) stellt bereit:
+
+- `GET /api/v1/health` → Status, Gemini-Modell und Telegram-Bot-Name
+- `POST /api/v1/chat` mit `{"message": "[[ll:<scope>]] Text"}` → validierter
+  Scope, synthetische getrennte Chat-ID (`doc:general` → `-1`,
+  `fleet:general` → `-2`, `plant:<id>` → `-(1000+id)`), Antwort mit Marker
+  `{"reply": "[[ll:<scope>]] Antwort"}`
+
+Startmöglichkeiten:
+
+```bash
+.venv/bin/python api_server.py        # nur API
+.venv/bin/python bot.py               # Telegram-Bot + API (API_ENABLED=1)
+```
+
+Variablen in `.env` (siehe `.env.example`): `API_ENABLED`, `API_HOST`,
+`API_PORT`, `TELEGRAM_BOT_USERNAME`. In der App unter Einstellungen →
+„Telegram & PlantDoc API“ ist die API-Adresse konfigurierbar (z. B.
+`http://<rechner-ip>:8787` im Heimnetz; Klartext-HTTP ist im Manifest erlaubt).
 
 ### Build & Tests
 
@@ -87,7 +130,7 @@ Debug-APK: `app/build/outputs/apk/debug/app-debug.apk`
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeaveLover-v1.0.0.apk` bereitgestellt).
+GitHub-Release als `LeaveLover-v1.1.0.apk` bereitgestellt).
 
 Hinweis zum Signing: Der Release-Build verwendet in `app/build.gradle.kts`
 bewusst `signingConfigs.getByName("debug")`, d. h. den lokalen Debug-Key. So
@@ -101,7 +144,7 @@ gitignoriert.
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leavelove`
 2. Obtainium erkennt die Releases und lädt das APK-Asset
-   (`LeaveLover-v1.0.0.apk`) aus dem passenden GitHub-Release.
+   (`LeaveLover-v1.1.0.apk`) aus dem passenden GitHub-Release.
 3. Installation erlauben; bei späteren Releases mit steigendem `versionCode`
    kann Obtainium die App direkt aktualisieren.
 
@@ -109,7 +152,7 @@ gitignoriert.
 
 Der ursprüngliche Telegram-Bot bleibt im Repo:
 
-- `bot.py`, `ai_agent.py`, `db.py`, `personas.py`, `photo_store.py`
+- `bot.py`, `ai_agent.py`, `api_server.py`, `db.py`, `personas.py`, `photo_store.py`
 - Konfiguration über `.env` (siehe `.env.example`; keine Secrets committen)
 - Tests: `.venv/bin/python -m unittest discover -s tests`
 

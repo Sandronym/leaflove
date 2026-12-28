@@ -6,11 +6,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.leavelover.app.data.ApiHealth
 import com.leavelover.app.data.AppSettings
 import com.leavelover.app.data.ChatChannel
+import com.leavelover.app.data.ChatScopeMarkers
 import com.leavelover.app.data.LeaveLoverRepository
 import com.leavelover.app.data.MessageEntity
 import com.leavelover.app.data.NewPlantDraft
+import com.leavelover.app.data.PlantBuddyApiClient
 import com.leavelover.app.data.PlantEntity
 import com.leavelover.app.data.ReminderEntity
 import com.leavelover.app.data.SettingsStore
@@ -20,6 +23,7 @@ import com.leavelover.app.domain.MessageKind
 import com.leavelover.app.domain.MessageScopes
 import com.leavelover.app.domain.MessageSender
 import com.leavelover.app.domain.PlantCareContext
+import com.leavelover.app.domain.apiPlantDocReplyFor
 import com.leavelover.app.domain.hiddenPriorityFor
 import com.leavelover.app.domain.isHealthRelevant
 import com.leavelover.app.domain.plantDocReplyFor
@@ -39,6 +43,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class ApiConnectionState(
+    val checking: Boolean = false,
+    val connected: Boolean = false,
+    val model: String? = null,
+    val botUsername: String? = null,
+    val message: String = "Noch nicht geprüft",
+)
+
 data class LeaveLoverUiState(
     val plants: List<PlantEntity> = emptyList(),
     val reminders: List<ReminderEntity> = emptyList(),
@@ -53,10 +65,14 @@ data class LeaveLoverUiState(
 class LeaveLoverViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = LeaveLoverRepository(application)
     private val settingsStore = SettingsStore(application)
+    private val apiClient = PlantBuddyApiClient()
 
     private val chatSelection = MutableStateFlow(CHAT_DEFAULT)
     private val _pendingPhotoPath = MutableStateFlow<String?>(null)
     val pendingPhotoPath: StateFlow<String?> = _pendingPhotoPath.asStateFlow()
+
+    private val _apiConnection = MutableStateFlow(ApiConnectionState())
+    val apiConnection: StateFlow<ApiConnectionState> = _apiConnection.asStateFlow()
 
     private val eventChannel = Channel<String>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -86,6 +102,7 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
             runCatching { repository.ensureSeedData() }
                 .onFailure { postEvent("Daten konnten nicht geladen werden.") }
         }
+        checkApiConnection()
     }
 
     private fun resolveSelectedPlant(plants: List<PlantEntity>, selection: String): PlantEntity? {
@@ -116,12 +133,13 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
         eventChannel.trySend(message)
     }
 
-    fun sendMessage(rawText: String) {
+    fun sendMessage(rawText: String, plantDocMode: Boolean = false) {
         val text = rawText.trim()
         val photoPath = _pendingPhotoPath.value
         if (text.isEmpty() && photoPath == null) return
 
         val (channel, plant) = currentChannelAndPlant()
+        val settings = settingsStore.settings.value
         viewModelScope.launch {
             runCatching {
                 val hasPhoto = photoPath != null
@@ -148,13 +166,28 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                 repository.insertMessage(userMessage)
                 _pendingPhotoPath.value = null
 
-                delay(600)
+                val remoteReply = if (settings.telegramConnected && settings.apiBaseUrl.isNotBlank()) {
+                    val chatScope = ChatScopeMarkers.scopeFor(channel, plantDocMode)
+                    val wireMessage = ChatScopeMarkers.encodeMessage(effectiveText, chatScope)
+                    apiClient.sendMessage(settings.apiBaseUrl, wireMessage, chatScope).text
+                } else {
+                    null
+                }
 
-                val reply = plantDocReplyFor(
-                    input = effectiveText,
-                    context = plant?.toCareContext(),
-                    hasPhoto = hasPhoto,
-                )
+                val reply = if (!remoteReply.isNullOrBlank()) {
+                    apiPlantDocReplyFor(
+                        input = effectiveText,
+                        replyText = remoteReply,
+                        hasPhoto = hasPhoto,
+                    )
+                } else {
+                    if (remoteReply == null) delay(200)
+                    plantDocReplyFor(
+                        input = effectiveText,
+                        context = plant?.toCareContext(),
+                        hasPhoto = hasPhoto,
+                    )
+                }
                 repository.insertMessage(
                     reply.toEntity(scope = scope, createdAt = System.currentTimeMillis()),
                 )
@@ -162,6 +195,44 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                 eventChannel.trySend("Nachricht konnte nicht gesendet werden.")
             }
         }
+    }
+
+    fun checkApiConnection() {
+        val baseUrl = settingsStore.settings.value.apiBaseUrl
+        if (baseUrl.isBlank()) {
+            _apiConnection.value = ApiConnectionState(
+                connected = false,
+                message = "Keine API-Adresse eingetragen",
+            )
+            return
+        }
+        viewModelScope.launch {
+            _apiConnection.value = _apiConnection.value.copy(
+                checking = true,
+                message = "Prüfe Verbindung…",
+            )
+            val health = apiClient.health(baseUrl)
+            _apiConnection.value = health.toState()
+        }
+    }
+
+    private fun ApiHealth.toState(): ApiConnectionState = if (ok) {
+        ApiConnectionState(
+            checking = false,
+            connected = true,
+            model = model,
+            botUsername = botUsername,
+            message = buildString {
+                append("Verbunden")
+                if (!model.isNullOrBlank()) append(" · $model")
+            },
+        )
+    } else {
+        ApiConnectionState(
+            checking = false,
+            connected = false,
+            message = "Nicht erreichbar – lokale Antworten aktiv",
+        )
     }
 
     fun attachPhoto(uri: Uri) {
@@ -271,6 +342,15 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
     fun setRemindersEnabled(value: Boolean) = settingsStore.setRemindersEnabled(value)
 
     fun setQuietHoursEnabled(value: Boolean) = settingsStore.setQuietHoursEnabled(value)
+
+    fun setPreferredShopKey(value: String) = settingsStore.setPreferredShopKey(value)
+
+    fun setApiBaseUrl(value: String) {
+        settingsStore.setApiBaseUrl(value)
+        checkApiConnection()
+    }
+
+    fun setTelegramBotUsername(value: String) = settingsStore.setTelegramBotUsername(value)
 
     private fun PlantEntity.toCareContext(): PlantCareContext = PlantCareContext(
         nickname = nickname,

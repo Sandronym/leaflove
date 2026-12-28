@@ -52,6 +52,26 @@ fun wateringWeek(today: LocalDate): List<LocalDate> {
     return (0L..6L).map { monday.plusDays(it) }
 }
 
+/** Horizontally slidable calendar window around today (one week back, two weeks ahead). */
+fun wateringCalendarDays(today: LocalDate): List<LocalDate> =
+    (-7L..13L).map { today.plusDays(it) }
+
+/** Normalises a selected day so past overdue plants still show up on "today". */
+fun plantsDueOnDate(
+    plants: List<com.leavelover.app.data.PlantEntity>,
+    selectedEpochDay: Long,
+    todayEpochDay: Long,
+): List<com.leavelover.app.data.PlantEntity> {
+    return plants.filter { plant ->
+        val due = plant.nextWateringEpochDay
+        if (selectedEpochDay == todayEpochDay) {
+            due <= todayEpochDay
+        } else {
+            due == selectedEpochDay
+        }
+    }
+}
+
 fun nextWateringDateLabel(nextWateringEpochDay: Long, todayEpochDay: Long): String {
     val days = nextWateringEpochDay - todayEpochDay
     val date = LocalDate.ofEpochDay(nextWateringEpochDay)

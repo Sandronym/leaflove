@@ -1,7 +1,9 @@
 package com.leavelover.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -34,10 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leavelover.app.ApiConnectionState
 import com.leavelover.app.data.AppSettings
 import com.leavelover.app.ui.components.ForestCard
 import com.leavelover.app.ui.components.ForestDialog
@@ -55,24 +63,35 @@ import com.leavelover.app.ui.theme.ForestDivider
 import com.leavelover.app.ui.theme.ForestSurface
 import com.leavelover.app.ui.theme.Gold
 import com.leavelover.app.ui.theme.GoldBright
+import com.leavelover.app.ui.theme.ForestBgDeep
+import com.leavelover.app.ui.theme.ForestSurfaceHigh
 import com.leavelover.app.ui.theme.Sage
 import com.leavelover.app.ui.theme.SageDim
+import com.leavelover.app.ui.openExternalUrl
 
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    apiConnection: ApiConnectionState,
     plantCount: Int,
     messageCount: Int,
     onTelegramChange: (Boolean) -> Unit,
     onRemindersChange: (Boolean) -> Unit,
     onQuietHoursChange: (Boolean) -> Unit,
+    onApiBaseUrlChange: (String) -> Unit,
+    onTelegramBotUsernameChange: (String) -> Unit,
+    onCheckApi: () -> Unit,
     onClearAllData: () -> Unit,
     onRestoreDemoData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var showThemeDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showApiDialog by remember { mutableStateOf(false) }
+    var apiUrlDraft by remember(settings.apiBaseUrl) { mutableStateOf(settings.apiBaseUrl) }
+    var botUsernameDraft by remember(settings.telegramBotUsername) { mutableStateOf(settings.telegramBotUsername) }
 
     Column(
         modifier = modifier
@@ -100,11 +119,16 @@ fun SettingsScreen(
             ) {
                 SettingsRow(
                     icon = Icons.AutoMirrored.Outlined.Send,
-                    title = "Telegram-Bot verbunden",
-                    subtitle = if (settings.telegramConnected) {
-                        "Aktiv · Demo (noch keine Server-Anbindung)"
-                    } else {
-                        "Deaktiviert · Demo"
+                    title = "Telegram & PlantDoc API",
+                    subtitle = when {
+                        !settings.telegramConnected -> "Deaktiviert · lokale Antworten"
+                        apiConnection.checking -> "Prüfe Verbindung…"
+                        apiConnection.connected -> "Verbunden · ${apiConnection.model ?: "Gemini"}"
+                        else -> "Lokal · ${apiConnection.message}"
+                    },
+                    onClick = {
+                        showApiDialog = true
+                        onCheckApi()
                     },
                 ) {
                     GoldSwitch(
@@ -191,7 +215,7 @@ fun SettingsScreen(
                 LogoMark(Modifier.size(44.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "LeaveLover 1.0.0",
+                    text = "LeaveLover 1.1.0",
                     color = Sage,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -200,6 +224,111 @@ fun SettingsScreen(
                     text = "Botanical Forest · Lokale Datenhaltung",
                     color = SageDim,
                     fontSize = 11.sp,
+                )
+            }
+        }
+    }
+
+    if (showApiDialog) {
+        val botUsername = apiConnection.botUsername?.takeIf { it.isNotBlank() }
+            ?: settings.telegramBotUsername
+        ForestDialog(onDismiss = { showApiDialog = false }, title = "Telegram & PlantDoc API") {
+            Text(
+                text = "Die App spricht mit dem lokalen PlantBuddy-Server (Gemini). Jede Nachricht trägt eine versteckte Chat-ID: pro Pflanze sowie getrennt für PlantDoc-Allgemein und den Flotten-Chat. Ist der Server nicht erreichbar, antwortet PlantDoc lokal.",
+                color = Sage,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ForestSurface)
+                    .padding(12.dp),
+            ) {
+                Text(
+                    text = if (apiConnection.connected) "Server verbunden" else "Server nicht erreichbar",
+                    color = if (apiConnection.connected) GoldBright else Sage,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = apiConnection.message,
+                    color = Sage,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+                apiConnection.botUsername?.takeIf { it.isNotBlank() }?.let { username ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Telegram-Bot: @$username",
+                        color = Gold,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingsField(
+                label = "API-Adresse",
+                value = apiUrlDraft,
+                placeholder = AppSettings.DEFAULT_API_BASE_URL,
+                onValueChange = { apiUrlDraft = it },
+            )
+            Spacer(Modifier.height(10.dp))
+            SettingsField(
+                label = "Telegram-Bot (optional, ohne @)",
+                value = botUsernameDraft,
+                placeholder = "mein_plantbuddy_bot",
+                keyboardType = KeyboardType.Uri,
+                onValueChange = { botUsernameDraft = it },
+            )
+            Spacer(Modifier.height(12.dp))
+            PillButton(
+                text = "Speichern & prüfen",
+                onClick = {
+                    onApiBaseUrlChange(apiUrlDraft)
+                    onTelegramBotUsernameChange(botUsernameDraft)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            if (botUsername.isNotBlank()) {
+                PillButton(
+                    text = "Telegram-Bot öffnen (@$botUsername)",
+                    onClick = {
+                        openExternalUrl(context, "https://t.me/${botUsername.removePrefix("@")}")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    filled = false,
+                    contentColor = GoldBright,
+                    borderColor = Gold.copy(alpha = 0.55f),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PillButton(
+                    text = "Prüfen",
+                    onClick = {
+                        onApiBaseUrlChange(apiUrlDraft)
+                        onTelegramBotUsernameChange(botUsernameDraft)
+                        onCheckApi()
+                    },
+                    modifier = Modifier.weight(1f),
+                    filled = false,
+                    contentColor = GoldBright,
+                    borderColor = Gold.copy(alpha = 0.55f),
+                )
+                PillButton(
+                    text = "Schließen",
+                    onClick = { showApiDialog = false },
+                    modifier = Modifier.weight(1f),
+                    filled = false,
+                    contentColor = Sage,
+                    borderColor = ForestCardBorder,
                 )
             }
         }
@@ -358,6 +487,42 @@ fun SettingsScreen(
                 borderColor = ForestCardBorder,
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsField(
+    label: String,
+    value: String,
+    placeholder: String,
+    onValueChange: (String) -> Unit,
+    keyboardType: KeyboardType = KeyboardType.Uri,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text = label, color = Sage, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(ForestBgDeep, shape)
+                .border(1.dp, ForestCardBorder, shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            textStyle = TextStyle(color = Cream, fontSize = 14.sp),
+            cursorBrush = SolidColor(Gold),
+            singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboardType),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text(text = placeholder, color = SageDim, fontSize = 13.sp, maxLines = 1)
+                    }
+                    inner()
+                }
+            },
+        )
     }
 }
 

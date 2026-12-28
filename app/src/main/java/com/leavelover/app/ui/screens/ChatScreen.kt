@@ -126,7 +126,7 @@ fun ChatScreen(
     mode: ChatMode,
     onModeChange: (ChatMode) -> Unit,
     onSelectPlant: (Long?) -> Unit,
-    onSendMessage: (String) -> Unit,
+    onSendMessage: (String, Boolean) -> Unit,
     onAttachPhoto: (Uri) -> Unit,
     onClearPendingPhoto: () -> Unit,
     onOpenProduct: (String) -> Unit,
@@ -161,7 +161,7 @@ fun ChatScreen(
     val canSend = input.isNotBlank() || pendingPhotoPath != null
     val sendAction: () -> Unit = {
         if (canSend) {
-            onSendMessage(input)
+            onSendMessage(input, mode == ChatMode.PLANTDOC)
             input = ""
             showSuggestions = false
         }
@@ -180,8 +180,8 @@ fun ChatScreen(
 
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item(key = "channel:general") {
                 ChannelChip(
@@ -202,17 +202,17 @@ fun ChatScreen(
         ModeToggle(
             mode = mode,
             onModeChange = onModeChange,
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
         )
 
         if (mode == ChatMode.PLANTDOC) {
             PlantDocBanner(
                 channel = channel,
                 count = visibleMessages.size,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         } else {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
         }
 
         Box(
@@ -338,32 +338,33 @@ private fun ChatHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LogoMark(Modifier.size(40.dp))
-            Spacer(Modifier.width(12.dp))
+            LogoMark(Modifier.size(28.dp))
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = selectedPlant?.nickname ?: "Allgemein",
                     color = Cream,
-                    fontSize = 22.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 27.sp,
+                    lineHeight = 21.sp,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
-                            .size(7.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(LeafGreen),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = selectedPlant?.let { "${it.scientificName} · ${it.room}" }
                             ?: "Chats & Gesundheitsverlauf",
                         color = Sage,
-                        fontSize = 13.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -373,6 +374,8 @@ private fun ChatHeader(
                 icon = Icons.Outlined.Info,
                 onClick = onInfo,
                 contentDescription = "Über Chat und PlantDoc",
+                size = 32.dp,
+                iconSize = 16.dp,
             )
         }
         HorizontalDivider(color = ForestDivider, thickness = 1.dp)
@@ -392,7 +395,7 @@ private fun ChannelChip(
             .background(if (selected) Gold else ForestSurface, shape)
             .border(1.dp, if (selected) Gold else ForestCardBorder, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selected) {
@@ -400,14 +403,15 @@ private fun ChannelChip(
                 Icons.Outlined.CheckCircle,
                 contentDescription = null,
                 tint = OnGold,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(12.dp),
             )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(4.dp))
         }
         Text(
             text = text,
             color = if (selected) OnGold else Sage,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
+            lineHeight = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
     }
@@ -419,14 +423,14 @@ private fun ModeToggle(
     onModeChange: (ChatMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val outerShape = RoundedCornerShape(16.dp)
+    val outerShape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(outerShape)
             .background(ForestBgDeep, outerShape)
             .border(1.dp, ForestCardBorder, outerShape)
-            .padding(4.dp),
+            .padding(3.dp),
     ) {
         ModeSegment(
             text = "Chat",
@@ -452,10 +456,10 @@ private fun ModeSegment(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(9.dp)
     Row(
         modifier = modifier
-            .height(42.dp)
+            .height(34.dp)
             .clip(shape)
             .background(if (selected) ForestSurfaceHigh else Color.Transparent, shape)
             .then(if (selected) Modifier.border(1.dp, Gold.copy(alpha = 0.8f), shape) else Modifier)
@@ -466,16 +470,16 @@ private fun ModeSegment(
         Text(
             text = text,
             color = if (selected) GoldBright else CreamMuted,
-            fontSize = 15.sp,
+            fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
         if (icon != null) {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (selected) Gold else CreamMuted,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(14.dp),
             )
         }
     }
@@ -494,28 +498,29 @@ private fun PlantDocBanner(
             .clip(shape)
             .background(ForestSurface, shape)
             .border(1.dp, Gold.copy(alpha = 0.35f), shape)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             Icons.Outlined.AutoAwesome,
             contentDescription = null,
             tint = Gold,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(14.dp),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(7.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = if (channel is ChatChannel.Plant) "Gesundheitsverlauf · $count Einträge" else "Gesundheitsverlauf",
                 color = GoldBright,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = "$AI_DISCLAIMER · nur zur Orientierung",
                 color = Sage,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
             )
         }
     }
@@ -532,28 +537,28 @@ private fun ChatEmptyState(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 26.dp, vertical = 20.dp),
+            .padding(horizontal = 22.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(52.dp)
                 .clip(CircleShape)
                 .background(ForestSurfaceHigh)
                 .border(1.dp, Gold.copy(alpha = 0.45f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            LogoMark(Modifier.size(40.dp))
+            LogoMark(Modifier.size(32.dp))
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = title,
             color = Cream,
-            fontSize = 18.sp,
+            fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = text,
             color = Sage,
@@ -562,20 +567,20 @@ private fun ChatEmptyState(
             textAlign = TextAlign.Center,
         )
         if (prompts.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 prompts.forEach { prompt ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(ForestSurface)
-                            .border(1.dp, ForestCardBorder, RoundedCornerShape(14.dp))
+                            .border(1.dp, ForestCardBorder, RoundedCornerShape(12.dp))
                             .clickable { onPrompt(prompt) }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -919,28 +924,29 @@ private fun ChatInputArea(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ChatPhoto(
                     photoKey = pendingPhotoPath,
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(10.dp)),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(8.dp)),
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "Foto angehängt",
                         color = GoldBright,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Wird mit deiner nächsten Nachricht an PlantDoc gesendet.",
+                        text = "Wird mit deiner nächsten Nachricht gesendet.",
                         color = Sage,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
                     )
                 }
                 CircleIconButton(
@@ -948,16 +954,16 @@ private fun ChatInputArea(
                     onClick = onClearPendingPhoto,
                     contentDescription = "Foto entfernen",
                     tint = Sage,
-                    size = 34.dp,
-                    iconSize = 17.dp,
+                    size = 28.dp,
+                    iconSize = 14.dp,
                 )
             }
         }
         if (showSuggestions && prompts.isNotEmpty()) {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(prompts) { prompt ->
                     val chipShape = RoundedCornerShape(50)
@@ -967,9 +973,9 @@ private fun ChatInputArea(
                             .background(ForestSurface, chipShape)
                             .border(1.dp, ForestCardBorder, chipShape)
                             .clickable { onPickPrompt(prompt) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                     ) {
-                        Text(prompt, color = GoldBright, fontSize = 12.sp)
+                        Text(prompt, color = GoldBright, fontSize = 11.sp)
                     }
                 }
             }
@@ -977,7 +983,7 @@ private fun ChatInputArea(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             CircleIconButton(
@@ -987,8 +993,8 @@ private fun ChatInputArea(
                 tint = Gold,
                 backgroundColor = Color.Transparent,
                 borderColor = Color.Transparent,
-                size = 42.dp,
-                iconSize = 23.dp,
+                size = 34.dp,
+                iconSize = 19.dp,
             )
             CircleIconButton(
                 icon = Icons.Outlined.AddCircleOutline,
@@ -997,22 +1003,22 @@ private fun ChatInputArea(
                 tint = Gold,
                 backgroundColor = Color.Transparent,
                 borderColor = Color.Transparent,
-                size = 42.dp,
-                iconSize = 23.dp,
+                size = 34.dp,
+                iconSize = 19.dp,
             )
             Spacer(Modifier.width(2.dp))
-            val inputShape = RoundedCornerShape(24.dp)
+            val inputShape = RoundedCornerShape(20.dp)
             BasicTextField(
                 value = input,
                 onValueChange = onInputChange,
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp, max = 110.dp)
+                    .heightIn(min = 36.dp, max = 88.dp)
                     .clip(inputShape)
                     .background(ForestSurface, inputShape)
                     .border(1.dp, ForestCardBorder, inputShape)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                textStyle = TextStyle(color = Cream, fontSize = 15.sp, lineHeight = 21.sp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                textStyle = TextStyle(color = Cream, fontSize = 14.sp, lineHeight = 19.sp),
                 cursorBrush = SolidColor(Gold),
                 maxLines = 4,
                 keyboardOptions = KeyboardOptions(
@@ -1026,7 +1032,7 @@ private fun ChatInputArea(
                             Text(
                                 text = "Nachricht schreiben oder Frage an PlantDoc...",
                                 color = SageDim,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1035,7 +1041,7 @@ private fun ChatInputArea(
                     }
                 },
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             CircleIconButton(
                 icon = Icons.AutoMirrored.Outlined.Send,
                 onClick = onSend,
@@ -1043,8 +1049,8 @@ private fun ChatInputArea(
                 tint = if (canSend) OnGold else SageDim,
                 backgroundColor = if (canSend) Gold else ForestSurfaceHigh,
                 borderColor = Color.Transparent,
-                size = 44.dp,
-                iconSize = 20.dp,
+                size = 38.dp,
+                iconSize = 18.dp,
             )
         }
     }

@@ -1,8 +1,14 @@
 package com.leavelover.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +23,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Home
@@ -31,10 +40,18 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -44,8 +61,9 @@ import androidx.compose.ui.unit.sp
 import com.leavelover.app.data.PlantEntity
 import com.leavelover.app.domain.dayOfMonthLabel
 import com.leavelover.app.domain.plantStatusInfo
+import com.leavelover.app.domain.plantsDueOnDate
 import com.leavelover.app.domain.shortWeekdayLabel
-import com.leavelover.app.domain.wateringWeek
+import com.leavelover.app.domain.wateringCalendarDays
 import com.leavelover.app.ui.components.CircleIconButton
 import com.leavelover.app.ui.components.ForestCard
 import com.leavelover.app.ui.components.PillButton
@@ -57,11 +75,15 @@ import com.leavelover.app.ui.theme.Cream
 import com.leavelover.app.ui.theme.ForestBg
 import com.leavelover.app.ui.theme.ForestCardBorder
 import com.leavelover.app.ui.theme.ForestSurface
+import com.leavelover.app.ui.theme.ForestSurfaceHigh
 import com.leavelover.app.ui.theme.Gold
 import com.leavelover.app.ui.theme.GoldBright
 import com.leavelover.app.ui.theme.OnGold
 import com.leavelover.app.ui.theme.Sage
+import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val ROOM_ORDER = listOf("Wohnzimmer", "Schlafzimmer", "Bad", "Büro", "Küche", "Flur")
 
@@ -78,15 +100,22 @@ fun WateringPlanScreen(
     modifier: Modifier = Modifier,
 ) {
     val today = remember(todayEpochDay) { LocalDate.ofEpochDay(todayEpochDay) }
-    val week = remember(today) { wateringWeek(today) }
-    val roomGroups = remember(plants) {
-        plants.groupBy { it.room }.toList().sortedWith(
+    val calendarDays = remember(today) { wateringCalendarDays(today) }
+    var selectedDayEpochDay by rememberSaveable { mutableStateOf(todayEpochDay) }
+    val selectedDate = remember(selectedDayEpochDay) { LocalDate.ofEpochDay(selectedDayEpochDay) }
+    val showingToday = selectedDayEpochDay == todayEpochDay
+    val visiblePlants = remember(plants, selectedDayEpochDay, todayEpochDay, showingToday) {
+        if (showingToday) plants else plantsDueOnDate(plants, selectedDayEpochDay, todayEpochDay)
+    }
+    val roomGroups = remember(visiblePlants) {
+        visiblePlants.groupBy { it.room }.toList().sortedWith(
             compareBy(
                 { (room, _) -> ROOM_ORDER.indexOf(room).let { if (it == -1) 99 else it } },
                 { (room, _) -> room },
             ),
         )
     }
+    val dueDays = remember(plants) { plants.map { it.nextWateringEpochDay }.toSet() }
 
     Column(
         modifier = modifier
@@ -112,11 +141,24 @@ fun WateringPlanScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "week") {
-                WeekStrip(
-                    week = week,
+                CalendarDayStrip(
+                    days = calendarDays,
                     today = today,
-                    dueDays = plants.map { it.nextWateringEpochDay }.toSet(),
+                    selectedEpochDay = selectedDayEpochDay,
+                    dueDays = dueDays,
+                    onSelectDay = { selectedDayEpochDay = it },
+                    onJumpToToday = { selectedDayEpochDay = todayEpochDay },
                 )
+            }
+
+            if (!showingToday) {
+                item(key = "selected-day") {
+                    SelectedDaySummary(
+                        date = selectedDate,
+                        today = today,
+                        dueCount = visiblePlants.size,
+                    )
+                }
             }
 
             item(key = "vacation") {
@@ -194,6 +236,32 @@ fun WateringPlanScreen(
                         )
                     }
                 }
+            } else if (visiblePlants.isEmpty()) {
+                item(key = "empty-day") {
+                    ForestCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        backgroundColor = ForestSurface,
+                        contentPadding = PaddingValues(20.dp),
+                    ) {
+                        Text(
+                            text = "An diesem Tag muss keine Pflanze gegossen werden.",
+                            color = Cream,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Tippe einen anderen Tag im Kalender an oder wische nach links, um weitere Tage zu sehen.",
+                            color = Sage,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
 
             roomGroups.forEach { (room, roomPlants) ->
@@ -220,53 +288,191 @@ fun WateringPlanScreen(
 }
 
 @Composable
-private fun WeekStrip(
-    week: List<LocalDate>,
+private fun CalendarDayStrip(
+    days: List<LocalDate>,
     today: LocalDate,
+    selectedEpochDay: Long,
     dueDays: Set<Long>,
+    onSelectDay: (Long) -> Unit,
+    onJumpToToday: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    val todayIndex = remember(days, today) { days.indexOf(today).coerceAtLeast(0) }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (todayIndex - 2).coerceAtLeast(0),
+    )
+    val scope = rememberCoroutineScope()
+    val todayVisible by remember(todayIndex, listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo
+            if (visible.isEmpty()) {
+                true
+            } else {
+                val todayItem = visible.firstOrNull { it.index == todayIndex }
+                todayItem != null && todayItem.offset >= 0 &&
+                    todayItem.offset + todayItem.size <= info.viewportEndOffset + 1
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(78.dp),
     ) {
-        week.forEach { date ->
-            val isToday = date == today
-            val hasDue = date.toEpochDay() in dueDays
-            val shape = RoundedCornerShape(16.dp)
-            Column(
+        LazyRow(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(days, key = { it.toEpochDay() }) { date ->
+                CalendarDayCard(
+                    date = date,
+                    isToday = date == today,
+                    isSelected = date.toEpochDay() == selectedEpochDay,
+                    hasDue = date.toEpochDay() in dueDays,
+                    onClick = { onSelectDay(date.toEpochDay()) },
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !todayVisible,
+            enter = slideInHorizontally { width -> width } + fadeIn(),
+            exit = slideOutHorizontally { width -> width } + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        ) {
+            val shape = RoundedCornerShape(50)
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(82.dp)
+                    .height(62.dp)
+                    .width(30.dp)
                     .clip(shape)
-                    .background(if (isToday) Gold else ForestSurface, shape)
-                    .border(1.dp, if (isToday) Gold else ForestCardBorder, shape)
-                    .padding(vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
+                    .background(Gold, shape)
+                    .border(1.dp, GoldBright, shape)
+                    .clickable {
+                        onJumpToToday()
+                        scope.launch {
+                            listState.animateScrollToItem(todayIndex)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = shortWeekdayLabel(date),
-                    color = if (isToday) OnGold.copy(alpha = 0.8f) else Sage,
+                    text = "Heute",
+                    color = OnGold,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.rotate(90f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayCard(
+    date: LocalDate,
+    isToday: Boolean,
+    isSelected: Boolean,
+    hasDue: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val background = when {
+        isToday -> Gold
+        isSelected -> ForestSurfaceHigh
+        else -> ForestSurface
+    }
+    val borderWidth = when {
+        isSelected && !isToday -> 3.dp
+        isToday -> 1.dp
+        else -> 1.dp
+    }
+    val borderColor = when {
+        isSelected && !isToday -> Gold
+        isToday -> GoldBright
+        else -> ForestCardBorder
+    }
+    Column(
+        modifier = Modifier
+            .width(66.dp)
+            .height(78.dp)
+            .clip(shape)
+            .background(background, shape)
+            .border(borderWidth, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = shortWeekdayLabel(date),
+            color = if (isToday) OnGold.copy(alpha = 0.8f) else Sage,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Text(
+            text = dayOfMonthLabel(date),
+            color = if (isToday) OnGold else Cream,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        hasDue && isToday -> OnGold
+                        hasDue -> Gold
+                        else -> Color.Transparent
+                    },
+                ),
+        )
+    }
+}
+
+@Composable
+private fun SelectedDaySummary(
+    date: LocalDate,
+    today: LocalDate,
+    dueCount: Int,
+) {
+    val formatter = remember { DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN) }
+    val isTomorrow = date == today.plusDays(1)
+    val title = when {
+        isTomorrow -> "Morgen · ${date.format(formatter)}"
+        else -> date.format(formatter).replaceFirstChar { it.uppercase() }
+    }
+    ForestCard(
+        modifier = Modifier.fillMaxWidth(),
+        backgroundColor = ForestSurface,
+        borderColor = Gold.copy(alpha = 0.6f),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.CalendarMonth,
+                contentDescription = null,
+                tint = Gold,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = GoldBright,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = dayOfMonthLabel(date),
-                    color = if (isToday) OnGold else Cream,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                hasDue && isToday -> OnGold
-                                hasDue -> Gold
-                                else -> Color.Transparent
-                            },
-                        ),
+                    text = if (dueCount == 0) "Keine Pflanze fällig" else {
+                        "$dueCount ${if (dueCount == 1) "Pflanze" else "Pflanzen"} müssen gegossen werden"
+                    },
+                    color = Sage,
+                    fontSize = 12.sp,
                 )
             }
         }
