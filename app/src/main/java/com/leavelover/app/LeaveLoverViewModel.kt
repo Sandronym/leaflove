@@ -33,6 +33,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,6 +76,7 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
 
     private val _apiConnection = MutableStateFlow(ApiConnectionState())
     val apiConnection: StateFlow<ApiConnectionState> = _apiConnection.asStateFlow()
+    private var apiCheckJob: Job? = null
 
     private val eventChannel = Channel<String>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -105,6 +107,14 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
                 .onFailure { postEvent("Daten konnten nicht geladen werden.") }
         }
         checkApiConnection()
+        viewModelScope.launch {
+            while (true) {
+                delay(API_RETRY_INTERVAL_MS)
+                if (!_apiConnection.value.connected) {
+                    checkApiConnection(silent = true)
+                }
+            }
+        }
     }
 
     private fun resolveSelectedPlant(plants: List<PlantEntity>, selection: String): PlantEntity? {
@@ -220,7 +230,9 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun checkApiConnection() {
+    fun checkApiConnection() = checkApiConnection(silent = false)
+
+    private fun checkApiConnection(silent: Boolean) {
         val baseUrl = settingsStore.settings.value.apiBaseUrl
         if (baseUrl.isBlank()) {
             _apiConnection.value = ApiConnectionState(
@@ -229,13 +241,29 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
             )
             return
         }
-        viewModelScope.launch {
-            _apiConnection.value = _apiConnection.value.copy(
-                checking = true,
-                message = "Prüfe Verbindung…",
-            )
+        if (silent && apiCheckJob?.isActive == true) return
+        apiCheckJob?.cancel()
+        apiCheckJob = viewModelScope.launch {
+            if (!silent) {
+                _apiConnection.value = _apiConnection.value.copy(
+                    checking = true,
+                    message = "Prüfe Verbindung…",
+                )
+            }
             val health = apiClient.health(baseUrl)
             _apiConnection.value = health.toState()
+            if (health.ok) {
+                val learnedBot = health.botUsername
+                    ?.trim()
+                    ?.removePrefix("@")
+                    .orEmpty()
+                if (
+                    learnedBot.isNotBlank() &&
+                    learnedBot != settingsStore.settings.value.telegramBotUsername
+                ) {
+                    settingsStore.setTelegramBotUsername(learnedBot)
+                }
+            }
         }
     }
 
@@ -389,5 +417,6 @@ class LeaveLoverViewModel(application: Application) : AndroidViewModel(applicati
         const val CHAT_GENERAL = "general"
         const val CHAT_PLANT_PREFIX = "plant:"
         const val CHAT_DEFAULT = "default"
+        private const val API_RETRY_INTERVAL_MS = 10_000L
     }
 }

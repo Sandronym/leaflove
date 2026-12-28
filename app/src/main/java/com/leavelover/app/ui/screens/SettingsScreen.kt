@@ -91,7 +91,12 @@ fun SettingsScreen(
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showApiDialog by remember { mutableStateOf(false) }
     var apiUrlDraft by remember(settings.apiBaseUrl) { mutableStateOf(settings.apiBaseUrl) }
-    var botUsernameDraft by remember(settings.telegramBotUsername) { mutableStateOf(settings.telegramBotUsername) }
+    var botUsernameDraft by remember(settings.telegramBotUsername, apiConnection.botUsername) {
+        mutableStateOf(
+            apiConnection.botUsername?.takeIf { it.isNotBlank() }
+                ?: settings.telegramBotUsername,
+        )
+    }
 
     Column(
         modifier = modifier
@@ -215,7 +220,7 @@ fun SettingsScreen(
                 LogoMark(Modifier.size(44.dp))
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "LeaveLover 1.1.1",
+                    text = "LeaveLover 1.1.2",
                     color = Sage,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -234,7 +239,7 @@ fun SettingsScreen(
             ?: settings.telegramBotUsername
         ForestDialog(onDismiss = { showApiDialog = false }, title = "Telegram & PlantDoc API") {
             Text(
-                text = "Die App spricht mit dem lokalen PlantBuddy-Server (Gemini). Jede Nachricht trägt eine versteckte Chat-ID: pro Pflanze sowie getrennt für PlantDoc-Allgemein und den Flotten-Chat. Ist der Server nicht erreichbar, antwortet PlantDoc lokal.",
+                text = "Die App spricht mit dem lokalen PlantBuddy-Server (Gemini). Jede Nachricht trägt eine versteckte Chat-ID: pro Pflanze sowie getrennt für PlantDoc-Allgemein und den Flotten-Chat. API-Adresse und Telegram-Bot-Name werden automatisch erkannt; ist der Server nicht erreichbar, antwortet PlantDoc lokal.",
                 color = Sage,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
@@ -279,7 +284,7 @@ fun SettingsScreen(
             SettingsField(
                 label = "Telegram-Bot (optional, ohne @)",
                 value = botUsernameDraft,
-                placeholder = "mein_plantbuddy_bot",
+                placeholder = "wird automatisch vom Server erkannt",
                 keyboardType = KeyboardType.Uri,
                 onValueChange = { botUsernameDraft = it },
             )

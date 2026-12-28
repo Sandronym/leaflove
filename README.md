@@ -10,7 +10,7 @@ erhalten.
 ## LeaveLover Android-App
 
 - **Package:** `com.leavelover.app`
-- **Version:** `1.1.1` (versionCode `3`)
+- **Version:** `1.1.2` (versionCode `4`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -44,11 +44,14 @@ Gießplan):
      `filesDir/chat_photos` gespeichert.
    - **Telegram-/Gemini-API:** Ist der Telegram-Switch aktiv und der lokale
      PlantBuddy-Server erreichbar, fragt die App PlantDoc per HTTP-API
-     (`api_server.py`). Jede Nachricht trägt einen versteckten Scope-Marker
-     (`[[ll:plant:<id>]]`, `[[ll:doc:general]]`, `[[ll:fleet:general]]`), damit
-     die Chats getrennt bleiben; der Server entfernt den Marker vor Gemini und
-     hängt ihn an die Antwort. Bei Fehler oder offline antwortet die lokale
-     PlantDoc-Logik.
+     (`api_server.py`). Die API-Adresse ist standardmäßig
+     `http://127.0.0.1:8787`; der Telegram-Bot-Name (`LeaveLoveBot`) wird bei
+     Verbindung automatisch vom Server übernommen, und die App prüft die
+     Verbindung automatisch erneut, bis der Server erreichbar ist. Jede Nachricht
+     trägt einen versteckten Scope-Marker (`[[ll:plant:<id>]]`,
+     `[[ll:doc:general]]`, `[[ll:fleet:general]]`), damit die Chats getrennt
+     bleiben; der Server entfernt den Marker vor Gemini und hängt ihn an die
+     Antwort. Bei Fehler oder offline antwortet die lokale PlantDoc-Logik.
    - Gesundheitsdiagnosen erscheinen als Health-Card mit „ohne Gewähr“-Hinweis
      und Produkt-CTA, der den aktuell gewählten österreichischen Shop öffnet.
 4. **Shop** – vier österreichische Online-Händler zur Auswahl (**Bellaflora**,
@@ -117,6 +120,13 @@ Variablen in `.env` (siehe `.env.example`): `API_ENABLED`, `API_HOST`,
 `API_PORT`, `TELEGRAM_BOT_USERNAME`. In der App unter Einstellungen →
 „Telegram & PlantDoc API“ ist die API-Adresse konfigurierbar (z. B.
 `http://<rechner-ip>:8787` im Heimnetz; Klartext-HTTP ist im Manifest erlaubt).
+Der Telegram-Bot-Name wird bei erreichbarem Server automatisch aus
+`GET /api/v1/health` übernommen und gespeichert.
+
+Auf dem Android-Telefon startet das Fleet-Repo den Bot samt API als
+Termux-Service `plantbuddy` (Autostart nach `fleet-deploy`, Status mit
+`sv status plantbuddy`). Der Service läuft unabhängig von T3 Code und startet
+nach einem Termux-/Handy-Neustart mit den Termux-Services wieder.
 
 ### Build & Tests
 
@@ -133,7 +143,7 @@ Debug-APK: `app/build/outputs/apk/debug/app-debug.apk`
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeaveLover-v1.1.1.apk` bereitgestellt).
+GitHub-Release als `LeaveLover-v1.1.2.apk` bereitgestellt).
 
 Hinweis zum Signing: Der Release-Build verwendet in `app/build.gradle.kts`
 bewusst `signingConfigs.getByName("debug")`, d. h. den lokalen Debug-Key. So
@@ -147,7 +157,7 @@ gitignoriert.
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leavelove`
 2. Obtainium erkennt die Releases und lädt das APK-Asset
-   (`LeaveLover-v1.1.1.apk`) aus dem passenden GitHub-Release.
+   (`LeaveLover-v1.1.2.apk`) aus dem passenden GitHub-Release.
 3. Installation erlauben; bei späteren Releases mit steigendem `versionCode`
    kann Obtainium die App direkt aktualisieren.
 
