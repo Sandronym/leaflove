@@ -198,6 +198,47 @@ Der ursprüngliche Telegram-Bot bleibt im Repo:
   Gemini-/Agent-Aufruf.
 - **API-Health:** `GET /api/v1/health` meldet `model` und `vision_model`.
 
+### Produkt-Scraper & Affiliate-Engine
+
+- **Dateien:** `scraper.py`, `fallback_products.json`, Tabelle `products` in
+  `db.py`, Tests in `tests/test_scraper.py`.
+- **Kategorien:** `nematoden`, `gelbtafeln`, `raubmilben`, `substrat`,
+  `duenger`, `samen`.
+- **Shops:** `garten-bienen.at` (Suchseite), `samen-maier.at`
+  (WooCommerce-Store-API, da Such-URLs per robots.txt gesperrt),
+  `gartenwelt.at` (Suchseite), `bellaflora.at` (`type=Article,Page,Report`).
+  Amazon wird **nicht** gescrapt; Fallbacks kommen aus
+  `fallback_products.json` oder über `sync_fallback_products(products=...)`
+  (z. B. PA-API-Ergebnisse).
+- **CLI:**
+  ```bash
+  .venv/bin/python scraper.py --category nematoden
+  .venv/bin/python scraper.py --all
+  ```
+  Speichert die Produkte per Upsert in `plants.db` (Unique-Key:
+  `category`, `shop_name`, `product_url`), synchronisiert Fallbacks und zeigt
+  je Kategorie die beste Empfehlung.
+- **Empfehlung:** `get_best_products(category, show_amazon_option=True)`
+  liefert primär das günstigste verfügbare AT-Produkt mit bekanntem Preis
+  (sonst Amazon-Fallback) und optional den günstigsten Amazon-Link als
+  zweiten Button. Bellaflora-Preise sind im statischen HTML teils `--`; solche
+  Produkte werden gespeichert, aber nicht als Primärprodukt gewählt.
+- **Faire Nutzung:** eigener User-Agent (`PlantBuddyBot`), `robots.txt`-Check
+  pro Shop, 2 s Pause zwischen Anfragen, maximal 20 s Timeout pro Request.
+  Blockierte/JS-lastige/leere Seiten werden in `ScrapeOutcome.status`
+  (`blocked`, `js_required`, `empty`, `error`) mit klarer Meldung geführt.
+- **Affiliate:** Konfiguration in `.env` (siehe `.env.example`), Standard leer =
+  URLs bleiben unverändert:
+  - `GARTENBIENEN_AFF_PARAM`, `SAMENMAIER_AFF_PARAM`,
+    `GARTENWELT_AFF_PARAM`, `BELLAFLORA_AFF_PARAM`: Query-Paare wie
+    `ref=abc&source=leavelove` oder Einzelwert (wird zu `ref=...`).
+  - `AMAZON_AFF_TAG`: Amazon-Tag, wird als `tag=...` ergänzt.
+  - Optionale `*_AFF_URL_TEMPLATE`-Variablen mit `{url}`-Platzhalter für
+    Netzwerk-/Redirect-Links (URL-kodiert).
+- **Noch offen (nur konzeptionell):** geplanter Hintergrund-Scrape-Lauf sowie
+  eine lokale/token-geschützte Admin-Übersicht für Scraper-Status, Affiliates
+  und alle SQLite-Datenbanken.
+
 ---
 
 Created in [T3 Code](https://t3.codes).

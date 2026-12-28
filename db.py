@@ -74,6 +74,22 @@ HEALTH_WRITABLE_COLUMNS = frozenset(
     {"symptom", "diagnosis", "treatment", "status", "photo_path"}
 )
 
+PRODUCT_CATEGORIES = (
+    "nematoden",
+    "gelbtafeln",
+    "raubmilben",
+    "substrat",
+    "duenger",
+    "samen",
+)
+PRODUCT_SHOPS = (
+    "garten-bienen.at",
+    "samen-maier.at",
+    "gartenwelt.at",
+    "bellaflora.at",
+    "amazon.at",
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS plants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -174,6 +190,31 @@ CREATE TABLE IF NOT EXISTS usage_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL CHECK (
+        category IN (
+            'nematoden', 'gelbtafeln', 'raubmilben',
+            'substrat', 'duenger', 'samen'
+        )
+    ),
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    shop_name TEXT NOT NULL CHECK (
+        shop_name IN (
+            'garten-bienen.at', 'samen-maier.at', 'gartenwelt.at',
+            'bellaflora.at', 'amazon.at'
+        )
+    ),
+    is_austrian INTEGER NOT NULL DEFAULT 1 CHECK (is_austrian IN (0, 1)),
+    price_eur REAL CHECK (price_eur IS NULL OR price_eur >= 0),
+    unit_info TEXT,
+    product_url TEXT NOT NULL CHECK (length(trim(product_url)) > 0),
+    affiliate_url TEXT,
+    in_stock INTEGER NOT NULL DEFAULT 1 CHECK (in_stock IN (0, 1)),
+    last_scraped_at TEXT NOT NULL,
+    UNIQUE(category, shop_name, product_url)
+);
+
 CREATE INDEX IF NOT EXISTS idx_plants_chat_alive
     ON plants(chat_id, is_alive);
 CREATE INDEX IF NOT EXISTS idx_plants_parent
@@ -190,6 +231,8 @@ CREATE INDEX IF NOT EXISTS idx_usage_logs_chat_kind_time
     ON usage_logs(chat_id, kind, created_at);
 CREATE INDEX IF NOT EXISTS idx_usage_logs_chat_time
     ON usage_logs(chat_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_products_category_selection
+    ON products(category, is_austrian, in_stock, price_eur);
 """
 
 USER_TIERS = frozenset({"free", "pro"})
@@ -1014,6 +1057,127 @@ def resolve_health_log(
                 (treatment, log_id),
             )
         return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Products (scraper / affiliate shop recommendations)
+# ---------------------------------------------------------------------------
+
+
+def _prepare_product(
+    item: dict[str, Any], *, now: str
+) -> tuple[Any, ...]:
+    if not isinstance(item, dict):
+        raise ValueError("Product entries must be dictionaries")
+    category = item.get("category")
+    if category not in PRODUCT_CATEGORIES:
+        allowed = ", ".join(PRODUCT_CATEGORIES)
+        raise ValueError(f"category must be one of: {allowed}")
+    shop_name = item.get("shop_name")
+    if shop_name not in PRODUCT_SHOPS:
+        allowed = ", ".join(PRODUCT_SHOPS)
+        raise ValueError(f"shop_name must be one of: {allowed}")
+    title = _require_non_empty_text(item.get("title"), field_name="title")
+    product_url = _require_non_empty_text(
+        item.get("product_url"), field_name="product_url"
+    )
+    price = item.get("price_eur")
+    if price is not None:
+        if isinstance(price, bool):
+            raise ValueError("price_eur must be a number or None")
+        try:
+            price = float(price)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("price_eur must be a number or None") from exc
+        if price < 0 or price != price:
+            raise ValueError("price_eur must be a non-negative number")
+    unit_info = item.get("unit_info")
+    if unit_info is not None:
+        unit_info = str(unit_info).strip() or None
+    affiliate_url = item.get("affiliate_url")
+    if affiliate_url is not None:
+        affiliate_url = str(affiliate_url).strip() or None
+    last_scraped_at = item.get("last_scraped_at")
+    if last_scraped_at is None:
+        last_scraped_at = now
+    else:
+        last_scraped_at = normalize_timestamp(
+            last_scraped_at, field_name="last_scraped_at"
+        )
+    is_austrian = item.get("is_austrian", shop_name != "amazon.at")
+    in_stock = item.get("in_stock", True)
+    return (
+        category,
+        title,
+        shop_name,
+        1 if is_austrian else 0,
+        price,
+        unit_info,
+        product_url,
+        affiliate_url,
+        1 if in_stock else 0,
+        last_scraped_at,
+    )
+
+
+def upsert_products(
+    products: list[dict[str, Any]],
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    """Insert or update scraped/fallback products; return rows written."""
+    now = utc_now_iso()
+    rows = [_prepare_product(item, now=now) for item in products]
+    if not rows:
+        return 0
+    with connect(db_path) as conn:
+        conn.executemany(
+            """
+            INSERT INTO products (
+                category, title, shop_name, is_austrian, price_eur,
+                unit_info, product_url, affiliate_url, in_stock,
+                last_scraped_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(category, shop_name, product_url) DO UPDATE SET
+                title = excluded.title,
+                is_austrian = excluded.is_austrian,
+                price_eur = excluded.price_eur,
+                unit_info = excluded.unit_info,
+                affiliate_url = excluded.affiliate_url,
+                in_stock = excluded.in_stock,
+                last_scraped_at = excluded.last_scraped_at
+            """,
+            rows,
+        )
+    return len(rows)
+
+
+def list_products(
+    *,
+    category: str | None = None,
+    shop_name: str | None = None,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> list[dict[str, Any]]:
+    if category is not None and category not in PRODUCT_CATEGORIES:
+        allowed = ", ".join(PRODUCT_CATEGORIES)
+        raise ValueError(f"category must be one of: {allowed}")
+    if shop_name is not None and shop_name not in PRODUCT_SHOPS:
+        allowed = ", ".join(PRODUCT_SHOPS)
+        raise ValueError(f"shop_name must be one of: {allowed}")
+    query = "SELECT * FROM products WHERE 1 = 1"
+    params: list[Any] = []
+    if category is not None:
+        query += " AND category = ?"
+        params.append(category)
+    if shop_name is not None:
+        query += " AND shop_name = ?"
+        params.append(shop_name)
+    query += (
+        " ORDER BY category ASC, is_austrian DESC,"
+        " (price_eur IS NULL) ASC, price_eur ASC, id ASC"
+    )
+    with connect(db_path) as conn:
+        return [dict(row) for row in conn.execute(query, params).fetchall()]
 
 
 # ---------------------------------------------------------------------------

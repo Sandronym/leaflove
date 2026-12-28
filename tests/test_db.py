@@ -30,6 +30,7 @@ from db import (
     list_health_logs,
     list_plant_photos,
     list_plants,
+    list_products,
     list_usage_logs,
     mark_watered,
     normalize_timestamp,
@@ -41,6 +42,7 @@ from db import (
     set_user_tier,
     update_health_log,
     update_plant,
+    upsert_products,
 )
 
 EXPECTED_PLANT_COLUMNS = [
@@ -99,6 +101,19 @@ EXPECTED_HEALTH_COLUMNS = [
     "photo_path",
     "created_at",
 ]
+EXPECTED_PRODUCT_COLUMNS = [
+    "id",
+    "category",
+    "title",
+    "shop_name",
+    "is_austrian",
+    "price_eur",
+    "unit_info",
+    "product_url",
+    "affiliate_url",
+    "in_stock",
+    "last_scraped_at",
+]
 ISO_UTC_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
@@ -138,6 +153,9 @@ class SchemaAndPlantTests(DatabaseTestCase):
                 row["name"]
                 for row in conn.execute("PRAGMA table_info(plant_photos)")
             ]
+            product_columns = [
+                row["name"] for row in conn.execute("PRAGMA table_info(products)")
+            ]
 
         self.assertTrue(
             {
@@ -147,6 +165,7 @@ class SchemaAndPlantTests(DatabaseTestCase):
                 "plant_photos",
                 "users",
                 "usage_logs",
+                "products",
             }
             <= tables
         )
@@ -154,6 +173,7 @@ class SchemaAndPlantTests(DatabaseTestCase):
         self.assertEqual(reminder_columns, EXPECTED_REMINDER_COLUMNS)
         self.assertEqual(health_columns, EXPECTED_HEALTH_COLUMNS)
         self.assertEqual(plant_photo_columns, EXPECTED_PLANT_PHOTO_COLUMNS)
+        self.assertEqual(product_columns, EXPECTED_PRODUCT_COLUMNS)
 
     def test_init_db_migrates_existing_plants_table_and_keeps_data(self) -> None:
         legacy_db = Path(self._tmp.name) / "legacy.db"
@@ -778,6 +798,82 @@ class UsageAndUserTests(DatabaseTestCase):
         self.assertEqual(count_usage(55, db_path=self.db_path), 0)
         self.assertEqual(get_user_tier(55, db_path=self.db_path), "free")
         self.assertEqual(count_usage(56, db_path=self.db_path), 1)
+
+
+class ProductsTests(DatabaseTestCase):
+    def test_upsert_products_updates_on_conflict_and_lists_sorted(self) -> None:
+        base = {
+            "category": "nematoden",
+            "title": "Nematoden 10 m²",
+            "shop_name": "gartenwelt.at",
+            "is_austrian": True,
+            "price_eur": 19.99,
+            "unit_info": "10 m²",
+            "product_url": "https://www.gartenwelt.at/set-10",
+            "affiliate_url": "https://www.gartenwelt.at/set-10?ref=x",
+            "in_stock": True,
+            "last_scraped_at": "2026-07-15T10:00:00Z",
+        }
+        self.assertEqual(upsert_products([base], db_path=self.db_path), 1)
+        updated = dict(base, price_eur=17.5, in_stock=False)
+        self.assertEqual(upsert_products([updated], db_path=self.db_path), 1)
+        rows = list_products(category="nematoden", db_path=self.db_path)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["price_eur"], 17.5)
+        self.assertEqual(rows[0]["in_stock"], 0)
+        self.assertEqual(rows[0]["last_scraped_at"], "2026-07-15T10:00:00Z")
+
+        upsert_products(
+            [
+                {
+                    "category": "nematoden",
+                    "title": "Günstig",
+                    "shop_name": "bellaflora.at",
+                    "price_eur": 9.5,
+                    "product_url": "https://www.bellaflora.at/a",
+                },
+                {
+                    "category": "nematoden",
+                    "title": "Amazon",
+                    "shop_name": "amazon.at",
+                    "price_eur": 8.0,
+                    "product_url": "https://www.amazon.at/dp/x",
+                },
+            ],
+            db_path=self.db_path,
+        )
+        all_rows = list_products(category="nematoden", db_path=self.db_path)
+        self.assertEqual(len(all_rows), 3)
+        self.assertEqual(all_rows[0]["shop_name"], "bellaflora.at")
+        self.assertEqual(all_rows[0]["is_austrian"], 1)
+        self.assertEqual(all_rows[1]["title"], "Nematoden 10 m²")
+        self.assertEqual(all_rows[2]["is_austrian"], 0)
+        self.assertEqual(
+            len(list_products(shop_name="amazon.at", db_path=self.db_path)), 1
+        )
+
+    def test_invalid_products_are_rejected(self) -> None:
+        valid = {
+            "category": "samen",
+            "title": "Tagetes",
+            "shop_name": "samen-maier.at",
+            "product_url": "https://www.samen-maier.at/produkt/tagetes",
+        }
+        for field, value in (
+            ("category", "unkraut"),
+            ("shop_name", "ebay.at"),
+            ("title", " "),
+            ("product_url", ""),
+            ("price_eur", -1),
+            ("price_eur", "billig"),
+        ):
+            with self.subTest(field=field, value=value):
+                bad = dict(valid)
+                bad[field] = value
+                with self.assertRaises(ValueError):
+                    upsert_products([bad], db_path=self.db_path)
+        with self.assertRaises(ValueError):
+            list_products(category="nope", db_path=self.db_path)
 
 
 class TimestampTests(unittest.TestCase):
