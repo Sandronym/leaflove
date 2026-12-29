@@ -1568,8 +1568,13 @@ class SafetyAndCostControlTests(AgentTestBase):
             run("update_plant", plant_name="Tommy", new_name="Tom", pot_size_cm=14)["ok"]
         )
         self.assertEqual(get_plant(tommy, db_path=self.db_path)["nickname"], "Tom")
-        self.assertFalse(run("delete_plant", plant_name="Tom", confirmed=False)["ok"])
-        self.assertTrue(run("delete_plant", plant_name="Tom", confirmed=True)["ok"])
+        # Repeating the call within one turn is no confirmation, nor is a late one.
+        for turn in (1, 1, 3):
+            agent._turns[self.chat] = turn
+            self.assertFalse(run("delete_plant", plant_name="Tom", confirmed=True)["ok"])
+        self.assertTrue(get_plant(tommy, db_path=self.db_path)["is_alive"])
+        agent._turns[self.chat] = 4
+        self.assertTrue(run("delete_plant", plant_name="Tom")["ok"])
         self.assertFalse(get_plant(tommy, db_path=self.db_path)["is_alive"])
         self.assertEqual(
             [(c["op"], c["nickname"], c["fields"]) for c in pending_app_changes(self.db_path)],
