@@ -1,11 +1,13 @@
 package com.leaflover.app.ui.screens
 
-import com.leaflover.app.domain.speciesLabel
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,9 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -42,15 +44,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DoneAll
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,11 +61,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -80,25 +79,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.navigationBarsPadding
-import com.leaflover.app.data.docMessages
-import com.leaflover.app.data.plantChatMessages
-import com.leaflover.app.domain.MessageScopeType
-import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.data.MessageEntity
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.decodeProducts
+import com.leaflover.app.data.docMessages
+import com.leaflover.app.data.plantChatMessages
 import com.leaflover.app.domain.AI_DISCLAIMER
 import com.leaflover.app.domain.MessageKind
+import com.leaflover.app.domain.MessageScopeType
 import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.SHOP_CATEGORIES
 import com.leaflover.app.domain.shopCategoryByKey
+import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.LogoMark
-import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantAvatar
 import com.leaflover.app.ui.components.ProductCard
+import com.leaflover.app.ui.components.ScreenHeader
+import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.components.rememberPlantPainter
 import com.leaflover.app.ui.formatChatTime
 import com.leaflover.app.ui.theme.ChatPlantBubble
@@ -106,15 +104,12 @@ import com.leaflover.app.ui.theme.ChatUserBubble
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.CreamMuted
 import com.leaflover.app.ui.theme.ForestBg
-import com.leaflover.app.ui.theme.ForestBgDeep
 import com.leaflover.app.ui.theme.ForestCardBorder
-import com.leaflover.app.ui.theme.ForestDivider
 import com.leaflover.app.ui.theme.ForestHeader
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
-import com.leaflover.app.ui.theme.LeafGreen
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
@@ -125,6 +120,7 @@ import java.io.File
 fun DocScreen(
     plants: List<PlantEntity>,
     messages: List<MessageEntity>,
+    isThinking: Boolean,
     onPickPrompt: (String) -> Unit,
     onOpenProduct: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
@@ -133,8 +129,9 @@ fun DocScreen(
     val visible = remember(messages) { docMessages(messages) }
     val plantsById = remember(plants) { plants.associateBy { it.id.toString() } }
     val listState = rememberLazyListState()
-    LaunchedEffect(visible.size) {
-        if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
+    val totalItems = visible.size + if (isThinking) 1 else 0
+    LaunchedEffect(totalItems) {
+        if (totalItems > 0) listState.animateScrollToItem(totalItems - 1)
     }
 
     Box(
@@ -143,10 +140,10 @@ fun DocScreen(
             .background(ForestBg)
             .imePadding(),
     ) {
-        if (visible.isEmpty()) {
+        if (visible.isEmpty() && !isThinking) {
             ChatEmptyState(
                 title = "Was fehlt deinen Pflanzen?",
-                text = "Beschreibe ein Symptom, stelle eine Pflegefrage oder hänge ein Foto an. Nenne einfach den Namen der Pflanze.",
+                text = "Beschreibe ein Symptom, lege Ableger an, stell deine Gießtage ein oder hänge ein Foto an.",
                 prompts = DOC_PROMPTS,
                 onPrompt = onPickPrompt,
                 bottomPadding = 96.dp,
@@ -155,8 +152,8 @@ fun DocScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(visible, key = { it.id }) { message ->
                     val plant = plantsById[message.scopeKey].takeIf { message.scopeType == MessageScopeType.PLANT.wire }
@@ -168,6 +165,11 @@ fun DocScreen(
                         onOpenUrl = onOpenUrl,
                     )
                 }
+                if (isThinking) {
+                    item(key = "doc-typing") {
+                        TypingIndicatorRow(plantImageRes = null)
+                    }
+                }
             }
         }
     }
@@ -178,6 +180,7 @@ fun DocScreen(
 fun PlantChatScreen(
     plant: PlantEntity,
     messages: List<MessageEntity>,
+    isThinking: Boolean,
     pendingPhotoPath: String?,
     onBack: () -> Unit,
     onSendMessage: (String) -> Unit,
@@ -185,9 +188,13 @@ fun PlantChatScreen(
     onClearPendingPhoto: () -> Unit,
     onOpenProduct: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
+    onNotice: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val visible = remember(messages, plant) { plantChatMessages(messages, plant) }
+    val species = remember(plant.scientificName, plant.germanName) {
+        speciesLabel(plant.scientificName, plant.germanName)
+    }
     Column(modifier.fillMaxSize().background(ForestBg).navigationBarsPadding()) {
         ScreenHeader(
             title = plant.nickname,
@@ -199,69 +206,69 @@ fun PlantChatScreen(
         }
         Conversation(
             messages = visible,
-            plantOf = { plant },
-            showPlantNames = false,
-            emptyTitle = "Noch keine Nachrichten",
-            emptyText = "${plant.nickname} antwortet dir in der eigenen Stimme. Gesundheitsfragen beantwortet der Doc.",
+            isThinking = isThinking,
+            plant = plant,
+            emptyTitle = "Plaudere mit ${plant.nickname}",
+            emptyText = "${plant.nickname} ($species) spricht in der Ich-Perspektive, legt Ableger für dich an und liest geteilte Stammbäume ein.",
             placeholder = "Schreib ${plant.nickname} …",
             prompts = listOf(
-                "Hey ${plant.nickname}, wie geht's?",
-                "Hast du Durst?",
-                "Wie oft sollte ich gießen?",
-                "Wer bist du?",
+                "Na ${plant.nickname}, wie ist die Stimmung an deinem Platz?",
+                "Lege zwei Ableger von dir an!",
+                "Verrate mir ein spannendes Geheimnis über deine Art",
+                "Wollen wir im Frühling wieder Ableger abschneiden?",
+                "Spürst du schon Durst oder passt deine Erde noch?",
             ),
-            footnote = null,
-            showPromptButton = true,
             pendingPhotoPath = pendingPhotoPath,
             onSendMessage = onSendMessage,
             onAttachPhoto = onAttachPhoto,
             onClearPendingPhoto = onClearPendingPhoto,
             onOpenProduct = onOpenProduct,
             onOpenUrl = onOpenUrl,
+            onNotice = onNotice,
         )
     }
 }
 
 private val DOC_PROMPTS = listOf(
     "Welche Pflanzen brauchen heute etwas?",
-    "Meine Blätter werden gelb",
-    "Ich habe kleine Tierchen entdeckt",
+    "Ich gieße am liebsten am Montag und Donnerstag",
+    "Meine Blätter werden gelb – woran liegt's?",
+    "Lege einen Ableger von Brian an",
 )
 
 @Composable
 private fun ColumnScope.Conversation(
     messages: List<MessageEntity>,
-    plantOf: (MessageEntity) -> PlantEntity?,
-    showPlantNames: Boolean,
+    isThinking: Boolean,
+    plant: PlantEntity,
     emptyTitle: String,
     emptyText: String,
     placeholder: String,
     prompts: List<String>,
-    footnote: String?,
-    showPromptButton: Boolean,
     pendingPhotoPath: String?,
     onSendMessage: (String) -> Unit,
     onAttachPhoto: (Uri) -> Unit,
     onClearPendingPhoto: () -> Unit,
     onOpenProduct: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
+    onNotice: (String) -> Unit,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
-    var showSuggestions by remember { mutableStateOf(false) }
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri: Uri? ->
-        if (uri != null) onAttachPhoto(uri)
-    }
+    val photoPicker = rememberPhotoSourceController(
+        title = "Foto für ${plant.nickname}",
+        onPicked = onAttachPhoto,
+        onNotice = onNotice,
+    )
     val listState = rememberLazyListState()
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    val totalItems = messages.size + if (isThinking) 1 else 0
+    LaunchedEffect(totalItems) {
+        if (totalItems > 0) listState.animateScrollToItem(totalItems - 1)
     }
     val canSend = input.isNotBlank() || pendingPhotoPath != null
 
     Column(Modifier.fillMaxWidth().weight(1f).imePadding()) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            if (messages.isEmpty()) {
+            if (messages.isEmpty() && !isThinking) {
                 ChatEmptyState(
                     title = emptyTitle,
                     text = emptyText,
@@ -272,18 +279,22 @@ private fun ColumnScope.Conversation(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 26.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(messages, key = { it.id }) { message ->
-                        val plant = plantOf(message)
                         MessageRow(
                             message = message,
-                            badge = plant?.nickname?.takeIf { showPlantNames },
+                            badge = null,
                             plant = plant,
                             onOpenProduct = onOpenProduct,
                             onOpenUrl = onOpenUrl,
                         )
+                    }
+                    if (isThinking) {
+                        item(key = "plant-typing") {
+                            TypingIndicatorRow(plantImageRes = plant.imageRes)
+                        }
                     }
                 }
             }
@@ -291,39 +302,106 @@ private fun ColumnScope.Conversation(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(24.dp)
+                    .height(20.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, ForestHeader))),
             )
         }
-        ChatInputArea(
-            footnote = footnote,
-            showPromptButton = showPromptButton,
+        PlantChatInputArea(
             input = input,
             onInputChange = { input = it },
             placeholder = placeholder,
             pendingPhotoPath = pendingPhotoPath,
             canSend = canSend,
-            showSuggestions = showSuggestions,
-            prompts = prompts,
-            onToggleSuggestions = { showSuggestions = !showSuggestions },
-            onPickPrompt = {
-                input = it
-                showSuggestions = false
-            },
-            onPickPhoto = {
-                photoPicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                )
-            },
+            onPickPhoto = { photoPicker.open() },
             onClearPendingPhoto = onClearPendingPhoto,
             onSend = {
                 if (canSend) {
                     onSendMessage(input)
                     input = ""
-                    showSuggestions = false
                 }
             },
         )
+    }
+}
+
+/** WhatsApp-style three dancing dots inside an incoming chat bubble while AI is thinking. */
+@Composable
+private fun TypingIndicatorRow(
+    plantImageRes: String?,
+) {
+    val transition = rememberInfiniteTransition(label = "typingDots")
+    val dotOffsets = listOf(0, 160, 320).map { delayMs ->
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = keyframes {
+                    durationMillis = 960
+                    0f at delayMs using FastOutSlowInEasing
+                    -5.5f at (delayMs + 180) using FastOutSlowInEasing
+                    0f at (delayMs + 380) using FastOutSlowInEasing
+                    0f at 960
+                },
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "dotOffset_$delayMs",
+        )
+    }
+    val dotAlphas = listOf(0, 160, 320).map { delayMs ->
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.45f,
+            animationSpec = infiniteRepeatable(
+                animation = keyframes {
+                    durationMillis = 960
+                    0.45f at delayMs
+                    1f at (delayMs + 180)
+                    0.45f at (delayMs + 380)
+                    0.45f at 960
+                },
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "dotAlpha_$delayMs",
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        IncomingAvatar(
+            sender = if (plantImageRes == null) MessageSender.PLANTDOC else MessageSender.PLANT,
+            plantImageRes = plantImageRes,
+        )
+        Spacer(Modifier.width(8.dp))
+        val bubbleShape = RoundedCornerShape(
+            topStart = 4.dp,
+            topEnd = 18.dp,
+            bottomStart = 18.dp,
+            bottomEnd = 18.dp,
+        )
+        Row(
+            modifier = Modifier
+                .clip(bubbleShape)
+                .background(ChatPlantBubble, bubbleShape)
+                .border(1.dp, ForestCardBorder.copy(alpha = 0.45f), bubbleShape)
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (i in 0..2) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .graphicsLayer {
+                            translationY = dotOffsets[i].value.dp.toPx()
+                            alpha = dotAlphas[i].value
+                        }
+                        .clip(CircleShape)
+                        .background(GoldBright),
+                )
+            }
+        }
     }
 }
 
@@ -372,17 +450,17 @@ private fun ChatEmptyState(
             Spacer(Modifier.height(12.dp))
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 prompts.forEach { prompt ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(13.dp))
                             .background(ForestSurface)
-                            .border(1.dp, ForestCardBorder, RoundedCornerShape(12.dp))
+                            .border(1.dp, ForestCardBorder, RoundedCornerShape(13.dp))
                             .clickable { onPrompt(prompt) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -392,7 +470,7 @@ private fun ChatEmptyState(
                             modifier = Modifier.size(15.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(prompt, color = GoldBright, fontSize = 13.sp)
+                        Text(prompt, color = GoldBright, fontSize = 13.sp, lineHeight = 17.sp)
                     }
                 }
             }
@@ -421,7 +499,7 @@ private fun MessageRow(
                     text = badge,
                     color = SageDim,
                     fontSize = 10.sp,
-                    modifier = Modifier.padding(end = 6.dp, bottom = 3.dp),
+                    modifier = Modifier.padding(end = 6.dp, bottom = 2.dp),
                 )
             }
             val bubbleShape = RoundedCornerShape(
@@ -436,7 +514,12 @@ private fun MessageRow(
                     .widthIn(max = 312.dp)
                     .clip(bubbleShape)
                     .background(ChatUserBubble, bubbleShape)
-                    .padding(if (hasPhoto) 6.dp else 12.dp),
+                    .padding(
+                        start = if (hasPhoto) 6.dp else 12.dp,
+                        end = if (hasPhoto) 6.dp else 11.dp,
+                        top = if (hasPhoto) 6.dp else 9.dp,
+                        bottom = 5.dp,
+                    ),
             ) {
                 if (hasPhoto) {
                     ChatPhoto(
@@ -446,22 +529,21 @@ private fun MessageRow(
                             .height(186.dp)
                             .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 10.dp, bottomStart = 10.dp, bottomEnd = 10.dp)),
                     )
-                    Spacer(Modifier.height(7.dp))
+                    Spacer(Modifier.height(6.dp))
                     SelectionContainer {
                         Text(
                             text = message.text,
                             color = Cream,
                             fontSize = 15.sp,
-                            lineHeight = 21.sp,
+                            lineHeight = 20.sp,
                             modifier = Modifier.padding(horizontal = 6.dp),
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
                     UserMeta(
                         message = message,
                         modifier = Modifier
                             .align(Alignment.End)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                 } else {
                     SelectionContainer {
@@ -469,11 +551,15 @@ private fun MessageRow(
                             text = message.text,
                             color = Cream,
                             fontSize = 15.sp,
-                            lineHeight = 21.sp,
+                            lineHeight = 20.sp,
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
-                    UserMeta(message = message, modifier = Modifier.align(Alignment.End))
+                    UserMeta(
+                        message = message,
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .padding(top = 1.dp),
+                    )
                 }
             }
         }
@@ -493,7 +579,7 @@ private fun MessageRow(
                         text = badge,
                         color = SageDim,
                         fontSize = 10.sp,
-                        modifier = Modifier.padding(start = 6.dp, bottom = 3.dp),
+                        modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
                     )
                 }
                 if (message.kind == MessageKind.HEALTH_CARD) {
@@ -509,22 +595,24 @@ private fun MessageRow(
                         modifier = Modifier
                             .clip(bubbleShape)
                             .background(ChatPlantBubble, bubbleShape)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(start = 13.dp, end = 11.dp, top = 9.dp, bottom = 5.dp),
                     ) {
                         SelectionContainer {
                             Text(
                                 text = message.text,
                                 color = Cream,
                                 fontSize = 15.sp,
-                                lineHeight = 21.sp,
+                                lineHeight = 20.sp,
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = formatChatTime(message.createdAtEpochMs),
                             color = SageDim,
-                            fontSize = 11.sp,
-                            modifier = Modifier.align(Alignment.End),
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .padding(top = 1.dp),
                         )
                     }
                 }
@@ -586,14 +674,15 @@ private fun UserMeta(
         Text(
             text = formatChatTime(message.createdAtEpochMs),
             color = Sage,
-            fontSize = 11.sp,
+            fontSize = 9.5.sp,
+            lineHeight = 11.sp,
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(3.dp))
         Icon(
             imageVector = Icons.Outlined.DoneAll,
             contentDescription = null,
             tint = Sage,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(12.dp),
         )
     }
 }
@@ -611,7 +700,7 @@ private fun HealthCard(
             .clip(shape)
             .background(ForestSurface, shape)
             .border(1.dp, Gold.copy(alpha = 0.65f), shape)
-            .padding(14.dp),
+            .padding(13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -634,21 +723,21 @@ private fun HealthCard(
                 Text(
                     text = message.diagnosisTitle ?: "Einschätzung",
                     color = Cream,
-                    fontSize = 18.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 23.sp,
+                    lineHeight = 22.sp,
                 )
                 if (message.diagnosisBody != null) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
                     Text(
                         text = message.diagnosisBody,
                         color = CreamMuted,
                         fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        lineHeight = 19.sp,
                     )
                 }
                 if (message.treatmentTip != null) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
                     Text(
                         text = buildAnnotatedString {
                             withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Cream)) {
@@ -658,12 +747,12 @@ private fun HealthCard(
                         },
                         color = CreamMuted,
                         fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        lineHeight = 19.sp,
                     )
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         val ctaShape = RoundedCornerShape(12.dp)
         Row(
             modifier = Modifier
@@ -671,7 +760,7 @@ private fun HealthCard(
                 .clip(ctaShape)
                 .background(Gold, ctaShape)
                 .clickable { onOpenProduct(category.key) }
-                .padding(horizontal = 10.dp, vertical = 12.dp),
+                .padding(horizontal = 10.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -691,7 +780,7 @@ private fun HealthCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(5.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -700,32 +789,32 @@ private fun HealthCard(
             Text(
                 text = "$AI_DISCLAIMER · keine Diagnose",
                 color = SageDim,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = formatChatTime(message.createdAtEpochMs),
                 color = SageDim,
-                fontSize = 11.sp,
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp,
             )
         }
     }
 }
 
+/**
+ * Clean Plant Chat input bar: no `+` prompt button, camera/gallery inside the pill,
+ * and Send button styled identically to the floating Lupe button.
+ */
 @Composable
-private fun ChatInputArea(
-    footnote: String?,
-    showPromptButton: Boolean,
+private fun PlantChatInputArea(
     input: String,
     onInputChange: (String) -> Unit,
     placeholder: String,
     pendingPhotoPath: String?,
     canSend: Boolean,
-    showSuggestions: Boolean,
-    prompts: List<String>,
-    onToggleSuggestions: () -> Unit,
-    onPickPrompt: (String) -> Unit,
     onPickPhoto: () -> Unit,
     onClearPendingPhoto: () -> Unit,
     onSend: () -> Unit,
@@ -735,16 +824,6 @@ private fun ChatInputArea(
             .fillMaxWidth()
             .background(ForestHeader),
     ) {
-        if (footnote != null) {
-            Text(
-                text = footnote,
-                color = Sage,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
-            )
-        }
         if (pendingPhotoPath != null) {
             Row(
                 modifier = Modifier
@@ -784,101 +863,85 @@ private fun ChatInputArea(
                 )
             }
         }
-        if (showSuggestions && prompts.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(prompts) { prompt ->
-                    val chipShape = RoundedCornerShape(50)
-                    Row(
-                        modifier = Modifier
-                            .clip(chipShape)
-                            .background(ForestSurface, chipShape)
-                            .border(1.dp, ForestCardBorder, chipShape)
-                            .clickable { onPickPrompt(prompt) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    ) {
-                        Text(prompt, color = GoldBright, fontSize = 11.sp)
-                    }
-                }
-            }
-        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            CircleIconButton(
-                icon = Icons.Outlined.PhotoCamera,
-                onClick = onPickPhoto,
-                contentDescription = "Foto anhängen",
-                tint = Gold,
-                backgroundColor = Color.Transparent,
-                borderColor = Color.Transparent,
-                size = 34.dp,
-                iconSize = 19.dp,
-            )
-            if (showPromptButton) {
-                CircleIconButton(
-                    icon = Icons.Outlined.AddCircleOutline,
-                    onClick = onToggleSuggestions,
-                    contentDescription = "Schnellantworten",
-                    tint = Gold,
-                    backgroundColor = Color.Transparent,
-                    borderColor = Color.Transparent,
-                    size = 34.dp,
-                    iconSize = 19.dp,
-                )
-            }
-            Spacer(Modifier.width(2.dp))
-            val inputShape = RoundedCornerShape(20.dp)
-            BasicTextField(
-                value = input,
-                onValueChange = onInputChange,
+            val inputShape = RoundedCornerShape(24.dp)
+            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 36.dp, max = 88.dp)
+                    .heightIn(min = 46.dp, max = 104.dp)
                     .clip(inputShape)
                     .background(ForestSurface, inputShape)
                     .border(1.dp, ForestCardBorder, inputShape)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                textStyle = TextStyle(color = Cream, fontSize = 14.sp, lineHeight = 19.sp),
-                cursorBrush = SolidColor(Gold),
-                maxLines = 4,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Send,
-                ),
-                keyboardActions = KeyboardActions(onSend = { onSend() }),
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (input.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                color = SageDim,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    modifier = Modifier.weight(1f),
+                    textStyle = TextStyle(color = Cream, fontSize = 14.sp, lineHeight = 19.sp),
+                    cursorBrush = SolidColor(Gold),
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Send,
+                    ),
+                    keyboardActions = KeyboardActions(onSend = { onSend() }),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (input.isEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    color = SageDim,
+                                    fontSize = 13.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
                         }
-                        innerTextField()
-                    }
-                },
-            )
-            Spacer(Modifier.width(4.dp))
-            CircleIconButton(
-                icon = Icons.AutoMirrored.Outlined.Send,
-                onClick = onSend,
-                contentDescription = "Nachricht senden",
-                tint = if (canSend) OnGold else SageDim,
-                backgroundColor = if (canSend) Gold else ForestSurfaceHigh,
-                borderColor = Color.Transparent,
-                size = 38.dp,
-                iconSize = 18.dp,
-            )
+                    },
+                )
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onPickPhoto),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoCamera,
+                        contentDescription = "Foto oder Kamera",
+                        tint = if (pendingPhotoPath != null) Gold else Sage.copy(alpha = 0.55f),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            // Send button matching the floating Lupe look (ForestSurfaceHigh + Gold border + Gold icon).
+            Box(
+                modifier = Modifier
+                    .shadow(5.dp, CircleShape)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(ForestSurfaceHigh, CircleShape)
+                    .border(1.dp, Gold.copy(alpha = if (canSend) 0.72f else 0.55f), CircleShape)
+                    .clickable(enabled = canSend, onClick = onSend),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Send,
+                    contentDescription = "Nachricht senden",
+                    tint = if (canSend) Gold else Gold.copy(alpha = 0.55f),
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
     }
 }

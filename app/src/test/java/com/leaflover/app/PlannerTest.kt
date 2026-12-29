@@ -80,10 +80,11 @@ class PlannerTest {
     }
 
     @Test
-    fun wateringSuggestionsNeedThePotSize() {
+    fun careSuggestionsTriggerImmediatelyOnceSpeciesIsSet() {
         val facts = CareFacts("Aloe vera", "", "", "", "", null, null, null)
-        assertEquals("Topfgröße fehlt", facts.missingFor(CareField.WATER_AMOUNT))
+        assertNull(facts.missingFor(CareField.WATER_AMOUNT))
         assertNull(facts.missingFor(CareField.LIGHT))
+        assertNull(facts.missingFor(CareField.TOXIC_TO_PETS))
         assertNull(facts.copy(potSizeCm = 14).missingFor(CareField.WATER_INTERVAL))
         assertEquals("Art fehlt", facts.copy(scientificName = "").missingFor(CareField.LIGHT))
     }

@@ -25,21 +25,25 @@ enum class AiSkillTarget(val wire: String, val label: String) {
     }
 }
 
-data class BackroomCapabilities(
-    val docCreateReminders: Boolean = true,
-    val docProductRecommendations: Boolean = true,
-    val docPhotoDiagnosis: Boolean = true,
-    val plantCreateReminders: Boolean = true,
-    val plantProactiveTips: Boolean = true,
-    val extendedBotanyDepth: Boolean = false,
-)
+/** Well-known rule keys for executable app capabilities (all editable & deletable as normal rules). */
+object AiRuleKeys {
+    const val CREATE_REMINDERS = "create_reminders"
+    const val CREATE_PLANTS = "create_plants"
+    const val PRODUCT_RECOMMENDATIONS = "product_recommendations"
+    const val PHOTO_DIAGNOSIS = "photo_diagnosis"
+    const val PROACTIVE_TIPS = "proactive_tips"
+    const val EXTENDED_BOTANY = "extended_botany"
+    const val TOXICITY_CHECK = "toxicity_check"
+}
 
+/** Unified rule & capability entry for PlantDoc and talking plants. */
 data class AiLearnedSkill(
     val id: Long,
     val title: String,
     val target: AiSkillTarget,
     val instruction: String,
     val enabled: Boolean = true,
+    val systemKey: String? = null,
 )
 
 data class BackroomChatEntry(
@@ -51,11 +55,80 @@ data class BackroomChatEntry(
 )
 
 data class BackroomConfig(
-    val capabilities: BackroomCapabilities = BackroomCapabilities(),
-    val skills: List<AiLearnedSkill> = emptyList(),
+    val skills: List<AiLearnedSkill> = defaultUnifiedRules(),
     val hideApiKeyInUserSettings: Boolean = false,
     val showHausmeisterButton: Boolean = true,
     val adminCredentialHash: String = BackroomAuth.DEFAULT_CREDENTIAL_HASH,
+) {
+    fun isCapabilityEnabled(systemKey: String, forPlantChat: Boolean? = null): Boolean {
+        val matches = skills.filter { skill ->
+            skill.systemKey == systemKey && when (forPlantChat) {
+                null -> true
+                true -> skill.target == AiSkillTarget.BOTH || skill.target == AiSkillTarget.PLANTS
+                false -> skill.target == AiSkillTarget.BOTH || skill.target == AiSkillTarget.DOC
+            }
+        }
+        return matches.any { it.enabled }
+    }
+}
+
+fun defaultUnifiedRules(): List<AiLearnedSkill> = listOf(
+    AiLearnedSkill(
+        id = 1L,
+        title = "Planer-Termine anlegen",
+        target = AiSkillTarget.BOTH,
+        instruction = "Darf konkrete Planer-Termine (Beschneidung, Abschneidung, Abwischen, Düngen, Spritzen, Umtopfen, Behandlung) im Kalender anlegen.",
+        enabled = true,
+        systemKey = AiRuleKeys.CREATE_REMINDERS,
+    ),
+    AiLearnedSkill(
+        id = 2L,
+        title = "Pflanzen & Ableger anlegen",
+        target = AiSkillTarget.BOTH,
+        instruction = "Darf neue Pflanzen und Ableger (mit korrektem Stammbaum zur Mutterpflanze) direkt in der Family anlegen und Stammbäume aktualisieren.",
+        enabled = true,
+        systemKey = AiRuleKeys.CREATE_PLANTS,
+    ),
+    AiLearnedSkill(
+        id = 3L,
+        title = "Produktempfehlungen zeigen",
+        target = AiSkillTarget.DOC,
+        instruction = "Darf passende Market-Kategorien und Artikel direkt unter Diagnosen und Pflegefragen empfehlen.",
+        enabled = true,
+        systemKey = AiRuleKeys.PRODUCT_RECOMMENDATIONS,
+    ),
+    AiLearnedSkill(
+        id = 4L,
+        title = "Foto-Diagnose & Health-Cards",
+        target = AiSkillTarget.DOC,
+        instruction = "Darf strukturierte Diagnose-Karten bei Symptomen, Schädlingen und Pflanzenfotos erzeugen (stets mit KI-Hinweis ohne Gewähr).",
+        enabled = true,
+        systemKey = AiRuleKeys.PHOTO_DIAGNOSIS,
+    ),
+    AiLearnedSkill(
+        id = 5L,
+        title = "Giftigkeit für Haustiere prüfen",
+        target = AiSkillTarget.BOTH,
+        instruction = "Prüft bei jeder Pflanzenart und Frage aktiv, ob die Pflanze für Katzen, Hunde oder Kinder giftig ist, und warnt klar (ohne Gewähr).",
+        enabled = true,
+        systemKey = AiRuleKeys.TOXICITY_CHECK,
+    ),
+    AiLearnedSkill(
+        id = 6L,
+        title = "Proaktive Pflegetipps",
+        target = AiSkillTarget.PLANTS,
+        instruction = "Pflanzen dürfen bei passender Gelegenheit kurze, charmante Pflegetipps aus der Ich-Perspektive einstreuen.",
+        enabled = true,
+        systemKey = AiRuleKeys.PROACTIVE_TIPS,
+    ),
+    AiLearnedSkill(
+        id = 7L,
+        title = "Erweiterte Botanik-Tiefe",
+        target = AiSkillTarget.BOTH,
+        instruction = "Nutzt bei Bedarf tiefere botanische Fachdetails (Substrat-pH, Licht-Lux, Luftfeuchte, Schädlingszyklen).",
+        enabled = false,
+        systemKey = AiRuleKeys.EXTENDED_BOTANY,
+    ),
 )
 
 object BackroomAuth {
@@ -79,8 +152,8 @@ object BackroomAuth {
 }
 
 /**
- * Persistent storage for Backroom service configuration, AI capability flags,
- * learned Doc/Plant skills, and the admin AI training chat log.
+ * Persistent storage for Backroom service configuration, unified AI rules & capabilities,
+ * and the admin AI training chat log.
  */
 class BackroomStore(context: Context) {
     private val dir = File(context.applicationContext.filesDir, DIR_NAME).apply { mkdirs() }
@@ -113,7 +186,12 @@ class BackroomStore(context: Context) {
             }
         }
 
-    suspend fun addSkill(title: String, target: AiSkillTarget, instruction: String): AiLearnedSkill? {
+    suspend fun addSkill(
+        title: String,
+        target: AiSkillTarget,
+        instruction: String,
+        systemKey: String? = null,
+    ): AiLearnedSkill? {
         val cleanInstruction = instruction.trim()
         if (cleanInstruction.isEmpty()) return null
         val cleanTitle = title.trim().ifBlank { cleanInstruction.take(42) }
@@ -126,11 +204,40 @@ class BackroomStore(context: Context) {
                 target = target,
                 instruction = cleanInstruction,
                 enabled = true,
+                systemKey = systemKey,
             )
             created = skill
             cfg.copy(skills = cfg.skills + skill)
         }
         return created
+    }
+
+    suspend fun updateSkill(
+        id: Long,
+        title: String,
+        target: AiSkillTarget,
+        instruction: String,
+    ): AiLearnedSkill? {
+        val cleanInstruction = instruction.trim()
+        if (cleanInstruction.isEmpty()) return null
+        val cleanTitle = title.trim().ifBlank { cleanInstruction.take(42) }
+        var edited: AiLearnedSkill? = null
+        updateConfig { cfg ->
+            cfg.copy(
+                skills = cfg.skills.map { existing ->
+                    if (existing.id == id) {
+                        existing.copy(
+                            title = cleanTitle,
+                            target = target,
+                            instruction = cleanInstruction,
+                        ).also { edited = it }
+                    } else {
+                        existing
+                    }
+                },
+            )
+        }
+        return edited
     }
 
     suspend fun toggleSkill(id: Long, enabled: Boolean) {
@@ -186,14 +293,6 @@ class BackroomStore(context: Context) {
 }
 
 fun encodeBackroomConfig(config: BackroomConfig): String {
-    val caps = JSONObject()
-        .put("doc_create_reminders", config.capabilities.docCreateReminders)
-        .put("doc_product_recommendations", config.capabilities.docProductRecommendations)
-        .put("doc_photo_diagnosis", config.capabilities.docPhotoDiagnosis)
-        .put("plant_create_reminders", config.capabilities.plantCreateReminders)
-        .put("plant_proactive_tips", config.capabilities.plantProactiveTips)
-        .put("extended_botany_depth", config.capabilities.extendedBotanyDepth)
-
     val skillsArray = JSONArray()
     config.skills.forEach { s ->
         skillsArray.put(
@@ -202,12 +301,13 @@ fun encodeBackroomConfig(config: BackroomConfig): String {
                 .put("title", s.title)
                 .put("target", s.target.wire)
                 .put("instruction", s.instruction)
-                .put("enabled", s.enabled),
+                .put("enabled", s.enabled)
+                .put("system_key", s.systemKey ?: JSONObject.NULL),
         )
     }
 
     return JSONObject()
-        .put("capabilities", caps)
+        .put("unified_rules_v2", true)
         .put("skills", skillsArray)
         .put("hide_api_key_in_user_settings", config.hideApiKeyInUserSettings)
         .put("show_hausmeister_button", config.showHausmeisterButton)
@@ -219,27 +319,16 @@ fun decodeBackroomConfig(json: String?): BackroomConfig {
     if (json.isNullOrBlank()) return BackroomConfig()
     return runCatching {
         val root = JSONObject(json)
-        val capsObj = root.optJSONObject("capabilities")
-        val caps = if (capsObj != null) {
-            BackroomCapabilities(
-                docCreateReminders = capsObj.optBoolean("doc_create_reminders", true),
-                docProductRecommendations = capsObj.optBoolean("doc_product_recommendations", true),
-                docPhotoDiagnosis = capsObj.optBoolean("doc_photo_diagnosis", true),
-                plantCreateReminders = capsObj.optBoolean("plant_create_reminders", true),
-                plantProactiveTips = capsObj.optBoolean("plant_proactive_tips", true),
-                extendedBotanyDepth = capsObj.optBoolean("extended_botany_depth", false),
-            )
-        } else {
-            BackroomCapabilities()
-        }
+        val isUnified = root.optBoolean("unified_rules_v2", false)
         val skillsArray = root.optJSONArray("skills")
-        val skills = buildList {
+        val rawSkills = buildList {
             if (skillsArray != null) {
                 for (i in 0 until skillsArray.length()) {
                     val obj = skillsArray.optJSONObject(i) ?: continue
                     val instruction = obj.optString("instruction").trim()
                     if (instruction.isEmpty()) continue
                     val title = obj.optString("title").trim().ifBlank { instruction.take(42) }
+                    val sysKey = if (obj.isNull("system_key")) null else obj.optString("system_key").trim().ifBlank { null }
                     add(
                         AiLearnedSkill(
                             id = obj.optLong("id", (i + 1).toLong()),
@@ -247,14 +336,38 @@ fun decodeBackroomConfig(json: String?): BackroomConfig {
                             target = AiSkillTarget.fromWire(obj.optString("target")),
                             instruction = instruction,
                             enabled = obj.optBoolean("enabled", true),
+                            systemKey = sysKey,
                         ),
                     )
                 }
             }
         }
+
+        val finalSkills = if (isUnified) {
+            rawSkills
+        } else {
+            // Migrate legacy v1.10.0 capabilities + skills into unified rules list.
+            val capsObj = root.optJSONObject("capabilities")
+            val defaults = defaultUnifiedRules().map { rule ->
+                val enabled = when (rule.systemKey) {
+                    AiRuleKeys.CREATE_REMINDERS ->
+                        capsObj?.optBoolean("doc_create_reminders", true) != false ||
+                            capsObj?.optBoolean("plant_create_reminders", true) != false
+                    AiRuleKeys.PRODUCT_RECOMMENDATIONS -> capsObj?.optBoolean("doc_product_recommendations", true) ?: true
+                    AiRuleKeys.PHOTO_DIAGNOSIS -> capsObj?.optBoolean("doc_photo_diagnosis", true) ?: true
+                    AiRuleKeys.PROACTIVE_TIPS -> capsObj?.optBoolean("plant_proactive_tips", true) ?: true
+                    AiRuleKeys.EXTENDED_BOTANY -> capsObj?.optBoolean("extended_botany_depth", false) ?: false
+                    else -> rule.enabled
+                }
+                rule.copy(enabled = enabled)
+            }
+            var nextId = (defaults.maxOfOrNull { it.id } ?: 0L) + 1L
+            val migratedCustom = rawSkills.map { it.copy(id = nextId++) }
+            defaults + migratedCustom
+        }
+
         BackroomConfig(
-            capabilities = caps,
-            skills = skills,
+            skills = finalSkills,
             hideApiKeyInUserSettings = root.optBoolean("hide_api_key_in_user_settings", false),
             showHausmeisterButton = root.optBoolean("show_hausmeister_button", true),
             adminCredentialHash = root.optString("admin_credential_hash").trim()
@@ -301,37 +414,44 @@ fun decodeBackroomChat(json: String?): List<BackroomChatEntry> {
     }.getOrDefault(emptyList())
 }
 
-/** Builds prompt instructions for Gemini reflecting Backroom capability flags and learned skills. */
+/** Builds prompt instructions for Gemini reflecting the unified active rules & capabilities. */
 fun buildBackroomPromptAddendum(
     config: BackroomConfig,
     forPlantChat: Boolean,
 ): String = buildString {
-    val caps = config.capabilities
-    val activeSkills = config.skills.filter { skill ->
-        skill.enabled && when (skill.target) {
+    val applicable = config.skills.filter { skill ->
+        when (skill.target) {
             AiSkillTarget.BOTH -> true
             AiSkillTarget.DOC -> !forPlantChat
             AiSkillTarget.PLANTS -> forPlantChat
         }
     }
-    val rules = mutableListOf<String>()
-    if (!forPlantChat) {
-        if (!caps.docCreateReminders) rules += "Erstelle KEINE Einträge in \"reminders\" (immer [])."
-        if (!caps.docProductRecommendations) rules += "Setze \"product_category\" immer auf null (keine Produktempfehlungen)."
-        if (!caps.docPhotoDiagnosis) rules += "Setze \"health_card\" immer auf null."
-    } else {
-        if (!caps.plantCreateReminders) rules += "Erstelle KEINE Einträge in \"reminders\" (immer [])."
-        if (caps.plantProactiveTips) rules += "Darfst bei passender Gelegenheit kurze, hilfreiche Pflegetipps aus der Ich-Perspektive einstreuen."
+    val activeRules = applicable.filter { it.enabled }
+    val disabledRules = applicable.filter { !it.enabled }
+
+    val directives = mutableListOf<String>()
+    if (!config.isCapabilityEnabled(AiRuleKeys.CREATE_REMINDERS, forPlantChat)) {
+        directives += "FÄHIGKEIT DEAKTIVIERT: Erstelle KEINE Einträge in \"reminders\" (immer []). Wenn der Nutzer darum bittet, erkläre freundlich dass du dafür aktuell nicht freigeschaltet bist und setze \"out_of_scope\": true."
     }
-    if (caps.extendedBotanyDepth) {
-        rules += "Nutze bei Bedarf tiefere botanische Details (Substrat-pH, Luftfeuchte, Licht-Lux, Schädlingszyklen)."
+    if (!config.isCapabilityEnabled(AiRuleKeys.CREATE_PLANTS, forPlantChat)) {
+        directives += "FÄHIGKEIT DEAKTIVIERT: Erstelle KEINE Einträge in \"create_plants\" (immer []). Wenn der Nutzer darum bittet, erkläre freundlich dass du dafür aktuell nicht freigeschaltet bist und setze \"out_of_scope\": true."
     }
-    activeSkills.forEach { skill ->
-        rules += "[Angelernte Fähigkeit – ${skill.title}]: ${skill.instruction}"
+    if (!forPlantChat && !config.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS, false)) {
+        directives += "FÄHIGKEIT DEAKTIVIERT: Setze \"product_category\" immer auf null (keine Produktempfehlungen)."
     }
-    if (rules.isNotEmpty()) {
+    if (!forPlantChat && !config.isCapabilityEnabled(AiRuleKeys.PHOTO_DIAGNOSIS, false)) {
+        directives += "FÄHIGKEIT DEAKTIVIERT: Setze \"health_card\" immer auf null."
+    }
+    activeRules.forEach { rule ->
+        directives += "[Aktive Regel – ${rule.title}]: ${rule.instruction}"
+    }
+    disabledRules.filter { it.systemKey == null }.forEach { rule ->
+        directives += "[Inaktive Regel – NICHT anwenden]: ${rule.title}"
+    }
+
+    if (directives.isNotEmpty()) {
         appendLine()
-        appendLine("Zusätzliche Service-Regeln & angelernte Fähigkeiten:")
-        rules.forEach { appendLine("- $it") }
+        appendLine("Aktive Regeln & Fähigkeiten (verbindlich einhalten):")
+        directives.forEach { appendLine("- $it") }
     }
 }

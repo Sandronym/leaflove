@@ -1,9 +1,6 @@
 package com.leaflover.app.ui.screens
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -64,6 +62,7 @@ import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SectionLabel
 import com.leaflover.app.ui.components.SpeciesPicker
 import com.leaflover.app.ui.components.StethoscopeIcon
+import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.Danger
 import com.leaflover.app.ui.theme.ForestBg
@@ -77,38 +76,47 @@ import com.leaflover.app.ui.theme.SageDim
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val SUGGESTION_DELAY_MS = 900L
+private const val SUGGESTION_DELAY_MS = 650L
 
 private enum class DocState { IDLE, LOADING, READY, OFFLINE }
 
+/**
+ * Unified Create & Edit Plant screen:
+ * - When [plant] is null: creates a new plant with automatic Doc care & toxicity suggestions
+ *   as soon as the botanical species is selected.
+ * - When [plant] is non-null: edits the existing plant with the exact same layout and Doc checks.
+ */
 @Composable
 fun PlantEditScreen(
-    plant: PlantEntity,
+    plant: PlantEntity?,
     otherNames: Set<String>,
     onBack: () -> Unit,
     onSave: (PlantEdit) -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)? = null,
     onImportPhoto: suspend (Uri) -> Pair<String, String>?,
     onSuggestCare: suspend (CareFacts) -> Map<CareField, CareSuggestion>?,
     onNotice: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var nickname by rememberSaveable(plant.id) { mutableStateOf(plant.nickname) }
-    var scientificName by rememberSaveable(plant.id) { mutableStateOf(plant.scientificName) }
-    var germanName by rememberSaveable(plant.id) { mutableStateOf(plant.germanName) }
-    var room by rememberSaveable(plant.id) { mutableStateOf(plant.room) }
-    var pot by rememberSaveable(plant.id) { mutableStateOf(plant.potType) }
-    var potSize by rememberSaveable(plant.id) { mutableStateOf(plant.potSizeCm.orEmptyText()) }
-    var substrate by rememberSaveable(plant.id) { mutableStateOf(plant.substrate) }
-    var light by rememberSaveable(plant.id) { mutableStateOf(plant.light) }
-    var leafCount by rememberSaveable(plant.id) { mutableStateOf(plant.leafCount.orEmptyText()) }
-    var leafSize by rememberSaveable(plant.id) { mutableStateOf(plant.leafSizeCm.orEmptyText()) }
-    var amount by rememberSaveable(plant.id) { mutableStateOf(plant.waterAmountMl.toString()) }
-    var interval by rememberSaveable(plant.id) { mutableStateOf(plant.waterIntervalDays.toString()) }
-    var fertilize by rememberSaveable(plant.id) { mutableStateOf(plant.fertilizeDays.toString()) }
-    var toxic by rememberSaveable(plant.id) { mutableStateOf(plant.toxicToPets) }
-    var imageRes by rememberSaveable(plant.id) { mutableStateOf(plant.imageRes) }
-    var heroImageRes by rememberSaveable(plant.id) { mutableStateOf(plant.heroImageRes) }
+    val isCreateMode = plant == null
+    val stateKey = plant?.id ?: -1L
+
+    var nickname by rememberSaveable(stateKey) { mutableStateOf(plant?.nickname.orEmpty()) }
+    var scientificName by rememberSaveable(stateKey) { mutableStateOf(plant?.scientificName.orEmpty()) }
+    var germanName by rememberSaveable(stateKey) { mutableStateOf(plant?.germanName) }
+    var room by rememberSaveable(stateKey) { mutableStateOf(plant?.room ?: "Wohnzimmer") }
+    var pot by rememberSaveable(stateKey) { mutableStateOf(plant?.potType ?: "Terrakotta") }
+    var potSize by rememberSaveable(stateKey) { mutableStateOf(plant?.potSizeCm.orEmptyText()) }
+    var substrate by rememberSaveable(stateKey) { mutableStateOf(plant?.substrate ?: "Aroid-Mix") }
+    var light by rememberSaveable(stateKey) { mutableStateOf(plant?.light ?: "Indirektes Licht") }
+    var leafCount by rememberSaveable(stateKey) { mutableStateOf(plant?.leafCount.orEmptyText()) }
+    var leafSize by rememberSaveable(stateKey) { mutableStateOf(plant?.leafSizeCm.orEmptyText()) }
+    var amount by rememberSaveable(stateKey) { mutableStateOf((plant?.waterAmountMl ?: 100).toString()) }
+    var interval by rememberSaveable(stateKey) { mutableStateOf((plant?.waterIntervalDays ?: 7).toString()) }
+    var fertilize by rememberSaveable(stateKey) { mutableStateOf((plant?.fertilizeDays ?: 14).toString()) }
+    var toxic by rememberSaveable(stateKey) { mutableStateOf(plant?.toxicToPets ?: false) }
+    var imageRes by rememberSaveable(stateKey) { mutableStateOf(plant?.imageRes ?: "plant_generic") }
+    var heroImageRes by rememberSaveable(stateKey) { mutableStateOf(plant?.heroImageRes ?: "plant_generic") }
     var confirmDelete by remember { mutableStateOf(false) }
 
     val facts = CareFacts(
@@ -122,11 +130,12 @@ fun PlantEditScreen(
         leafSizeCm = leafSize.positiveOrNull(),
     )
 
-    // Counts typed changes only: accepting a suggestion must not trigger new ones.
-    var typedChanges by remember(plant.id) { mutableIntStateOf(0) }
-    var docState by remember(plant.id) { mutableStateOf(DocState.IDLE) }
-    var suggestions by remember(plant.id) { mutableStateOf<Map<CareField, CareSuggestion>>(emptyMap()) }
-    LaunchedEffect(plant.id, typedChanges) {
+    // Counts typed/species changes only: accepting a suggestion must not trigger new fetches.
+    var typedChanges by remember(stateKey) { mutableIntStateOf(0) }
+    var docState by remember(stateKey) { mutableStateOf(DocState.IDLE) }
+    var suggestions by remember(stateKey) { mutableStateOf<Map<CareField, CareSuggestion>>(emptyMap()) }
+
+    LaunchedEffect(stateKey, typedChanges) {
         if (facts.scientificName.isBlank()) {
             docState = DocState.IDLE
             suggestions = emptyMap()
@@ -140,10 +149,9 @@ fun PlantEditScreen(
     }
 
     val scope = rememberCoroutineScope()
-    val photoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
+    val photoPicker = rememberPhotoSourceController(
+        title = "Pflanzenfoto hinzufügen",
+        onPicked = { uri ->
             scope.launch {
                 val photo = onImportPhoto(uri)
                 if (photo == null) {
@@ -153,16 +161,28 @@ fun PlantEditScreen(
                     heroImageRes = photo.second
                 }
             }
-        }
-    }
+        },
+        onNotice = onNotice,
+    )
 
     val nameTaken = nickname.trim().lowercase() in otherNames
     val amountValue = amount.positiveOrNull()
     val intervalValue = interval.positiveOrNull()
     val fertilizeValue = fertilize.positiveOrNull()
     val canSave = nickname.isNotBlank() && !nameTaken &&
-        (scientificName.isNotBlank() || plant.scientificName.isBlank()) &&
+        (scientificName.isNotBlank() || (plant != null && plant.scientificName.isBlank())) &&
         amountValue != null && intervalValue != null && fertilizeValue != null
+
+    val applyAllSuggestions: () -> Unit = {
+        suggestions[CareField.POT]?.value?.takeIf { it.isNotBlank() }?.let { pot = it }
+        suggestions[CareField.SUBSTRATE]?.value?.takeIf { it.isNotBlank() }?.let { substrate = it }
+        suggestions[CareField.LIGHT]?.value?.takeIf { it.isNotBlank() }?.let { light = it }
+        suggestions[CareField.WATER_AMOUNT]?.value?.takeIf { it.isNotBlank() }?.let { amount = it }
+        suggestions[CareField.WATER_INTERVAL]?.value?.takeIf { it.isNotBlank() }?.let { interval = it }
+        suggestions[CareField.FERTILIZE]?.value?.takeIf { it.isNotBlank() }?.let { fertilize = it }
+        suggestions[CareField.TOXIC_TO_PETS]?.value?.let { v -> toxic = v.equals("true", ignoreCase = true) }
+        onNotice("Alle Doc-Vorschläge übernommen.")
+    }
 
     @Composable
     fun Suggestion(field: CareField, current: String, unit: String = "", onAccept: (String) -> Unit) {
@@ -179,7 +199,7 @@ fun PlantEditScreen(
 
     Column(modifier.fillMaxSize().background(ForestBg).imePadding()) {
         ScreenHeader(
-            title = "Bearbeiten",
+            title = if (isCreateMode) "Neue Pflanze" else "Bearbeiten",
             onBack = onBack,
             modifier = Modifier.statusBarsPadding(),
         )
@@ -200,11 +220,7 @@ fun PlantEditScreen(
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            photoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        }
+                        .clickable { photoPicker.open() }
                         .padding(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -218,7 +234,7 @@ fun PlantEditScreen(
                             .padding(13.dp)
                             .size(24.dp),
                     )
-                    Text("Eigenes Foto", color = GoldBright, fontSize = 11.sp)
+                    Text("Kamera / Foto", color = GoldBright, fontSize = 11.sp)
                 }
                 PLANT_IMAGES.forEach { (key, label) ->
                     Column(
@@ -245,6 +261,7 @@ fun PlantEditScreen(
                 value = nickname,
                 onValueChange = { nickname = it.take(60) },
                 label = if (nameTaken) "Name (schon vergeben)" else "Name",
+                placeholder = if (isCreateMode) "z. B. Pia oder Bob" else "",
                 modifier = Modifier.fillMaxWidth(),
             )
             SpeciesPicker(
@@ -284,18 +301,32 @@ fun PlantEditScreen(
             }
 
             Column {
-                SectionLabel(text = "Pflege", icon = StethoscopeIcon)
+                SectionLabel(text = "Pflege & Giftigkeit", icon = StethoscopeIcon)
                 Text(
                     text = when (docState) {
-                        DocState.OFFLINE -> "Für Doc-Vorschläge bitte Gemini API-Key in den Einstellungen hinterlegen."
-                        DocState.IDLE -> "Wähle die Art, dann macht der Doc Vorschläge."
-                        else -> "Tippe auf einen Vorschlag vom Doc, um ihn zu übernehmen. KI-Einschätzung ohne Gewähr."
+                        DocState.OFFLINE -> "Für volle Doc-Vorschläge Gemini API-Key in den Einstellungen hinterlegen (Giftigkeits-Check lokal aktiv)."
+                        DocState.IDLE -> "Wähle die botanische Art – der Doc schlägt dann Pflege & Giftigkeit automatisch vor."
+                        DocState.LOADING -> "Doc prüft Art, Pflegebedarf & Giftigkeit …"
+                        DocState.READY -> "Tippe auf einen Vorschlag vom Doc, um ihn zu übernehmen. KI-Einschätzung ohne Gewähr."
                     },
                     color = Sage,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                if (suggestions.size >= 2) {
+                    Spacer(Modifier.height(8.dp))
+                    PillButton(
+                        text = "Alle Doc-Vorschläge übernehmen",
+                        icon = Icons.Outlined.AutoAwesome,
+                        onClick = applyAllSuggestions,
+                        filled = false,
+                        contentColor = GoldBright,
+                        borderColor = Gold.copy(alpha = 0.65f),
+                        height = 36.dp,
+                        fontSize = 12.sp,
+                    )
+                }
             }
             CareRow(
                 field = {
@@ -351,19 +382,54 @@ fun PlantEditScreen(
                 field = { NumberField("Düngen alle (Tage)", fertilize, Modifier.fillMaxWidth()) { fertilize = it } },
                 suggestion = { Suggestion(CareField.FERTILIZE, fertilize, "Tage") { fertilize = it } },
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Giftig für Haustiere", color = Cream, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                GoldSwitch(checked = toxic, onCheckedChange = { toxic = it })
-            }
-            PillButton(
-                text = "Pflanze löschen",
-                onClick = { confirmDelete = true },
-                modifier = Modifier.fillMaxWidth(),
-                icon = Icons.Outlined.Delete,
-                filled = false,
-                contentColor = Danger,
-                borderColor = Danger.copy(alpha = 0.6f),
+
+            // Toxicity row paired with Doc's active toxicity verification!
+            val toxicSuggestion = suggestions[CareField.TOXIC_TO_PETS]
+            CareRow(
+                field = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Giftig für Haustiere", color = Cream, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        GoldSwitch(checked = toxic, onCheckedChange = { toxic = it })
+                    }
+                },
+                suggestion = {
+                    val displaySuggestion = toxicSuggestion?.let { s ->
+                        val isTox = s.value.equals("true", ignoreCase = true)
+                        CareSuggestion(
+                            value = if (isTox) "Giftig" else "Ungiftig",
+                            reason = s.reason,
+                        )
+                    }
+                    DocSuggestion(
+                        missing = facts.missingFor(CareField.TOXIC_TO_PETS),
+                        state = docState,
+                        suggestion = displaySuggestion,
+                        current = if (toxic) "Giftig" else "Ungiftig",
+                        unit = "",
+                        onAccept = { accepted ->
+                            toxic = accepted.equals("Giftig", ignoreCase = true)
+                        },
+                        modifier = Modifier.width(148.dp),
+                    )
+                },
             )
+
+            if (!isCreateMode && onDelete != null) {
+                PillButton(
+                    text = "Pflanze löschen",
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.Outlined.Delete,
+                    filled = false,
+                    contentColor = Danger,
+                    borderColor = Danger.copy(alpha = 0.6f),
+                )
+            }
         }
         Row(
             modifier = Modifier
@@ -382,23 +448,23 @@ fun PlantEditScreen(
                 borderColor = ForestCardBorder,
             )
             PillButton(
-                text = "Speichern",
+                text = if (isCreateMode) "Hinzufügen" else "Speichern",
                 onClick = {
                     onSave(
                         PlantEdit(
                             nickname = nickname.trim(),
                             scientificName = scientificName.trim(),
                             germanName = germanName,
-                            room = room.trim().ifEmpty { "Ohne Raum" },
-                            potType = pot.trim().ifEmpty { "Topf unbekannt" },
+                            room = room.trim().ifEmpty { "Wohnzimmer" },
+                            potType = pot.trim().ifEmpty { "Terrakotta" },
                             potSizeCm = potSize.positiveOrNull(),
-                            substrate = substrate.trim().ifEmpty { "Substrat unbekannt" },
-                            light = light.trim().ifEmpty { "Licht unbekannt" },
+                            substrate = substrate.trim().ifEmpty { "Aroid-Mix" },
+                            light = light.trim().ifEmpty { "Indirektes Licht" },
                             leafCount = leafCount.positiveOrNull(),
                             leafSizeCm = leafSize.positiveOrNull(),
-                            waterAmountMl = amountValue ?: plant.waterAmountMl,
-                            waterIntervalDays = intervalValue ?: plant.waterIntervalDays,
-                            fertilizeDays = fertilizeValue ?: plant.fertilizeDays,
+                            waterAmountMl = amountValue ?: (plant?.waterAmountMl ?: 100),
+                            waterIntervalDays = intervalValue ?: (plant?.waterIntervalDays ?: 7),
+                            fertilizeDays = fertilizeValue ?: (plant?.fertilizeDays ?: 14),
                             toxicToPets = toxic,
                             imageRes = imageRes,
                             heroImageRes = heroImageRes,
@@ -411,7 +477,7 @@ fun PlantEditScreen(
         }
     }
 
-    if (confirmDelete) {
+    if (confirmDelete && plant != null && onDelete != null) {
         ForestDialog(onDismiss = { confirmDelete = false }, title = "${plant.nickname} löschen?") {
             Text(
                 "Die Pflanze, ihre Termine und ihr Chat werden lokal aus der App entfernt.",
@@ -486,13 +552,23 @@ private fun DocSuggestion(
 ) {
     val note = when {
         missing != null -> missing
-        state == DocState.LOADING -> "Doc überlegt …"
+        state == DocState.LOADING -> "Doc prüft …"
         suggestion == null -> "–"
-        suggestion.value.equals(current.trim(), ignoreCase = true) -> "Passt so ✓"
+        suggestion.value.equals(current.trim(), ignoreCase = true) -> {
+            if (suggestion.reason.isNotBlank()) "Passt ✓ · ${suggestion.reason}" else "Passt so ✓"
+        }
         else -> null
     }
     if (note != null || suggestion == null) {
-        Text(note.orEmpty(), color = SageDim, fontSize = 12.sp, modifier = modifier.padding(start = 8.dp))
+        Text(
+            text = note.orEmpty(),
+            color = SageDim,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier.padding(start = 6.dp),
+        )
         return
     }
     val shape = RoundedCornerShape(14.dp)

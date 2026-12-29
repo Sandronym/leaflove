@@ -22,6 +22,40 @@ data class PlannerEvent(
 
 const val PLANNER_VACATION = "vacation"
 
+/** Maps a reminder kind + raw note to a concrete, meaningful care action (never bare "Erinnerung"). */
+fun formatPlannerActionTitle(kind: String, rawNote: String): String {
+    val clean = rawNote.trim()
+    val lower = clean.lowercase()
+    val isGeneric = clean.isEmpty() || lower == "erinnerung" || lower == "ableger" || lower == "pflege"
+    if (!isGeneric) return clean
+
+    return when (kind) {
+        ReminderKind.CUTTING -> "Abschneidung"
+        ReminderKind.TREATMENT -> "Spritzen / Behandlung"
+        ReminderKind.PURCHASE -> "Besorgung"
+        else -> inferCareActionFromText(clean)
+    }
+}
+
+/** Classifies a German text into a specific plant care action label. */
+fun inferCareActionFromText(rawText: String, fallbackKind: String = ReminderKind.SEASONAL): String {
+    val lower = rawText.trim().lowercase()
+    return when {
+        listOf("eintopf", "einpflanz").any { lower.contains(it) } -> "Ableger eintopfen"
+        listOf("abschneid", "steckling", "ableger").any { lower.contains(it) } -> "Abschneidung"
+        listOf("beschneid", "rückschnitt", "rueckschnitt", "stutz", "trim").any { lower.contains(it) } -> "Beschneidung"
+        listOf("abwisch", "staub", "reinig", "duschen", "abdusch").any { lower.contains(it) } -> "Abwischen"
+        listOf("düng", "dueng", "nährstoff").any { lower.contains(it) } -> "Düngen"
+        listOf("spritz", "einsprüh", "einsprueh", "neem", "nematod", "raubmilb", "schädling").any { lower.contains(it) } -> "Spritzen"
+        lower.contains("umtopf") -> "Umtopfen"
+        listOf("kauf", "besorg", "bestell").any { lower.contains(it) } -> "Besorgung"
+        fallbackKind == ReminderKind.CUTTING -> "Abschneidung"
+        fallbackKind == ReminderKind.TREATMENT -> "Spritzen / Behandlung"
+        fallbackKind == ReminderKind.PURCHASE -> "Besorgung"
+        else -> "Pflegeaufgabe"
+    }
+}
+
 fun plannerEvents(
     plants: List<PlantEntity>,
     reminders: List<ReminderEntity>,
@@ -34,7 +68,7 @@ fun plannerEvents(
         PlannerEvent(
             id = it.id,
             kind = it.kind,
-            title = "${names.getValue(it.plantId)} · ${it.note.ifBlank { "Erinnerung" }}",
+            title = "${names.getValue(it.plantId)} · ${formatPlannerActionTitle(it.kind, it.note)}",
             startEpochDay = day,
             endEpochDay = day,
         )

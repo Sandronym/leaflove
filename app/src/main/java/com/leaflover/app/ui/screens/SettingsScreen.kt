@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.leaflover.app.ApiConnectionState
 import com.leaflover.app.BuildConfig
 import com.leaflover.app.data.AppSettings
+import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.notifications.ReminderNotifications
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.ForestDialog
@@ -80,6 +82,7 @@ import com.leaflover.app.ui.theme.ForestDivider
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
+import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
 
@@ -93,6 +96,7 @@ fun SettingsScreen(
     messageCount: Int,
     hideSensitiveSettings: Boolean,
     onSelectTheme: (String) -> Unit,
+    onSelectWateringDays: (Set<Int>) -> Unit,
     onAiEnabledChange: (Boolean) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
     onCheckGemini: () -> Unit,
@@ -106,6 +110,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val activeTheme = remember(settings.themeKey) { AppThemeId.fromKey(settings.themeKey) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showWateringDaysDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showAiDialog by remember { mutableStateOf(false) }
@@ -182,6 +187,22 @@ fun SettingsScreen(
                     title = "Theme: ${activeTheme.title}",
                     subtitle = activeTheme.subtitle,
                     onClick = { showThemeDialog = true },
+                ) {
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
+                }
+                HorizontalDivider(
+                    color = ForestDivider,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                SettingsRow(
+                    icon = Icons.Outlined.CalendarMonth,
+                    title = "Gießtage",
+                    subtitle = if (settings.preferredWateringDays.isEmpty()) {
+                        "Flexibel (alle Tage) · exakte Intervalle"
+                    } else {
+                        "${WateringSchedule.formatDaysSummary(settings.preferredWateringDays)} · Gießen & Ableger geblockt"
+                    },
+                    onClick = { showWateringDaysDialog = true },
                 ) {
                     Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
                 }
@@ -434,6 +455,76 @@ fun SettingsScreen(
                 onClick = { showThemeDialog = false },
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+
+    if (showWateringDaysDialog) {
+        var draftDays by remember(settings.preferredWateringDays) { mutableStateOf(settings.preferredWateringDays) }
+        ForestDialog(onDismiss = { showWateringDaysDialog = false }, title = "Feste Gießtage") {
+            Text(
+                text = "Wähle deine liebsten Wochentage (z. B. Mo & Do). Alle Gieß- und Ableger-Intervalle werden automatisch an den nächsten gewählten Tag angepasst („ca. alle X Tage“) und rund um Urlaube geblockt. Behandlungen bleiben immer exakt an ihrem Tag.",
+                color = Sage,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                (1..7).forEach { iso ->
+                    val active = iso in draftDays
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (active) Gold else ForestSurface)
+                            .border(
+                                1.dp,
+                                if (active) GoldBright else ForestCardBorder,
+                                RoundedCornerShape(11.dp),
+                            )
+                            .clickable {
+                                draftDays = if (active) draftDays - iso else draftDays + iso
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = WateringSchedule.shortLabel(iso),
+                            color = if (active) OnGold else Cream,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Auswahl: ${WateringSchedule.formatDaysSummary(draftDays)}",
+                color = GoldBright,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    text = "Flexibel",
+                    onClick = { draftDays = emptySet() },
+                    modifier = Modifier.weight(1f),
+                    filled = false,
+                    contentColor = Sage,
+                    borderColor = ForestCardBorder,
+                )
+                PillButton(
+                    text = "Übernehmen",
+                    onClick = {
+                        onSelectWateringDays(draftDays)
+                        showWateringDaysDialog = false
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 

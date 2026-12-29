@@ -76,7 +76,7 @@ fun NewEntryDialog(
     var day by remember { mutableLongStateOf(minOf(startEpochDay, todayEpochDay)) }
     var endDay by remember { mutableLongStateOf(startEpochDay + 7) }
     var ml by remember { mutableIntStateOf(roundToWaterStep(plants.singleOrNull()?.waterAmountMl ?: 100)) }
-    var cuttingNote by remember { mutableStateOf("Ableger schneiden") }
+    var cuttingNote by remember { mutableStateOf("Abschneidung") }
     var treatment by remember { mutableStateOf("") }
     var buyReminder by remember { mutableStateOf(false) }
     val plant = plants.firstOrNull { it.id == plantId }
@@ -135,9 +135,22 @@ fun NewEntryDialog(
             }
             EntryType.CUTTING -> {
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Ableger schneiden", "Ableger eintopfen").forEach {
-                        ChoicePill(it, it == cuttingNote, Modifier.weight(1f)) { cuttingNote = it }
+                FieldLabel("Aufgabe")
+                val careActions = listOf(
+                    "Abschneidung",
+                    "Beschneidung",
+                    "Ableger eintopfen",
+                    "Düngen",
+                    "Abwischen",
+                    "Spritzen",
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    careActions.chunked(3).forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowItems.forEach { action ->
+                                ChoicePill(action, action == cuttingNote, Modifier.weight(1f)) { cuttingNote = action }
+                            }
+                        }
                     }
                 }
             }

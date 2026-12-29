@@ -35,34 +35,35 @@ val StethoscopeIcon: ImageVector by lazy {
     builder.build()
 }
 
-/** Custom minimalist watering can icon (matching Lucide 24x24 1.8 stroke style). */
+/**
+ * Crisp, immediately recognizable water drop icon with subtle inner highlight
+ * (replaces the thin watering-can glyph that was hard to read at small sizes).
+ */
 val WateringCanIcon: ImageVector by lazy {
     val builder = ImageVector.Builder(
-        name = "WateringCan",
+        name = "WaterDropIcon",
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
         viewportWidth = 24f,
         viewportHeight = 24f,
     )
-    listOf(
-        // Can body
-        "M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-7Z",
-        // Top & rear handle
-        "M9 11V8a3.5 3.5 0 0 1 3.5-3.5h2A3.5 3.5 0 0 1 18 8v3",
-        "M19 13h1.5a1.5 1.5 0 0 1 0 3H19",
-        // Spout reaching left-up
-        "M7 14L3.2 9.2",
-        "M7 17.2L2.4 11.4",
-        // Rose / shower head
-        "M1.8 10.6l2.2-2.2",
-    ).forEach { path ->
-        builder.addPath(
-            pathData = addPathNodes(path),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 1.8f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-    }
+    // Bold clean droplet outline
+    builder.addPath(
+        pathData = addPathNodes("M12 2.6C12 2.6 5.4 10.1 5.4 14.8a6.6 6.6 0 0 0 13.2 0C18.6 10.1 12 2.6 12 2.6Z"),
+        fill = SolidColor(Color.Black),
+        fillAlpha = 0.22f,
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2.1f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+    )
+    // Crisp specular shine arc inside droplet
+    builder.addPath(
+        pathData = addPathNodes("M9.2 14.6a2.9 2.9 0 0 0 2.6 2.9"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.9f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+    )
     builder.build()
 }

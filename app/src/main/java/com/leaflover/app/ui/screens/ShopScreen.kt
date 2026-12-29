@@ -94,8 +94,8 @@ fun ShopScreen(
         modifier = modifier
             .fillMaxSize()
             .background(ForestBg),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 92.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item(key = "filters") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

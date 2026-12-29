@@ -66,13 +66,21 @@ fun plantsDueOnDate(
     plants: List<com.leaflover.app.data.PlantEntity>,
     selectedEpochDay: Long,
     todayEpochDay: Long,
+    preferredWateringDays: Set<Int> = emptySet(),
+    vacations: List<com.leaflover.app.data.VacationEntity> = emptyList(),
 ): List<com.leaflover.app.data.PlantEntity> {
     return plants.filter { plant ->
         val due = plant.nextWateringEpochDay
         if (selectedEpochDay == todayEpochDay) {
             due <= todayEpochDay
         } else {
-            selectedEpochDay > todayEpochDay && isWateringDay(plant, selectedEpochDay)
+            selectedEpochDay > todayEpochDay && WateringSchedule.isScheduledWateringDay(
+                plant = plant,
+                epochDay = selectedEpochDay,
+                preferredDays = preferredWateringDays,
+                vacations = vacations,
+                todayEpochDay = todayEpochDay,
+            )
         }
     }
 }

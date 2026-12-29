@@ -34,11 +34,14 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.LocalFlorist
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -54,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -66,6 +68,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.PlantEntity
+import com.leaflover.app.domain.LineageCodec
+import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.domain.shortWateringDateLabel
 import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.CircleIconButton
@@ -74,7 +78,6 @@ import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.LocalOpenHausmeister
 import com.leaflover.app.ui.components.LocalOpenSettings
 import com.leaflover.app.ui.components.LocalShowHausmeister
-import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantAvatar
 import com.leaflover.app.ui.components.WateringCanIcon
 import com.leaflover.app.ui.components.rememberPlantPainter
@@ -85,6 +88,7 @@ import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.ForestDivider
 import com.leaflover.app.ui.theme.ForestHeader
 import com.leaflover.app.ui.theme.ForestSurface
+import com.leaflover.app.ui.theme.ForestSurfaceHigh
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
@@ -93,8 +97,11 @@ import com.leaflover.app.ui.theme.SageDim
 @Composable
 fun PlantDetailScreen(
     plant: PlantEntity,
+    allPlants: List<PlantEntity>,
     todayEpochDay: Long,
+    preferredWateringDays: Set<Int>,
     onBack: () -> Unit,
+    onOpenPlant: (Long) -> Unit,
     onOpenChat: () -> Unit,
     onOpenWaterPicker: (PlantEntity, Rect) -> Unit,
     onNotice: (String) -> Unit,
@@ -104,12 +111,13 @@ fun PlantDetailScreen(
     val context = LocalContext.current
     var careExpanded by rememberSaveable(plant.id) { mutableStateOf(false) }
     var waterButtonBounds by remember { mutableStateOf(Rect.Zero) }
+    val hasPreferredDays = preferredWateringDays.isNotEmpty()
 
     val shareLineage: () -> Unit = {
-        val lineage = listOfNotNull(plant.parentName, plant.nickname, plant.childName).joinToString(" → ")
-        val shareText = "${plant.nickname} (${speciesLabel(plant.scientificName, plant.germanName)}) · Stammbaum: $lineage · ${plant.room} · geteilt aus LeafLover"
+        val shareText = LineageCodec.encodeShareText(plant, allPlants)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "LeafLover Stammbaum: ${plant.nickname}")
             putExtra(Intent.EXTRA_TEXT, shareText)
         }
         runCatching {
@@ -128,7 +136,7 @@ fun PlantDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 132.dp),
+                .padding(bottom = 186.dp),
         ) {
             Box(
                 modifier = Modifier
@@ -179,14 +187,16 @@ fun PlantDetailScreen(
                     lineHeight = 22.sp,
                 )
                 Spacer(Modifier.height(10.dp))
-                // Compact properties row, capped at max 2 lines.
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     maxLines = 2,
                 ) {
                     DetailFactChip(Icons.Outlined.WaterDrop, "${plant.waterAmountMl} ml")
-                    DetailFactChip(Icons.Outlined.CalendarMonth, "alle ${plant.waterIntervalDays} T.")
+                    DetailFactChip(
+                        Icons.Outlined.CalendarMonth,
+                        WateringSchedule.intervalChipLabel(plant.waterIntervalDays, hasPreferredDays),
+                    )
                     DetailFactChip(
                         Icons.Outlined.LocalFlorist,
                         listOfNotNull(plant.potType, plant.potSizeCm?.let { "$it cm" }).joinToString(" · "),
@@ -198,14 +208,19 @@ fun PlantDetailScreen(
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                // Substrat & Pflege moved above Stammbaum.
                 CareDetailsCard(
                     plant = plant,
+                    hasPreferredDays = hasPreferredDays,
                     expanded = careExpanded,
                     onToggle = { careExpanded = !careExpanded },
                 )
                 Spacer(Modifier.height(14.dp))
-                LineageCard(plant = plant, onShare = shareLineage)
+                LineageCard(
+                    plant = plant,
+                    allPlants = allPlants,
+                    onOpenPlant = onOpenPlant,
+                    onShare = shareLineage,
+                )
             }
         }
 
@@ -245,17 +260,6 @@ fun PlantDetailScreen(
             )
         }
 
-        // Floating Chat button in the upper frame.
-        FloatingRoundButton(
-            icon = Icons.Outlined.ChatBubbleOutline,
-            contentDescription = "Mit ${plant.nickname} chatten",
-            onClick = onOpenChat,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(top = 64.dp, end = 16.dp),
-        )
-
         // Slim centered bottom bar: "Nächste Gießung:" + "Di. 22. Jän.".
         Column(
             modifier = Modifier
@@ -291,18 +295,30 @@ fun PlantDetailScreen(
             )
         }
 
-        // Floating Watering Can button above the slim bottom bar -> opens 50 ml wheel.
-        FloatingRoundButton(
-            icon = WateringCanIcon,
-            contentDescription = "${plant.nickname} gießen",
-            onClick = { onOpenWaterPicker(plant, waterButtonBounds) },
-            filled = true,
+        // Bottom-right floating action stack:
+        // Top = Water Drop button (gold filled), Bottom = Chat button directly underneath in the Lupe look.
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 62.dp)
-                .onGloballyPositioned { coords -> waterButtonBounds = coords.boundsInRoot() },
-        )
+                .padding(end = 16.dp, bottom = 62.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            FloatingRoundButton(
+                icon = WateringCanIcon,
+                contentDescription = "${plant.nickname} gießen",
+                onClick = { onOpenWaterPicker(plant, waterButtonBounds) },
+                filled = true,
+                modifier = Modifier.onGloballyPositioned { coords -> waterButtonBounds = coords.boundsInRoot() },
+            )
+            FloatingRoundButton(
+                icon = Icons.Outlined.ChatBubbleOutline,
+                contentDescription = "Mit ${plant.nickname} chatten",
+                onClick = onOpenChat,
+                filled = false,
+            )
+        }
     }
 }
 
@@ -337,25 +353,57 @@ private fun DetailFactChip(icon: ImageVector, text: String) {
 private data class LineageNode(
     val name: String,
     val subtitle: String,
+    val imageRes: String,
     val isCurrent: Boolean,
+    val linkedPlantId: Long? = null,
 )
 
 @Composable
 private fun LineageCard(
     plant: PlantEntity,
+    allPlants: List<PlantEntity>,
+    onOpenPlant: (Long) -> Unit,
     onShare: () -> Unit,
 ) {
-    val nodes = remember(plant) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val nodes = remember(plant, allPlants) {
         buildList {
-            plant.parentName?.let {
-                add(LineageNode(it, "Mutterpflanze · ${plant.parentYear ?: "—"}", false))
+            plant.parentName?.takeIf { it.isNotBlank() }?.let { pName ->
+                val parentEntity = allPlants.firstOrNull { it.nickname.equals(pName, ignoreCase = true) }
+                add(
+                    LineageNode(
+                        name = parentEntity?.nickname ?: pName,
+                        subtitle = "Mutterpflanze · ${plant.parentYear ?: parentEntity?.ownYear ?: "—"}",
+                        imageRes = parentEntity?.imageRes ?: plant.imageRes,
+                        isCurrent = false,
+                        linkedPlantId = parentEntity?.id,
+                    ),
+                )
             }
-            add(LineageNode(plant.nickname, "Diese Pflanze · ${plant.ownYear}", true))
-            plant.childName?.let {
-                add(LineageNode(it, "Ableger · Bewurzelt · ${plant.childYear ?: "—"}", false))
+            add(
+                LineageNode(
+                    name = plant.nickname,
+                    subtitle = "Diese Pflanze · ${plant.ownYear}",
+                    imageRes = plant.imageRes,
+                    isCurrent = true,
+                ),
+            )
+            val children = LineageCodec.childrenOf(plant, allPlants)
+            children.forEach { child ->
+                add(
+                    LineageNode(
+                        name = child.name,
+                        subtitle = "Ableger · ${child.year ?: "—"}",
+                        imageRes = child.imageRes ?: plant.imageRes,
+                        isCurrent = false,
+                        linkedPlantId = child.plantId,
+                    ),
+                )
             }
         }
     }
+
     ForestCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -368,27 +416,68 @@ private fun LineageCard(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
-            PillButton(
-                text = "Teilen",
-                onClick = onShare,
-                icon = Icons.Outlined.Share,
-                filled = false,
-                contentColor = Gold,
-                borderColor = Gold.copy(alpha = 0.65f),
-                height = 36.dp,
-                horizontalPadding = 12.dp,
-                fontSize = 12.sp,
-            )
+            // Subtle 3-dot menu hiding the Share action cleanly.
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable { menuExpanded = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "Stammbaum-Optionen",
+                        tint = SageDim,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = ForestSurfaceHigh,
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Stammbaum teilen",
+                                color = Cream,
+                                fontSize = 14.sp,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = null,
+                                tint = Gold,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onShare()
+                        },
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         nodes.forEachIndexed { index, node ->
-            Row(modifier = Modifier.fillMaxWidth()) {
+            val rowModifier = if (node.linkedPlantId != null && !node.isCurrent) {
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onOpenPlant(node.linkedPlantId) }
+            } else {
+                Modifier.fillMaxWidth()
+            }
+            Row(modifier = rowModifier) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.width(54.dp),
                 ) {
                     PlantAvatar(
-                        imageRes = plant.imageRes,
+                        imageRes = node.imageRes,
                         size = 52.dp,
                         borderColor = if (node.isCurrent) Gold else null,
                         borderWidth = 2.dp,
@@ -397,7 +486,7 @@ private fun LineageCard(
                         Box(
                             Modifier
                                 .width(2.dp)
-                                .height(30.dp)
+                                .height(26.dp)
                                 .background(Gold.copy(alpha = 0.45f)),
                         )
                     } else {
@@ -431,6 +520,7 @@ private fun LineageCard(
 @Composable
 private fun CareDetailsCard(
     plant: PlantEntity,
+    hasPreferredDays: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -484,7 +574,10 @@ private fun CareDetailsCard(
                 DetailInfoRow("Substrat", plant.substrate)
                 DetailInfoRow("Licht", plant.light)
                 DetailInfoRow("Düngung", "alle ${plant.fertilizeDays} Tage")
-                DetailInfoRow("Gießen", "${plant.waterAmountMl} ml alle ${plant.waterIntervalDays} Tage")
+                DetailInfoRow(
+                    "Gießen",
+                    "${plant.waterAmountMl} ml ${WateringSchedule.intervalFullLabel(plant.waterIntervalDays, hasPreferredDays)}",
+                )
                 DetailInfoRow("Topf", listOfNotNull(plant.potType, plant.potSizeCm?.let { "$it cm" }).joinToString(" · "))
                 leafLabel(plant)?.let { DetailInfoRow("Blätter", it) }
                 DetailInfoRow(

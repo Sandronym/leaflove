@@ -21,6 +21,7 @@ import com.leaflover.app.data.ReminderEntity
 import com.leaflover.app.data.ReminderKind
 import com.leaflover.app.data.SettingsStore
 import com.leaflover.app.domain.dueUnnotifiedReminders
+import com.leaflover.app.domain.formatPlannerActionTitle
 import com.leaflover.app.domain.nextAlarmTriggerEpochMs
 import com.leaflover.app.domain.reminderNotificationKey
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,7 @@ object ReminderNotifications {
     private const val KEY_NOTIFIED_SET = "notified_keys"
     private const val ALARM_REQUEST_CODE = 7101
     private const val TEST_NOTIFICATION_ID = 99001
+    private const val GROUPED_WATER_NOTIFICATION_ID = 99002
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -126,7 +128,22 @@ object ReminderNotifications {
 
         if (due.isNotEmpty() && hasNotificationPermission(appContext)) {
             val manager = NotificationManagerCompat.from(appContext)
-            due.forEach { reminder ->
+            val waterDue = due.filter { it.kind == ReminderKind.WATER && it.plantId in plants }
+            val otherDue = due.filter { it.kind != ReminderKind.WATER && it.plantId in plants }
+
+            // Block multiple simultaneous waterings into one clean summary notification.
+            if (waterDue.size > 1) {
+                val duePlants = waterDue.mapNotNull { plants[it.plantId] }
+                postGroupedWateringNotification(appContext, manager, duePlants)
+                waterDue.forEach { notifiedKeys.add(reminderNotificationKey(it.id, it.dueAtEpochMs)) }
+            } else {
+                waterDue.forEach { reminder ->
+                    val plant = plants[reminder.plantId] ?: return@forEach
+                    postReminderNotification(appContext, manager, reminder, plant)
+                    notifiedKeys.add(reminderNotificationKey(reminder.id, reminder.dueAtEpochMs))
+                }
+            }
+            otherDue.forEach { reminder ->
                 val plant = plants[reminder.plantId] ?: return@forEach
                 postReminderNotification(appContext, manager, reminder, plant)
                 notifiedKeys.add(reminderNotificationKey(reminder.id, reminder.dueAtEpochMs))
@@ -181,17 +198,31 @@ object ReminderNotifications {
                     markWateredPendingIntent(context, plant.id, notificationId),
                 )
         } else {
-            val kindLabel = when (reminder.kind) {
-                ReminderKind.CUTTING -> "Ableger"
-                ReminderKind.TREATMENT -> "Behandlung"
-                ReminderKind.PURCHASE -> "Kauferinnerung"
-                else -> "Erinnerung"
-            }
+            val actionLabel = formatPlannerActionTitle(reminder.kind, reminder.note)
             builder
-                .setContentTitle("${plant.nickname}: $kindLabel 📅")
-                .setContentText(reminder.note.ifBlank { "${plant.room} · Im Planer eingetragen" })
+                .setContentTitle("${plant.nickname}: $actionLabel 📅")
+                .setContentText("${plant.room} · Im Planer eingetragen")
         }
         manager.notify(notificationId, builder.build())
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postGroupedWateringNotification(
+        context: Context,
+        manager: NotificationManagerCompat,
+        plants: List<PlantEntity>,
+    ) {
+        val summary = plants.joinToString(", ") { "${it.nickname} (${it.waterAmountMl} ml)" }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_leaf)
+            .setContentTitle("${plants.size} Pflanzen sind heute zum Gießen dran 💧")
+            .setContentText(summary)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(openAppPendingIntent(context, GROUPED_WATER_NOTIFICATION_ID))
+            .build()
+        manager.notify(GROUPED_WATER_NOTIFICATION_ID, notification)
     }
 
     private fun checkPendingIntent(context: Context): PendingIntent {

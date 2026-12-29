@@ -55,13 +55,7 @@ fun parseSeasonalReminder(
         dueLocal = LocalDateTime.of(nowLocal.year + 1, month, 1, 12, 0).atZone(zone)
     }
 
-    val note = when {
-        listOf("ableger", "steckling", "vermehr").any { lowered.contains(it) } -> "Ableger"
-        lowered.contains("umtopf") -> "Umtopfen"
-        listOf("düng", "dueng").any { lowered.contains(it) } -> "Düngen"
-        listOf("schneid", "rückschnitt", "rueckschnitt", "trim").any { lowered.contains(it) } -> "Schneiden"
-        else -> "Erinnerung"
-    }
+    val note = inferCareActionFromText(raw)
     val formatted = dueLocal.format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", Locale.GERMAN))
     return SeasonalReminderMatch(
         seasonKey = seasonInfo.first,

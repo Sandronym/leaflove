@@ -1,11 +1,13 @@
 package com.leaflover.app.ui.screens
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -34,9 +38,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Handyman
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
@@ -45,8 +51,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,11 +76,13 @@ import androidx.core.content.FileProvider
 import com.leaflover.app.BuildConfig
 import com.leaflover.app.data.HausmeisterEntry
 import com.leaflover.app.data.HausmeisterStore
+import com.leaflover.app.data.hausmeisterZipAttachmentRef
 import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.ForestTextField
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ScreenHeader
+import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.formatChatTime
 import com.leaflover.app.ui.theme.ChatUserBubble
 import com.leaflover.app.ui.theme.Cream
@@ -84,33 +94,35 @@ import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
-import com.leaflover.app.ui.theme.LeafGreen
-import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
+import kotlinx.coroutines.launch
 import java.io.File
+import java.io.FileInputStream
 
 /**
- * Offline feedback and note log ("Hausmeister") styled like the Doc chat.
- * Every note automatically records the tab/screen where Hausmeister was opened
- * and writes directly to a shareable .txt file.
+ * Offline feedback and note log ("Hausmeister") with screenshot attachments,
+ * automatic Troubles log bundling, and one-tap `.zip` export & sharing.
  */
 @Composable
 fun HausmeisterScreen(
     originScreen: String,
     entries: List<HausmeisterEntry>,
-    onAddNote: (screen: String, text: String) -> Unit,
+    troublesCount: Int,
+    onAddNote: (screen: String, text: String, attachments: List<String>) -> Unit,
+    onImportScreenshot: suspend (Uri) -> String?,
     onUpdateNote: (id: Long, text: String) -> Unit,
     onDeleteNote: (Long) -> Unit,
     onClearAll: () -> Unit,
-    onPrepareExportFile: () -> File,
-    onExportText: () -> String,
+    onPrepareZipFile: () -> File,
     onNotice: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf("") }
+    val pendingAttachments = remember { mutableStateListOf<String>() }
     var confirmClear by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<HausmeisterEntry?>(null) }
     var editDraft by remember { mutableStateOf("") }
@@ -120,45 +132,70 @@ fun HausmeisterScreen(
         if (entries.isNotEmpty()) listState.animateScrollToItem(entries.lastIndex)
     }
 
-    val saveDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain"),
+    val photoPicker = rememberPhotoSourceController(
+        title = "Screenshot / Foto anhängen",
+        onPicked = { uri ->
+            scope.launch {
+                val savedPath = onImportScreenshot(uri)
+                if (savedPath != null) {
+                    pendingAttachments.add(savedPath)
+                } else {
+                    onNotice("Bild konnte nicht angehängt werden.")
+                }
+            }
+        },
+        onNotice = onNotice,
+    )
+
+    val saveZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
-            val content = onExportText()
+            val zipFile = onPrepareZipFile()
             context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                out.write(content.toByteArray(Charsets.UTF_8))
+                FileInputStream(zipFile).use { inputStream -> inputStream.copyTo(out) }
                 out.flush()
             } ?: error("Ziel konnte nicht geöffnet werden.")
         }.onSuccess {
-            onNotice("Notizen als Textdatei gespeichert.")
+            onNotice("Hausmeister-Paket (.zip) gespeichert.")
         }.onFailure {
-            onNotice("Textdatei konnte nicht gespeichert werden.")
+            onNotice("ZIP-Paket konnte nicht gespeichert werden.")
         }
     }
 
-    val shareNotes: () -> Unit = {
+    val shareZip: () -> Unit = {
         runCatching {
-            val file = onPrepareExportFile()
+            val zipFile = onPrepareZipFile()
             val uri = FileProvider.getUriForFile(
                 context,
                 "${BuildConfig.APPLICATION_ID}.fileprovider",
-                file,
+                zipFile,
             )
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
+                type = "application/zip"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "LeafLover Hausmeister-Notizen")
-                putExtra(Intent.EXTRA_TEXT, onExportText())
+                putExtra(Intent.EXTRA_SUBJECT, "LeafLover Hausmeister-Paket (.zip)")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    "LeafLover Hausmeister-Notizen (${entries.size}), Troubles-Log ($troublesCount) & Screenshots im ZIP.",
+                )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, "Hausmeister-Notizen teilen"))
+            context.startActivity(Intent.createChooser(intent, "Hausmeister-ZIP teilen"))
         }.onFailure {
             onNotice("Teilen ist auf diesem Gerät nicht verfügbar.")
         }
     }
 
-    val canSend = input.isNotBlank()
+    val canSend = input.isNotBlank() || pendingAttachments.isNotEmpty()
+    val submitNote: () -> Unit = {
+        if (canSend) {
+            onAddNote(originScreen, input, pendingAttachments.toList())
+            input = ""
+            pendingAttachments.clear()
+        }
+    }
 
     Column(
         modifier = modifier
@@ -176,14 +213,14 @@ fun HausmeisterScreen(
         ) {
             CircleIconButton(
                 icon = Icons.Outlined.Share,
-                onClick = shareNotes,
-                contentDescription = "Notizen teilen",
+                onClick = shareZip,
+                contentDescription = "ZIP-Paket teilen",
             )
             Spacer(Modifier.width(8.dp))
             CircleIconButton(
                 icon = Icons.Outlined.SaveAlt,
-                onClick = { saveDocumentLauncher.launch(HausmeisterStore.TXT_FILE_NAME) },
-                contentDescription = "Als Textdatei speichern",
+                onClick = { saveZipLauncher.launch(HausmeisterStore.ZIP_FILE_NAME) },
+                contentDescription = "Als ZIP speichern",
             )
         }
 
@@ -241,12 +278,12 @@ fun HausmeisterScreen(
                     .weight(1f),
             ) {
                 if (entries.isEmpty()) {
-                    HausmeisterEmptyState(originScreen = originScreen)
+                    HausmeisterEmptyState(originScreen = originScreen, troublesCount = troublesCount)
                 } else {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 26.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 26.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(entries, key = { it.id }) { entry ->
@@ -275,8 +312,9 @@ fun HausmeisterScreen(
                     .fillMaxWidth()
                     .background(ForestHeader),
             ) {
+                val screenshotTotal = entries.sumOf { it.attachments.size }
                 Text(
-                    text = "${HausmeisterStore.TXT_FILE_NAME} · ${entries.size} ${if (entries.size == 1) "Eintrag" else "Einträge"} · lokal gespeichert",
+                    text = "ZIP: ${entries.size} Notizen · $screenshotTotal Screenshots · $troublesCount Troubles",
                     color = Sage,
                     fontSize = 10.sp,
                     lineHeight = 12.sp,
@@ -285,6 +323,40 @@ fun HausmeisterScreen(
                         .fillMaxWidth()
                         .padding(top = 4.dp, bottom = 2.dp),
                 )
+                if (pendingAttachments.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        pendingAttachments.forEachIndexed { idx, path ->
+                            Box(modifier = Modifier.size(56.dp)) {
+                                ChatPhoto(
+                                    photoKey = path,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(1.dp, Gold, RoundedCornerShape(10.dp)),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 4.dp, y = (-4).dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(ForestSurface, CircleShape)
+                                        .border(1.dp, ForestCardBorder, CircleShape)
+                                        .clickable { pendingAttachments.removeAt(idx) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Outlined.Close, "Anhang entfernen", tint = Cream, modifier = Modifier.size(11.dp))
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -292,62 +364,70 @@ fun HausmeisterScreen(
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     val inputShape = RoundedCornerShape(22.dp)
-                    Box(
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 42.dp, max = 120.dp)
+                            .heightIn(min = 44.dp, max = 120.dp)
                             .clip(inputShape)
                             .background(ForestBg, inputShape)
                             .border(1.dp, ForestCardBorder, inputShape)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.CenterStart,
+                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         BasicTextField(
                             value = input,
                             onValueChange = { input = it },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                             textStyle = TextStyle(color = Cream, fontSize = 15.sp, lineHeight = 20.sp),
                             cursorBrush = SolidColor(Gold),
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
                                 imeAction = ImeAction.Send,
                             ),
-                            keyboardActions = KeyboardActions(
-                                onSend = {
-                                    if (canSend) {
-                                        onAddNote(originScreen, input)
-                                        input = ""
-                                    }
-                                },
-                            ),
+                            keyboardActions = KeyboardActions(onSend = { submitNote() }),
                             decorationBox = { inner ->
-                                if (input.isEmpty()) {
-                                    Text(
-                                        text = "Was ist dir aufgefallen? …",
-                                        color = SageDim,
-                                        fontSize = 15.sp,
-                                    )
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (input.isEmpty()) {
+                                        Text(
+                                            text = "Was ist dir aufgefallen? …",
+                                            color = SageDim,
+                                            fontSize = 14.5.sp,
+                                        )
+                                    }
+                                    inner()
                                 }
-                                inner()
                             },
                         )
+                        Spacer(Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable { photoPicker.open() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PhotoCamera,
+                                contentDescription = "Screenshot oder Foto anhängen",
+                                tint = if (pendingAttachments.isNotEmpty()) Gold else Sage.copy(alpha = 0.6f),
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
                     }
                     Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
-                            .background(if (canSend) LeafGreen else ForestSurfaceHigh, CircleShape)
-                            .clickable(enabled = canSend) {
-                                onAddNote(originScreen, input)
-                                input = ""
-                            },
+                            .background(ForestSurfaceHigh, CircleShape)
+                            .border(1.dp, Gold.copy(alpha = if (canSend) 0.72f else 0.5f), CircleShape)
+                            .clickable(enabled = canSend, onClick = submitNote),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.Send,
                             contentDescription = "Notiz speichern",
-                            tint = if (canSend) OnGold else SageDim,
+                            tint = if (canSend) Gold else Gold.copy(alpha = 0.5f),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -399,7 +479,7 @@ fun HausmeisterScreen(
     if (confirmClear) {
         ForestDialog(onDismiss = { confirmClear = false }, title = "Alle Notizen löschen?") {
             Text(
-                text = "Damit werden alle gespeicherten Hausmeister-Notizen aus der Datei entfernt.",
+                text = "Damit werden alle gespeicherten Hausmeister-Notizen und angehängten Screenshots entfernt.",
                 color = Sage,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -428,7 +508,7 @@ fun HausmeisterScreen(
 }
 
 @Composable
-private fun HausmeisterEmptyState(originScreen: String) {
+private fun HausmeisterEmptyState(originScreen: String, troublesCount: Int) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -453,7 +533,7 @@ private fun HausmeisterEmptyState(originScreen: String) {
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "Notizen für den Hausmeister",
+            text = "Notizen & Screenshots",
             color = Cream,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
@@ -461,7 +541,7 @@ private fun HausmeisterEmptyState(originScreen: String) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Schreib hier einfach rein, wenn dir beim Testen ein Fehler, eine Idee oder ein Wunsch auffällt. Der aktuelle Bereich ($originScreen) und die Uhrzeit werden automatisch in einer Textdatei mitgeloggt.",
+            text = "Notiere Fehler, Ideen oder hänge direkt Screenshots an. Bereich ($originScreen), Bilder und das Troubles-Log ($troublesCount) werden zusammen als .zip exportiert.",
             color = Sage,
             fontSize = 13.sp,
             lineHeight = 19.sp,
@@ -469,7 +549,7 @@ private fun HausmeisterEmptyState(originScreen: String) {
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Oben rechts kannst du die Datei jederzeit teilen oder speichern.",
+            text = "Oben rechts kannst du jederzeit das komplette .zip-Paket teilen oder speichern.",
             color = GoldBright,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
@@ -505,17 +585,44 @@ private fun HausmeisterBubble(
                 .widthIn(max = 316.dp)
                 .clip(bubbleShape)
                 .background(ChatUserBubble, bubbleShape)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 13.dp, vertical = 9.dp),
         ) {
+            if (entry.attachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    entry.attachments.forEachIndexed { idx, path ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ChatPhoto(
+                                photoKey = path,
+                                modifier = Modifier
+                                    .size(width = 110.dp, height = 84.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                            )
+                            Text(
+                                text = hausmeisterZipAttachmentRef(entry.id, idx, path).substringAfter("/"),
+                                color = Sage,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
             SelectionContainer {
                 Text(
                     text = entry.text,
                     color = Cream,
                     fontSize = 15.sp,
-                    lineHeight = 21.sp,
+                    lineHeight = 20.sp,
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(5.dp))
             Row(
                 modifier = Modifier.align(Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
@@ -524,7 +631,7 @@ private fun HausmeisterBubble(
                 Text(
                     text = formatChatTime(entry.createdAtEpochMs),
                     color = Sage,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                 )
                 Icon(
                     imageVector = Icons.Outlined.Edit,

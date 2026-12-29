@@ -103,13 +103,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.leaflover.app.data.NewPlantDraft
 import com.leaflover.app.domain.AI_DISCLAIMER
 import com.leaflover.app.domain.SHOP_CATEGORIES
 import com.leaflover.app.domain.plannerEvents
 import com.leaflover.app.domain.shopCategoryByKey
 import com.leaflover.app.domain.willhabenSearchUrl
 import com.leaflover.app.notifications.ReminderNotifications
-import com.leaflover.app.ui.components.AddPlantDialog
 import com.leaflover.app.ui.components.AnchoredOverlay
 import com.leaflover.app.ui.components.AnchoredOverlayHost
 import com.leaflover.app.ui.components.AppBottomBar
@@ -122,6 +122,7 @@ import com.leaflover.app.ui.components.MarketSearchDialog
 import com.leaflover.app.ui.components.NewEntryDialog
 import com.leaflover.app.ui.components.RemindersDialog
 import com.leaflover.app.ui.components.SharedMainHeader
+import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.findActivity
 import com.leaflover.app.ui.openExternalUrl
 import com.leaflover.app.ui.screens.BackroomLoginDialog
@@ -180,10 +181,13 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     val suppliers by viewModel.suppliers.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val hausmeisterEntries by viewModel.hausmeisterEntries.collectAsStateWithLifecycle()
+    val troublesEntries by viewModel.troublesEntries.collectAsStateWithLifecycle()
     val backroomConfig by viewModel.backroomConfig.collectAsStateWithLifecycle()
     val backroomTrainerChat by viewModel.backroomTrainerChat.collectAsStateWithLifecycle()
     val scraperState by viewModel.scraperState.collectAsStateWithLifecycle()
     val trainerBusy by viewModel.trainerBusy.collectAsStateWithLifecycle()
+    val docThinking by viewModel.docThinking.collectAsStateWithLifecycle()
+    val plantChatThinkingId by viewModel.plantChatThinkingId.collectAsStateWithLifecycle()
 
     val activeTheme = remember(uiState.settings.themeKey) {
         AppThemeId.fromKey(uiState.settings.themeKey)
@@ -235,11 +239,11 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
             if (granted) viewModel.rescheduleReminders()
         }
 
-        val docPhotoPicker = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.PickVisualMedia(),
-        ) { uri ->
-            if (uri != null) viewModel.attachPhoto(uri)
-        }
+        val docPhotoPicker = rememberPhotoSourceController(
+            title = "Foto für Plant Doc",
+            onPicked = viewModel::attachPhoto,
+            onNotice = viewModel::postEvent,
+        )
 
         LaunchedEffect(Unit) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -300,7 +304,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         }
 
         val detailPlant = detailPlantId?.let { id -> uiState.plants.firstOrNull { it.id == id } }
-        val showingMainTabs = !backroomOpen && !hausmeisterOpen && !settingsOpen && detailPlant == null
+        val showingMainTabs = !backroomOpen && !hausmeisterOpen && !settingsOpen && !showAddPlant && detailPlant == null
 
         LaunchedEffect(showingMainTabs, selectedTab) {
             if (showingMainTabs && pagerState.currentPage != selectedTab.ordinal && !isPagerDragged) {
@@ -316,6 +320,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         val imeVisible = WindowInsets.isImeVisible
 
         val currentScreenLabel = when {
+            showAddPlant -> "Neue Pflanze"
             backroomOpen -> "Backroom"
             settingsOpen -> "Einstellungen"
             detailPlant != null && editing -> "Bearbeiten: ${detailPlant.nickname}"
@@ -360,8 +365,9 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
             val pressedTwice = now - lastBackPressMs < BACK_EXIT_WINDOW_MS
             lastBackPressMs = now
             when {
-                backroomOpen -> backroomOpen = false
                 hausmeisterOpen -> hausmeisterOpen = false
+                backroomOpen -> backroomOpen = false
+                showAddPlant -> showAddPlant = false
                 settingsOpen -> settingsOpen = false
                 editing -> editing = false
                 plantChatOpen -> plantChatOpen = false
@@ -447,7 +453,22 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                         },
                         LocalShowHausmeister provides backroomConfig.showHausmeisterButton,
                     ) {
-                        if (backroomOpen) {
+                        if (hausmeisterOpen) {
+                            HausmeisterScreen(
+                                originScreen = hausmeisterOrigin,
+                                entries = hausmeisterEntries,
+                                troublesCount = troublesEntries.size,
+                                onAddNote = viewModel::addHausmeisterNote,
+                                onImportScreenshot = viewModel::importHausmeisterScreenshot,
+                                onUpdateNote = viewModel::updateHausmeisterNote,
+                                onDeleteNote = viewModel::deleteHausmeisterNote,
+                                onClearAll = viewModel::clearHausmeisterNotes,
+                                onPrepareZipFile = viewModel::hausmeisterExportZip,
+                                onNotice = viewModel::postEvent,
+                                onBack = { hausmeisterOpen = false },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (backroomOpen) {
                             BackroomScreen(
                                 products = products,
                                 suppliers = suppliers,
@@ -460,6 +481,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 apiConnection = apiConnection,
                                 plantCount = uiState.plants.size,
                                 messageCount = uiState.messages.size,
+                                troublesCount = troublesEntries.size,
                                 onAddProduct = viewModel::addProduct,
                                 onUpdateProduct = viewModel::updateProduct,
                                 onDeleteProduct = viewModel::deleteProduct,
@@ -467,15 +489,22 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 onResetCatalog = viewModel::resetCatalogToBundled,
                                 onTriggerScraper = viewModel::triggerLiveScraper,
                                 onAddSupplier = viewModel::addSupplier,
+                                onUpdateSupplier = viewModel::updateSupplier,
                                 onDeleteSupplier = viewModel::deleteSupplier,
                                 onAddCategory = viewModel::addCategory,
                                 onDeleteCategory = viewModel::deleteCategory,
                                 onUpdateConfig = viewModel::updateBackroomConfig,
                                 onAddSkill = viewModel::addLearnedSkill,
+                                onUpdateSkill = viewModel::updateLearnedSkill,
                                 onToggleSkill = viewModel::toggleLearnedSkill,
                                 onDeleteSkill = viewModel::deleteLearnedSkill,
                                 onSendTrainerMessage = viewModel::sendBackroomTrainerMessage,
                                 onClearTrainerChat = viewModel::clearBackroomTrainerChat,
+                                onClearTroubles = viewModel::clearTroubles,
+                                onOpenHausmeister = { origin ->
+                                    hausmeisterOrigin = origin
+                                    hausmeisterOpen = true
+                                },
                                 onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
                                 onCheckGemini = { viewModel.checkGeminiConnection(silent = false) },
                                 onSetGeminiModel = viewModel::setGeminiModelOverride,
@@ -484,21 +513,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 onRestoreDemoData = viewModel::restoreDemoData,
                                 onClearAllData = viewModel::clearAllData,
                                 onOpenUrl = openShopUrl,
-                                onClose = { backroomOpen = false },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else if (hausmeisterOpen) {
-                            HausmeisterScreen(
-                                originScreen = hausmeisterOrigin,
-                                entries = hausmeisterEntries,
-                                onAddNote = viewModel::addHausmeisterNote,
-                                onUpdateNote = viewModel::updateHausmeisterNote,
-                                onDeleteNote = viewModel::deleteHausmeisterNote,
-                                onClearAll = viewModel::clearHausmeisterNotes,
-                                onPrepareExportFile = viewModel::hausmeisterExportFile,
-                                onExportText = viewModel::hausmeisterExportText,
                                 onNotice = viewModel::postEvent,
-                                onBack = { hausmeisterOpen = false },
+                                onClose = { backroomOpen = false },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (settingsOpen) {
@@ -509,6 +525,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 messageCount = uiState.messages.size,
                                 hideSensitiveSettings = backroomConfig.hideApiKeyInUserSettings,
                                 onSelectTheme = viewModel::setThemeKey,
+                                onSelectWateringDays = viewModel::setPreferredWateringDays,
                                 onAiEnabledChange = viewModel::setAiEnabled,
                                 onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
                                 onCheckGemini = { viewModel.checkGeminiConnection(silent = false) },
@@ -517,6 +534,41 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 onSendTestNotification = viewModel::sendTestNotification,
                                 onRescheduleReminders = viewModel::rescheduleReminders,
                                 onBack = { settingsOpen = false },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (showAddPlant) {
+                            // Unified Create & Edit screen with automatic Doc care + toxicity suggestions!
+                            PlantEditScreen(
+                                plant = null,
+                                otherNames = uiState.plants.map { it.nickname.lowercase() }.toSet(),
+                                onBack = { showAddPlant = false },
+                                onSave = { edit ->
+                                    viewModel.addPlant(
+                                        NewPlantDraft(
+                                            nickname = edit.nickname,
+                                            scientificName = edit.scientificName,
+                                            germanName = edit.germanName,
+                                            room = edit.room,
+                                            waterAmountMl = edit.waterAmountMl,
+                                            waterIntervalDays = edit.waterIntervalDays,
+                                            potType = edit.potType,
+                                            toxicToPets = edit.toxicToPets,
+                                            imageRes = edit.imageRes,
+                                            heroImageRes = edit.heroImageRes,
+                                            light = edit.light,
+                                            substrate = edit.substrate,
+                                            fertilizeDays = edit.fertilizeDays,
+                                            potSizeCm = edit.potSizeCm,
+                                            leafCount = edit.leafCount,
+                                            leafSizeCm = edit.leafSizeCm,
+                                        ),
+                                    )
+                                    showAddPlant = false
+                                },
+                                onDelete = null,
+                                onImportPhoto = viewModel::importPlantPhoto,
+                                onSuggestCare = viewModel::suggestCare,
+                                onNotice = viewModel::postEvent,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (detailPlant != null && editing) {
@@ -542,6 +594,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             PlantChatScreen(
                                 plant = detailPlant,
                                 messages = uiState.messages,
+                                isThinking = plantChatThinkingId == detailPlant.id,
                                 pendingPhotoPath = pendingPhotoPath,
                                 onBack = { plantChatOpen = false },
                                 onSendMessage = { viewModel.sendMessage(it, detailPlant.id) },
@@ -549,13 +602,17 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 onClearPendingPhoto = viewModel::clearPendingPhoto,
                                 onOpenProduct = openShopCategory,
                                 onOpenUrl = openShopUrl,
+                                onNotice = viewModel::postEvent,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (detailPlant != null) {
                             PlantDetailScreen(
                                 plant = detailPlant,
+                                allPlants = uiState.plants,
                                 todayEpochDay = uiState.todayEpochDay,
+                                preferredWateringDays = uiState.settings.preferredWateringDays,
                                 onBack = { detailPlantId = null },
+                                onOpenPlant = { targetId -> detailPlantId = targetId },
                                 onOpenChat = { plantChatOpen = true },
                                 onOpenWaterPicker = { plant, bounds ->
                                     anchoredOverlay = AnchoredOverlay.WaterAmount(
@@ -605,6 +662,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                                 plants = uiState.plants,
                                                 reminders = uiState.reminders,
                                                 events = plannerEvents,
+                                                vacations = uiState.vacations,
+                                                preferredWateringDays = uiState.settings.preferredWateringDays,
                                                 todayEpochDay = uiState.todayEpochDay,
                                                 selectedDayEpochDay = plannerSelectedDay,
                                                 onSelectDay = { plannerSelectedDay = it },
@@ -630,6 +689,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                             MainTab.DOC -> DocScreen(
                                                 plants = uiState.plants,
                                                 messages = uiState.messages,
+                                                isThinking = docThinking,
                                                 onPickPrompt = { docInput = it },
                                                 onOpenProduct = openShopCategory,
                                                 onOpenUrl = openShopUrl,
@@ -657,11 +717,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                         docInput = docInput,
                                         onDocInputChange = { docInput = it },
                                         pendingPhotoPath = pendingPhotoPath,
-                                        onPickDocPhoto = {
-                                            docPhotoPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                            )
-                                        },
+                                        onPickDocPhoto = { docPhotoPicker.open() },
                                         onClearPendingPhoto = viewModel::clearPendingPhoto,
                                         onSendDoc = {
                                             if (docInput.isNotBlank() || pendingPhotoPath != null) {
@@ -715,16 +771,6 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                 onOpen = {
                     showPlantSearch = false
                     detailPlantId = it
-                },
-            )
-        }
-
-        if (showAddPlant) {
-            AddPlantDialog(
-                onDismiss = { showAddPlant = false },
-                onAdd = {
-                    viewModel.addPlant(it)
-                    showAddPlant = false
                 },
             )
         }
@@ -983,11 +1029,12 @@ private fun MainTabFloatingOverlay(
                     },
             )
 
-            // Stationary morphing bottom button using the same refined dark/gold-border scheme across all tabs (including Send).
+            // Stationary morphing bottom button ALWAYS matching the exact floating Lupe look
+            // (ForestSurfaceHigh + Gold border + Gold icon) across all 4 tabs including Send!
             val bottomEnabled = selectedTab != MainTab.DOC || docCanSend
             val bottomBg = ForestSurfaceHigh
-            val bottomBorder = if (bottomEnabled) Gold.copy(alpha = 0.6f) else ForestCardBorder
-            val bottomTint = if (bottomEnabled) Gold else SageDim
+            val bottomBorder = Gold.copy(alpha = if (bottomEnabled) 0.65f else 0.55f)
+            val bottomTint = if (bottomEnabled) Gold else Gold.copy(alpha = 0.62f)
 
             Box(
                 modifier = Modifier

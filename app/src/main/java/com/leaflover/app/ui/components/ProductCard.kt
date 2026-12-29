@@ -69,7 +69,7 @@ fun ProductCard(
     ForestCard(
         modifier = modifier.fillMaxWidth(),
         onClick = { onOpen(product.url) },
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = PaddingValues(10.dp),
         shape = RoundedCornerShape(18.dp),
     ) {
         if (!aiReason.isNullOrBlank()) {
@@ -99,8 +99,8 @@ fun ProductCard(
                 )
             }
         }
-        Row(verticalAlignment = Alignment.Top) {
-            ProductThumbnail(product = product, size = 70.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProductThumbnail(product = product, size = 94.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(

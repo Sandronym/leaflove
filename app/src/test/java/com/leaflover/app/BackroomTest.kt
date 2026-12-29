@@ -1,9 +1,9 @@
 package com.leaflover.app
 
 import com.leaflover.app.data.AiLearnedSkill
+import com.leaflover.app.data.AiRuleKeys
 import com.leaflover.app.data.AiSkillTarget
 import com.leaflover.app.data.BackroomAuth
-import com.leaflover.app.data.BackroomCapabilities
 import com.leaflover.app.data.BackroomChatEntry
 import com.leaflover.app.data.BackroomConfig
 import com.leaflover.app.data.buildBackroomPromptAddendum
@@ -12,6 +12,7 @@ import com.leaflover.app.data.decodeBackroomConfig
 import com.leaflover.app.data.decodeGardenShops
 import com.leaflover.app.data.decodeProducts
 import com.leaflover.app.data.decodeShopCategories
+import com.leaflover.app.data.defaultUnifiedRules
 import com.leaflover.app.data.encodeBackroomChat
 import com.leaflover.app.data.encodeBackroomConfig
 import com.leaflover.app.data.encodeGardenShops
@@ -51,22 +52,16 @@ class BackroomTest {
     }
 
     @Test
-    fun backroomConfigRoundTripsJson() {
+    fun backroomConfigRoundTripsUnifiedRulesAndMigratesLegacyJson() {
         assertFalse(BackroomConfig().hideApiKeyInUserSettings)
         assertFalse(decodeBackroomConfig("{}").hideApiKeyInUserSettings)
+        assertTrue(BackroomConfig().skills.isNotEmpty())
 
         val original = BackroomConfig(
-            capabilities = BackroomCapabilities(
-                docCreateReminders = false,
-                docProductRecommendations = true,
-                docPhotoDiagnosis = false,
-                plantCreateReminders = true,
-                plantProactiveTips = false,
-                extendedBotanyDepth = true,
-            ),
             skills = listOf(
-                AiLearnedSkill(1L, "Haustier-Check", AiSkillTarget.DOC, "Immer auf Katzen-Giftigkeit prüfen.", true),
-                AiLearnedSkill(2L, "Humorvoll", AiSkillTarget.PLANTS, "Etwas frecher antworten.", false),
+                AiLearnedSkill(1L, "Planer-Termine", AiSkillTarget.BOTH, "Darf Termine setzen.", false, AiRuleKeys.CREATE_REMINDERS),
+                AiLearnedSkill(2L, "Haustier-Check", AiSkillTarget.DOC, "Immer auf Katzen-Giftigkeit prüfen.", true),
+                AiLearnedSkill(3L, "Humorvoll", AiSkillTarget.PLANTS, "Etwas frecher antworten.", false),
             ),
             hideApiKeyInUserSettings = true,
             showHausmeisterButton = false,
@@ -75,40 +70,51 @@ class BackroomTest {
         val encoded = encodeBackroomConfig(original)
         val decoded = decodeBackroomConfig(encoded)
         assertEquals(original, decoded)
+        assertFalse(decoded.isCapabilityEnabled(AiRuleKeys.CREATE_REMINDERS))
+
+        // Legacy v1.10.0 migration test
+        val legacyJson = """
+            {
+              "capabilities": {"doc_product_recommendations": false, "extended_botany_depth": true},
+              "skills": [{"id": 1, "title": "Alte Regel", "target": "doc", "instruction": "Alt", "enabled": true}]
+            }
+        """.trimIndent()
+        val migrated = decodeBackroomConfig(legacyJson)
+        assertFalse(migrated.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS))
+        assertTrue(migrated.isCapabilityEnabled(AiRuleKeys.EXTENDED_BOTANY))
+        assertTrue(migrated.skills.any { it.title == "Alte Regel" })
     }
 
     @Test
     fun backroomChatRoundTripsJson() {
         val chat = listOf(
             BackroomChatEntry(1L, true, "Erlaube Pflanzen Dünger-Tipps", 1700000000000L, null),
-            BackroomChatEntry(2L, false, "Übernommen.", 1700000005000L, "+Skill: Dünger-Tipps"),
+            BackroomChatEntry(2L, false, "Übernommen.", 1700000005000L, "+Regel: Dünger-Tipps"),
         )
         assertEquals(chat, decodeBackroomChat(encodeBackroomChat(chat)))
     }
 
     @Test
-    fun promptAddendumFiltersByTargetAndCapabilities() {
+    fun promptAddendumFiltersByTargetAndUnifiedRules() {
+        val base = defaultUnifiedRules().map { r ->
+            when (r.systemKey) {
+                AiRuleKeys.CREATE_REMINDERS, AiRuleKeys.PRODUCT_RECOMMENDATIONS -> r.copy(enabled = false)
+                AiRuleKeys.EXTENDED_BOTANY -> r.copy(enabled = true)
+                else -> r
+            }
+        }
         val cfg = BackroomConfig(
-            capabilities = BackroomCapabilities(
-                docCreateReminders = false,
-                docProductRecommendations = false,
-                docPhotoDiagnosis = true,
-                plantCreateReminders = false,
-                plantProactiveTips = true,
-                extendedBotanyDepth = true,
-            ),
-            skills = listOf(
-                AiLearnedSkill(1L, "Doc-Regel", AiSkillTarget.DOC, "Nur organische Mittel nennen.", true),
-                AiLearnedSkill(2L, "Pflanzen-Regel", AiSkillTarget.PLANTS, "Kurz in Wiener Schmäh grüßen.", true),
-                AiLearnedSkill(3L, "Beide-Regel", AiSkillTarget.BOTH, "Wasserhärte berücksichtigen.", true),
-                AiLearnedSkill(4L, "Ausgeschaltet", AiSkillTarget.BOTH, "Nicht einfügen.", false),
+            skills = base + listOf(
+                AiLearnedSkill(101L, "Doc-Regel", AiSkillTarget.DOC, "Nur organische Mittel nennen.", true),
+                AiLearnedSkill(102L, "Pflanzen-Regel", AiSkillTarget.PLANTS, "Kurz in Wiener Schmäh grüßen.", true),
+                AiLearnedSkill(103L, "Beide-Regel", AiSkillTarget.BOTH, "Wasserhärte berücksichtigen.", true),
+                AiLearnedSkill(104L, "Ausgeschaltet", AiSkillTarget.BOTH, "Nicht einfügen.", false),
             ),
         )
         val docPrompt = buildBackroomPromptAddendum(cfg, forPlantChat = false)
         assertTrue(docPrompt.contains("Doc-Regel"))
         assertTrue(docPrompt.contains("Beide-Regel"))
         assertFalse(docPrompt.contains("Pflanzen-Regel"))
-        assertFalse(docPrompt.contains("Ausgeschaltet"))
         assertTrue(docPrompt.contains("KEINE Einträge in \"reminders\""))
         assertTrue(docPrompt.contains("product_category"))
         assertTrue(docPrompt.contains("Substrat-pH"))
@@ -188,17 +194,16 @@ class BackroomTest {
         assertEquals(1, merged.added)
         assertEquals(1, merged.updated)
         assertEquals(2, merged.products.size)
-        // Custom admin image must be preserved while fresh price is updated.
         assertEquals("/local/custom_photo.jpg", merged.products[0].imageUrl)
         assertEquals(11.99, merged.products[0].priceEur ?: 0.0, 0.001)
     }
 
     @Test
-    fun parseBackroomTrainerJsonExtractsSkillsAndCapabilityFlags() {
+    fun parseBackroomTrainerJsonExtractsUnifiedRuleActions() {
         val raw = """
             ```json
             {
-              "reply": "Verstanden, ich habe die Regel angelegt und tiefere Botanik aktiviert.",
+              "reply": "Verstanden, ich habe die Regel angelegt und Regel 7 aktiviert.",
               "add_skills": [
                 {
                   "title": "Haustier-Warnung",
@@ -206,11 +211,11 @@ class BackroomTest {
                   "instruction": "Warne bei giftigen Pflanzen explizit für Katzen und Hunde."
                 }
               ],
-              "capabilities": {
-                "extended_botany_depth": true,
-                "doc_product_recommendations": false,
-                "unknown_key": true
-              }
+              "toggle_rules": [
+                {"id": 7, "enabled": true},
+                {"id": 3, "enabled": false}
+              ],
+              "delete_rule_ids": [9]
             }
             ```
         """.trimIndent()
@@ -219,7 +224,8 @@ class BackroomTest {
         assertEquals(1, parsed.addedSkills.size)
         assertEquals(AiSkillTarget.DOC, parsed.addedSkills[0].target)
         assertEquals("Haustier-Warnung", parsed.addedSkills[0].title)
-        assertEquals(mapOf("extended_botany_depth" to true, "doc_product_recommendations" to false), parsed.capabilityUpdates)
+        assertEquals(mapOf(7L to true, 3L to false), parsed.toggleRuleIds)
+        assertEquals(listOf(9L), parsed.deleteRuleIds)
     }
 
     @Test

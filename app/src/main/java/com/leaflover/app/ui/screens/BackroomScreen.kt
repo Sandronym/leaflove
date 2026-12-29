@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
@@ -100,6 +101,7 @@ import com.leaflover.app.domain.GardenShop
 import com.leaflover.app.domain.ShopCategory
 import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.ui.components.ProductThumbnail
+import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.openExternalUrl
 import com.leaflover.app.ui.theme.IndustrialColors
 import kotlinx.coroutines.launch
@@ -292,6 +294,7 @@ fun BackroomScreen(
     apiConnection: ApiConnectionState,
     plantCount: Int,
     messageCount: Int,
+    troublesCount: Int,
     onAddProduct: (ShopProduct) -> Unit,
     onUpdateProduct: (String, ShopProduct) -> Unit,
     onDeleteProduct: (String) -> Unit,
@@ -299,15 +302,19 @@ fun BackroomScreen(
     onResetCatalog: () -> Unit,
     onTriggerScraper: (GardenShop?, ShopCategory?) -> Unit,
     onAddSupplier: (String, String, String, String) -> Unit,
+    onUpdateSupplier: (String, String, String, String, String) -> Unit,
     onDeleteSupplier: (String) -> Unit,
     onAddCategory: (String, String, String) -> Unit,
     onDeleteCategory: (String) -> Unit,
     onUpdateConfig: ((BackroomConfig) -> BackroomConfig) -> Unit,
     onAddSkill: (String, AiSkillTarget, String) -> Unit,
+    onUpdateSkill: (Long, String, AiSkillTarget, String) -> Unit,
     onToggleSkill: (Long, Boolean) -> Unit,
     onDeleteSkill: (Long) -> Unit,
     onSendTrainerMessage: (String) -> Unit,
     onClearTrainerChat: () -> Unit,
+    onClearTroubles: () -> Unit,
+    onOpenHausmeister: (String) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
     onCheckGemini: () -> Unit,
     onSetGeminiModel: (String) -> Unit,
@@ -316,34 +323,39 @@ fun BackroomScreen(
     onRestoreDemoData: () -> Unit,
     onClearAllData: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onNotice: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var activeTab by rememberSaveable { mutableStateOf(BackroomTab.PRODUCTS) }
     val scope = rememberCoroutineScope()
 
-    // Quick image replacement directly from any product row.
+    // Quick image replacement directly from any product row (Camera + Gallery).
     var quickImageTarget by remember { mutableStateOf<ShopProduct?>(null) }
-    val quickImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        val target = quickImageTarget
-        quickImageTarget = null
-        if (uri != null && target != null) {
-            scope.launch {
-                val path = onImportProductImage(uri)
-                if (path != null) {
-                    onUpdateProduct(target.url, target.copy(imageUrl = path))
+    val quickImagePicker = rememberPhotoSourceController(
+        title = "Produktfoto ersetzen",
+        onPicked = { uri ->
+            val target = quickImageTarget
+            quickImageTarget = null
+            if (target != null) {
+                scope.launch {
+                    val path = onImportProductImage(uri)
+                    if (path != null) {
+                        onUpdateProduct(target.url, target.copy(imageUrl = path))
+                    }
                 }
             }
-        }
-    }
+        },
+        onNotice = onNotice,
+    )
 
     var editingProduct by remember { mutableStateOf<ShopProduct?>(null) }
     var creatingProduct by remember { mutableStateOf(false) }
     var showAddSupplier by remember { mutableStateOf(false) }
+    var editingSupplier by remember { mutableStateOf<GardenShop?>(null) }
     var showAddCategory by remember { mutableStateOf(false) }
     var showAddSkill by remember { mutableStateOf(false) }
+    var editingSkill by remember { mutableStateOf<AiLearnedSkill?>(null) }
     var confirmResetCatalog by remember { mutableStateOf(false) }
     var confirmRestoreDemo by remember { mutableStateOf(false) }
     var confirmClearAll by remember { mutableStateOf(false) }
@@ -359,7 +371,7 @@ fun BackroomScreen(
     ) {
         HazardStripeBar(height = 6.dp)
 
-        // Industrial Console Header
+        // Industrial Console Header with Hausmeister button directly left of EXIT.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -384,7 +396,7 @@ fun BackroomScreen(
                     letterSpacing = 1.sp,
                 )
                 Text(
-                    text = "v${BuildConfig.VERSION_NAME} · ${products.size} ART · ${suppliers.size} SHOPS · ${config.skills.count { it.enabled }} SKILLS",
+                    text = "v${BuildConfig.VERSION_NAME} · ${products.size} ART · ${suppliers.size} SHOPS · ${config.skills.count { it.enabled }} REGELN",
                     color = IndustrialColors.TextMuted,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
@@ -392,6 +404,24 @@ fun BackroomScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(IndustrialColors.PanelHigh)
+                    .border(1.dp, IndustrialColors.Amber.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                    .clickable { onOpenHausmeister("Backroom: ${activeTab.label}") }
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Handyman,
+                    contentDescription = "Hausmeister im Backroom",
+                    tint = IndustrialColors.AmberBright,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(Modifier.width(7.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
@@ -481,9 +511,7 @@ fun BackroomScreen(
                     onEditProduct = { editingProduct = it },
                     onPickImageForProduct = { product ->
                         quickImageTarget = product
-                        quickImagePicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
+                        quickImagePicker.open()
                     },
                     onDeleteProduct = onDeleteProduct,
                     onOpenUrl = onOpenUrl,
@@ -494,6 +522,7 @@ fun BackroomScreen(
                     categories = categories,
                     scraperRunning = scraperState.running,
                     onAddSupplierClick = { showAddSupplier = true },
+                    onEditSupplierClick = { editingSupplier = it },
                     onDeleteSupplier = onDeleteSupplier,
                     onScrapeSupplier = { onTriggerScraper(it, null) },
                     onAddCategoryClick = { showAddCategory = true },
@@ -506,8 +535,8 @@ fun BackroomScreen(
                     trainerChat = trainerChat,
                     trainerBusy = trainerBusy,
                     apiConnected = apiConnection.connected,
-                    onUpdateConfig = onUpdateConfig,
                     onAddSkillClick = { showAddSkill = true },
+                    onEditSkillClick = { editingSkill = it },
                     onToggleSkill = onToggleSkill,
                     onDeleteSkill = onDeleteSkill,
                     onSendMessage = onSendTrainerMessage,
@@ -520,10 +549,12 @@ fun BackroomScreen(
                     config = config,
                     plantCount = plantCount,
                     messageCount = messageCount,
+                    troublesCount = troublesCount,
                     onSaveGeminiApiKey = onSaveGeminiApiKey,
                     onCheckGemini = onCheckGemini,
                     onSetGeminiModel = onSetGeminiModel,
                     onUpdateConfig = onUpdateConfig,
+                    onClearTroubles = onClearTroubles,
                     onClearImageCache = onClearImageCache,
                     onResetCatalogClick = { confirmResetCatalog = true },
                     onUpdatePassword = onUpdatePassword,
@@ -540,6 +571,7 @@ fun BackroomScreen(
             suppliers = suppliers,
             categories = categories,
             onImportImage = onImportProductImage,
+            onNotice = onNotice,
             onDismiss = {
                 creatingProduct = false
                 editingProduct = null
@@ -557,12 +589,22 @@ fun BackroomScreen(
         )
     }
 
-    if (showAddSupplier) {
-        AddSupplierDialog(
-            onDismiss = { showAddSupplier = false },
-            onAdd = { name, domain, tagline, tpl ->
-                onAddSupplier(name, domain, tagline, tpl)
+    if (showAddSupplier || editingSupplier != null) {
+        val initialShop = editingSupplier
+        SupplierEditorDialog(
+            initial = initialShop,
+            onDismiss = {
                 showAddSupplier = false
+                editingSupplier = null
+            },
+            onSave = { name, domain, tagline, tpl ->
+                if (initialShop == null) {
+                    onAddSupplier(name, domain, tagline, tpl)
+                } else {
+                    onUpdateSupplier(initialShop.key, name, domain, tagline, tpl)
+                }
+                showAddSupplier = false
+                editingSupplier = null
             },
         )
     }
@@ -577,12 +619,22 @@ fun BackroomScreen(
         )
     }
 
-    if (showAddSkill) {
-        AddSkillDialog(
-            onDismiss = { showAddSkill = false },
-            onAdd = { title, target, instruction ->
-                onAddSkill(title, target, instruction)
+    if (showAddSkill || editingSkill != null) {
+        val initialSkill = editingSkill
+        RuleEditorDialog(
+            initial = initialSkill,
+            onDismiss = {
                 showAddSkill = false
+                editingSkill = null
+            },
+            onSave = { title, target, instruction ->
+                if (initialSkill == null) {
+                    onAddSkill(title, target, instruction)
+                } else {
+                    onUpdateSkill(initialSkill.id, title, target, instruction)
+                }
+                showAddSkill = false
+                editingSkill = null
             },
         )
     }
@@ -890,6 +942,7 @@ private fun BackroomCatalogTab(
     categories: List<ShopCategory>,
     scraperRunning: Boolean,
     onAddSupplierClick: () -> Unit,
+    onEditSupplierClick: (GardenShop) -> Unit,
     onDeleteSupplier: (String) -> Unit,
     onScrapeSupplier: (GardenShop) -> Unit,
     onAddCategoryClick: () -> Unit,
@@ -937,14 +990,21 @@ private fun BackroomCatalogTab(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
+                    IndustrialIconBtn(
+                        icon = Icons.Outlined.Edit,
+                        desc = "${shop.name} bearbeiten",
+                        tint = IndustrialColors.AmberBright,
+                        onClick = { onEditSupplierClick(shop) },
+                    )
+                    Spacer(Modifier.width(5.dp))
                     IndustrialIconBtn(
                         icon = Icons.Outlined.Refresh,
                         desc = "${shop.name} scrapen",
                         tint = if (scraperRunning) IndustrialColors.TextDim else IndustrialColors.Amber,
                         onClick = { if (!scraperRunning) onScrapeSupplier(shop) },
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     IndustrialIconBtn(
                         icon = Icons.Outlined.DeleteOutline,
                         desc = "Lieferant entfernen",
@@ -1010,15 +1070,14 @@ private fun BackroomTrainerTab(
     trainerChat: List<BackroomChatEntry>,
     trainerBusy: Boolean,
     apiConnected: Boolean,
-    onUpdateConfig: ((BackroomConfig) -> BackroomConfig) -> Unit,
     onAddSkillClick: () -> Unit,
+    onEditSkillClick: (AiLearnedSkill) -> Unit,
     onToggleSkill: (Long, Boolean) -> Unit,
     onDeleteSkill: (Long) -> Unit,
     onSendMessage: (String) -> Unit,
     onClearChat: () -> Unit,
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
-    val caps = config.capabilities
 
     Column(
         modifier = Modifier
@@ -1027,58 +1086,14 @@ private fun BackroomTrainerTab(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        IndustrialPanel(title = "KI-BERECHTIGUNGEN (DOC & PFLANZEN)") {
-            IndustrialToggleRow(
-                title = "Doc: Planer-Termine anlegen",
-                subtitle = "PlantDoc darf Behandlungen & Erinnerungen direkt im Planer speichern.",
-                checked = caps.docCreateReminders,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(capabilities = it.capabilities.copy(docCreateReminders = v)) } },
-            )
-            HorizontalDivider(color = IndustrialColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
-            IndustrialToggleRow(
-                title = "Doc: Produktempfehlungen zeigen",
-                subtitle = "Zeigt passende Market-Artikel direkt unter PlantDoc-Diagnosen.",
-                checked = caps.docProductRecommendations,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(capabilities = it.capabilities.copy(docProductRecommendations = v)) } },
-            )
-            HorizontalDivider(color = IndustrialColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
-            IndustrialToggleRow(
-                title = "Doc: Foto-Diagnose & Health-Cards",
-                subtitle = "Erzeugt strukturierte Diagnose-Karten bei Krankheits- und Fotofällen.",
-                checked = caps.docPhotoDiagnosis,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(capabilities = it.capabilities.copy(docPhotoDiagnosis = v)) } },
-            )
-            HorizontalDivider(color = IndustrialColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
-            IndustrialToggleRow(
-                title = "Pflanzen: Termine & Erinnerungen",
-                subtitle = "Pflanzen dürfen im Einzelchat saisonale Planer-Termine setzen.",
-                checked = caps.plantCreateReminders,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(capabilities = it.capabilities.copy(plantCreateReminders = v)) } },
-            )
-            HorizontalDivider(color = IndustrialColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
-            IndustrialToggleRow(
-                title = "Pflanzen: Proaktive Pflegetipps",
-                subtitle = "Pflanzen dürfen aus der Ich-Perspektive eigene Tipps & Wünsche äußern.",
-                checked = caps.plantProactiveTips,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(capabilities = it.capabilities.copy(plantProactiveTips = v)) } },
-            )
-            HorizontalDivider(color = IndustrialColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
-            IndustrialToggleRow(
-                title = "Erweiterte Botanik-Tiefe",
-                subtitle = "Nutzt tiefere Fachinfos (Substrat-pH, Licht-Lux, Luftfeuchte, Schädlingszyklen).",
-                checked = caps.extendedBotanyDepth,
-                onCheckedChange = { v -> onUpdateConfig { it.copy(capabilities = it.capabilities.copy(extendedBotanyDepth = v)) } },
-            )
-        }
-
         IndustrialPanel(
-            title = "ANGELERNNTE FÄHIGKEITEN (${config.skills.size})",
+            title = "REGELN & FÄHIGKEITEN (${config.skills.size})",
             actionLabel = "+ REGEL",
             onAction = onAddSkillClick,
         ) {
             if (config.skills.isEmpty()) {
                 Text(
-                    text = "Noch keine eigenen Fähigkeiten hinterlegt. Unten im Trainer-Chat oder per '+ REGEL' anlernen.",
+                    text = "Noch keine Regeln oder Fähigkeiten aktiv. Lege oben mit '+ REGEL' oder unten im Trainer-Chat welche an.",
                     color = IndustrialColors.TextMuted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -1088,6 +1103,7 @@ private fun BackroomTrainerTab(
                     if (idx > 0) HorizontalDivider(color = IndustrialColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
                     SkillRow(
                         skill = skill,
+                        onEdit = { onEditSkillClick(skill) },
                         onToggle = { onToggleSkill(skill.id, it) },
                         onDelete = { onDeleteSkill(skill.id) },
                     )
@@ -1246,6 +1262,7 @@ private fun BackroomTrainerTab(
 @Composable
 private fun SkillRow(
     skill: AiLearnedSkill,
+    onEdit: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -1289,6 +1306,13 @@ private fun SkillRow(
         IndustrialSwitch(checked = skill.enabled, onCheckedChange = onToggle)
         Spacer(Modifier.width(4.dp))
         IndustrialIconBtn(
+            icon = Icons.Outlined.Edit,
+            desc = "Regel bearbeiten",
+            tint = IndustrialColors.AmberBright,
+            onClick = onEdit,
+        )
+        Spacer(Modifier.width(4.dp))
+        IndustrialIconBtn(
             icon = Icons.Outlined.DeleteOutline,
             desc = "Regel löschen",
             tint = IndustrialColors.AlertRed,
@@ -1304,10 +1328,12 @@ private fun BackroomSystemTab(
     config: BackroomConfig,
     plantCount: Int,
     messageCount: Int,
+    troublesCount: Int,
     onSaveGeminiApiKey: (String) -> Unit,
     onCheckGemini: () -> Unit,
     onSetGeminiModel: (String) -> Unit,
     onUpdateConfig: ((BackroomConfig) -> BackroomConfig) -> Unit,
+    onClearTroubles: () -> Unit,
     onClearImageCache: () -> Unit,
     onResetCatalogClick: () -> Unit,
     onUpdatePassword: (String) -> Unit,
@@ -1481,9 +1507,9 @@ private fun BackroomSystemTab(
             )
         }
 
-        IndustrialPanel(title = "WARTUNG & GEFAHRENZONE") {
+        IndustrialPanel(title = "WARTUNG, TROUBLES & GEFAHRENZONE") {
             Text(
-                text = "SPEICHER: $plantCount Pflanzen · $messageCount Nachrichten · App-ID ${BuildConfig.APPLICATION_ID}",
+                text = "SPEICHER: $plantCount Pflanzen · $messageCount Nachrichten · $troublesCount Troubles · ${BuildConfig.APPLICATION_ID}",
                 color = IndustrialColors.TextMuted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.5.sp,
@@ -1497,12 +1523,20 @@ private fun BackroomSystemTab(
                     modifier = Modifier.weight(1f),
                 )
                 IndustrialButton(
-                    text = "KATALOG-RESET",
-                    onClick = onResetCatalogClick,
+                    text = "TROUBLES LEEREN",
+                    onClick = onClearTroubles,
                     primary = false,
+                    enabled = troublesCount > 0,
                     modifier = Modifier.weight(1f),
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            IndustrialButton(
+                text = "KATALOG-RESET",
+                onClick = onResetCatalogClick,
+                primary = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(8.dp))
             IndustrialButton(
                 text = "DEMO-DATEN WIEDERHERSTELLEN",
@@ -1528,6 +1562,7 @@ private fun ProductEditorDialog(
     suppliers: List<GardenShop>,
     categories: List<ShopCategory>,
     onImportImage: suspend (Uri) -> String?,
+    onNotice: (String) -> Unit,
     onDismiss: () -> Unit,
     onSave: (ShopProduct) -> Unit,
 ) {
@@ -1540,16 +1575,16 @@ private fun ProductEditorDialog(
     var categoryKey by remember { mutableStateOf(initial?.category ?: categories.firstOrNull()?.key ?: "substrat") }
     var imageUrl by remember { mutableStateOf(initial?.imageUrl.orEmpty()) }
 
-    val galleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
+    val imagePicker = rememberPhotoSourceController(
+        title = "Produktbild wählen",
+        onPicked = { uri ->
             scope.launch {
                 val path = onImportImage(uri)
                 if (path != null) imageUrl = path
             }
-        }
-    }
+        },
+        onNotice = onNotice,
+    )
 
     val previewProduct = ShopProduct(
         category = categoryKey,
@@ -1570,12 +1605,8 @@ private fun ProductEditorDialog(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 IndustrialButton(
-                    text = "FOTO AUS GALERIE",
-                    onClick = {
-                        galleryPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
+                    text = "KAMERA / GALERIE",
+                    onClick = { imagePicker.open() },
                     primary = false,
                     icon = Icons.Outlined.Image,
                     modifier = Modifier.fillMaxWidth(),
@@ -1711,16 +1742,20 @@ private fun ProductEditorDialog(
 }
 
 @Composable
-private fun AddSupplierDialog(
+private fun SupplierEditorDialog(
+    initial: GardenShop?,
     onDismiss: () -> Unit,
-    onAdd: (name: String, domain: String, tagline: String, searchUrlTemplate: String) -> Unit,
+    onSave: (name: String, domain: String, tagline: String, searchUrlTemplate: String) -> Unit,
 ) {
-    var name by remember { mutableStateOf("") }
-    var domain by remember { mutableStateOf("") }
-    var tagline by remember { mutableStateOf("") }
-    var searchTemplate by remember { mutableStateOf("") }
+    var name by remember(initial?.key) { mutableStateOf(initial?.name.orEmpty()) }
+    var domain by remember(initial?.key) { mutableStateOf(initial?.domain.orEmpty()) }
+    var tagline by remember(initial?.key) { mutableStateOf(initial?.tagline.orEmpty()) }
+    var searchTemplate by remember(initial?.key) { mutableStateOf(initial?.searchUrlTemplate.orEmpty()) }
 
-    IndustrialDialog(title = "LIEFERANT HINZUFÜGEN", onDismiss = onDismiss) {
+    IndustrialDialog(
+        title = if (initial == null) "LIEFERANT HINZUFÜGEN" else "LIEFERANT BEARBEITEN",
+        onDismiss = onDismiss,
+    ) {
         IndustrialTextField(
             value = name,
             onValueChange = { name = it },
@@ -1752,8 +1787,8 @@ private fun AddSupplierDialog(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IndustrialButton("ABBRECHEN", onDismiss, primary = false, modifier = Modifier.weight(1f))
             IndustrialButton(
-                text = "ANLEGEN",
-                onClick = { onAdd(name, domain, tagline, searchTemplate) },
+                text = if (initial == null) "ANLEGEN" else "SPEICHERN",
+                onClick = { onSave(name, domain, tagline, searchTemplate) },
                 primary = true,
                 enabled = name.isNotBlank() && domain.isNotBlank(),
                 modifier = Modifier.weight(1f),
@@ -1810,15 +1845,19 @@ private fun AddCategoryDialog(
 }
 
 @Composable
-private fun AddSkillDialog(
+private fun RuleEditorDialog(
+    initial: AiLearnedSkill?,
     onDismiss: () -> Unit,
-    onAdd: (title: String, target: AiSkillTarget, instruction: String) -> Unit,
+    onSave: (title: String, target: AiSkillTarget, instruction: String) -> Unit,
 ) {
-    var title by remember { mutableStateOf("") }
-    var target by remember { mutableStateOf(AiSkillTarget.BOTH) }
-    var instruction by remember { mutableStateOf("") }
+    var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
+    var target by remember(initial?.id) { mutableStateOf(initial?.target ?: AiSkillTarget.BOTH) }
+    var instruction by remember(initial?.id) { mutableStateOf(initial?.instruction.orEmpty()) }
 
-    IndustrialDialog(title = "NEUE KI-FÄHIGKEIT ANLEGEN", onDismiss = onDismiss) {
+    IndustrialDialog(
+        title = if (initial == null) "NEUE REGEL / FÄHIGKEIT" else "REGEL BEARBEITEN",
+        onDismiss = onDismiss,
+    ) {
         IndustrialTextField(
             value = title,
             onValueChange = { title = it },
@@ -1854,8 +1893,8 @@ private fun AddSkillDialog(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IndustrialButton("ABBRECHEN", onDismiss, primary = false, modifier = Modifier.weight(1f))
             IndustrialButton(
-                text = "AKTIVIEREN",
-                onClick = { onAdd(title, target, instruction) },
+                text = if (initial == null) "AKTIVIEREN" else "SPEICHERN",
+                onClick = { onSave(title, target, instruction) },
                 primary = true,
                 enabled = instruction.isNotBlank(),
                 modifier = Modifier.weight(1f),

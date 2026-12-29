@@ -226,7 +226,7 @@ class HealthCoachTest {
         val spring = parseSeasonalReminder("Erinnere mich im Frühling an die Ableger", nowDec, zone)
         assertNotNull(spring)
         assertEquals("spring", spring!!.seasonKey)
-        assertEquals("Ableger", spring.note)
+        assertEquals("Abschneidung", spring.note)
         assertEquals("01.03.2027 12:00", spring.formattedDue)
 
         val nowJan = ZonedDateTime.of(2026, 1, 15, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
@@ -255,6 +255,6 @@ class HealthCoachTest {
         assertEquals(MessageSender.PLANT, reply.sender)
         assertTrue(reply.text.contains("Frühling"))
         assertTrue(reply.text.contains("01.03.2027 12:00"))
-        assertTrue(reply.text.contains("Ableger"))
+        assertTrue(reply.text.contains("Abschneidung"))
     }
 }

@@ -12,9 +12,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -56,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,13 +68,14 @@ import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.ReminderEntity
 import com.leaflover.app.data.ReminderKind
+import com.leaflover.app.data.VacationEntity
 import com.leaflover.app.domain.PLANNER_VACATION
 import com.leaflover.app.domain.PlannerEvent
+import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.domain.dayOfMonthLabel
 import com.leaflover.app.domain.plantStatusInfo
 import com.leaflover.app.domain.plantsDueOnDate
 import com.leaflover.app.domain.shortWeekdayLabel
-import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.domain.wateringCalendarDays
 import com.leaflover.app.domain.wateringScheduleTimeLabel
 import com.leaflover.app.ui.components.CircleIconButton
@@ -82,17 +87,22 @@ import com.leaflover.app.ui.components.StethoscopeIcon
 import com.leaflover.app.ui.components.WateringCanIcon
 import com.leaflover.app.ui.components.dateLabel
 import com.leaflover.app.ui.components.rememberPlantPainter
+import com.leaflover.app.ui.theme.ChipAmberBg
+import com.leaflover.app.ui.theme.ChipAmberText
 import com.leaflover.app.ui.theme.ChipGreenBg
 import com.leaflover.app.ui.theme.ChipGreenText
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
+import com.leaflover.app.ui.theme.ForestBgDeep
 import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
+import com.leaflover.app.ui.theme.LeafGreen
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
+import com.leaflover.app.ui.theme.SageDim
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -106,11 +116,17 @@ private val DAY_HEIGHT = 48.dp
 private val MONTH_FORMAT = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.GERMAN)
 private val ROOM_ORDER = listOf("Wohnzimmer", "Schlafzimmer", "Bad", "Büro", "Küche", "Flur")
 
+/**
+ * Crisp, structured "Aufgaben / Checklist" look for the Planer tab — clearly
+ * differentiated from the warm, portrait-style Family Home screen.
+ */
 @Composable
 fun WateringPlanScreen(
     plants: List<PlantEntity>,
     reminders: List<ReminderEntity>,
     events: List<PlannerEvent>,
+    vacations: List<VacationEntity>,
+    preferredWateringDays: Set<Int>,
     todayEpochDay: Long,
     selectedDayEpochDay: Long,
     onSelectDay: (Long) -> Unit,
@@ -124,8 +140,12 @@ fun WateringPlanScreen(
     val calendarDays = remember(today) { wateringCalendarDays(today, CALENDAR_DAYS_BACK, CALENDAR_DAYS_AHEAD) }
     val selectedDate = remember(selectedDayEpochDay) { LocalDate.ofEpochDay(selectedDayEpochDay) }
     val showingToday = selectedDayEpochDay == todayEpochDay
-    val visiblePlants = remember(plants, selectedDayEpochDay, todayEpochDay, showingToday) {
-        if (showingToday) plants else plantsDueOnDate(plants, selectedDayEpochDay, todayEpochDay)
+    val visiblePlants = remember(plants, selectedDayEpochDay, todayEpochDay, showingToday, preferredWateringDays, vacations) {
+        if (showingToday) {
+            plants.sortedBy { it.nextWateringEpochDay }
+        } else {
+            plantsDueOnDate(plants, selectedDayEpochDay, todayEpochDay, preferredWateringDays, vacations)
+        }
     }
     val waterReminderByPlantId = remember(reminders) {
         reminders
@@ -141,9 +161,12 @@ fun WateringPlanScreen(
             ),
         )
     }
-    // Dates appear only on their own day (not dumped onto today).
     val dayEvents = remember(events, selectedDayEpochDay) {
         events.filter { it.coversDay(selectedDayEpochDay) }
+    }
+    val dueTasksCount = remember(visiblePlants, dayEvents, todayEpochDay, showingToday) {
+        val dueWater = if (showingToday) visiblePlants.count { it.nextWateringEpochDay <= todayEpochDay } else visiblePlants.size
+        dueWater + dayEvents.count { !it.isVacation }
     }
 
     Column(
@@ -157,6 +180,8 @@ fun WateringPlanScreen(
             selectedEpochDay = selectedDayEpochDay,
             plants = plants,
             events = events,
+            vacations = vacations,
+            preferredWateringDays = preferredWateringDays,
             onSelectDay = onSelectDay,
         )
 
@@ -164,16 +189,16 @@ fun WateringPlanScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 148.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                if (!showingToday) {
-                    item(key = "selected-day") {
-                        SelectedDaySummary(
-                            date = selectedDate,
-                            today = today,
-                            dueCount = visiblePlants.size,
-                        )
-                    }
+                item(key = "task-summary-bar") {
+                    TaskBoardHeaderBar(
+                        showingToday = showingToday,
+                        date = selectedDate,
+                        today = today,
+                        openTaskCount = dueTasksCount,
+                        preferredWateringDays = preferredWateringDays,
+                    )
                 }
 
                 items(dayEvents, key = { "day:${it.kind}:${it.id}" }) { event ->
@@ -185,12 +210,13 @@ fun WateringPlanScreen(
                         ForestCard(
                             modifier = Modifier.fillMaxWidth(),
                             backgroundColor = ForestSurface,
+                            shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(20.dp),
                         ) {
                             Text(
-                                text = "Noch keine Pflanzen im Planer",
+                                text = "Noch keine Aufgaben im Planer",
                                 color = Cream,
-                                fontSize = 17.sp,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
@@ -206,15 +232,16 @@ fun WateringPlanScreen(
                             )
                         }
                     }
-                } else if (visiblePlants.isEmpty()) {
+                } else if (visiblePlants.isEmpty() && dayEvents.isEmpty()) {
                     item(key = "empty-day") {
                         ForestCard(
                             modifier = Modifier.fillMaxWidth(),
                             backgroundColor = ForestSurface,
+                            shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(20.dp),
                         ) {
                             Text(
-                                text = "An diesem Tag muss keine Pflanze gegossen werden.",
+                                text = "An diesem Tag stehen keine Pflegeaufgaben an.",
                                 color = Cream,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -223,7 +250,11 @@ fun WateringPlanScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Tippe einen anderen Tag im Kalender an oder wische nach links, um weitere Tage zu sehen.",
+                                text = if (preferredWateringDays.isNotEmpty()) {
+                                    "Gießaufträge sind auf deine Gießtage (${WateringSchedule.formatDaysSummary(preferredWateringDays)}) geblockt."
+                                } else {
+                                    "Tippe einen anderen Tag im Kalender an, um geplante Aufgaben zu sehen."
+                                },
                                 color = Sage,
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
@@ -252,10 +283,11 @@ fun WateringPlanScreen(
                                     .toInstant()
                                     .toEpochMilli()
                         }
-                        WateringPlantCard(
+                        WateringTaskCard(
                             plant = plant,
                             dueAtEpochMs = dueAtMs,
                             todayEpochDay = todayEpochDay,
+                            hasPreferredDays = preferredWateringDays.isNotEmpty(),
                             onClick = { onPlantClick(plant.id) },
                             onOpenWaterPicker = { bounds -> onOpenWaterPicker(plant, bounds) },
                             onOpenRemindPicker = { bounds -> onOpenRemindPicker(plant, dueAtMs, bounds) },
@@ -268,16 +300,109 @@ fun WateringPlanScreen(
 }
 
 @Composable
+private fun TaskBoardHeaderBar(
+    showingToday: Boolean,
+    date: LocalDate,
+    today: LocalDate,
+    openTaskCount: Int,
+    preferredWateringDays: Set<Int>,
+) {
+    val formatter = remember { DateTimeFormatter.ofPattern("EE, d. MMM", Locale.GERMAN) }
+    val dayTitle = when {
+        showingToday -> "AUFGABEN HEUTE"
+        date == today.plusDays(1) -> "MORGEN · ${date.format(formatter).uppercase(Locale.GERMAN)}"
+        else -> date.format(formatter).uppercase(Locale.GERMAN)
+    }
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(ForestBgDeep)
+            .border(1.dp, ForestCardBorder, shape)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Checklist,
+            contentDescription = null,
+            tint = Gold,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = dayTitle,
+                color = Cream,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                letterSpacing = 0.6.sp,
+            )
+            Text(
+                text = if (openTaskCount == 0) {
+                    "Alles erledigt"
+                } else {
+                    "$openTaskCount ${if (openTaskCount == 1) "Aufgabe" else "Aufgaben"} fällig"
+                },
+                color = if (openTaskCount > 0) GoldBright else Sage,
+                fontSize = 12.sp,
+            )
+        }
+        if (preferredWateringDays.isNotEmpty()) {
+            Text(
+                text = "Gießtage: ${WateringSchedule.formatDaysSummary(preferredWateringDays)}",
+                color = ChipGreenText,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ChipGreenBg)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PlannerEventCard(event: PlannerEvent, todayEpochDay: Long, onDelete: () -> Unit) {
     val overdue = event.endEpochDay < todayEpochDay
-    ForestCard(
-        modifier = Modifier.fillMaxWidth(),
-        backgroundColor = ForestSurface,
-        borderColor = Gold.copy(alpha = 0.45f),
-        contentPadding = PaddingValues(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-        shape = RoundedCornerShape(16.dp),
+    val shape = RoundedCornerShape(14.dp)
+    val accent = when {
+        event.isVacation -> GoldBright
+        event.kind == ReminderKind.TREATMENT -> ChipAmberText
+        else -> LeafGreen
+    }
+    val badgeLabel = when (event.kind) {
+        PLANNER_VACATION -> "URLAUB"
+        ReminderKind.TREATMENT -> "BEHANDLUNG · EXAKT"
+        ReminderKind.PURCHASE -> "BESORGUNG"
+        ReminderKind.CUTTING -> "ABLEGER / PFLEGE"
+        else -> "AUFGABE"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(shape)
+            .background(ForestSurface)
+            .border(1.dp, accent.copy(alpha = 0.45f), shape),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(5.dp)
+                .fillMaxHeight()
+                .background(accent),
+        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Icon(
                 imageVector = when (event.kind) {
                     PLANNER_VACATION -> Icons.Outlined.WbSunny
@@ -286,12 +411,26 @@ private fun PlannerEventCard(event: PlannerEvent, todayEpochDay: Long, onDelete:
                     else -> Icons.Outlined.ContentCut
                 },
                 contentDescription = null,
-                tint = Gold,
-                modifier = Modifier.size(20.dp),
+                tint = accent,
+                modifier = Modifier.size(19.dp),
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(event.title, color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, lineHeight = 19.sp)
+                Text(
+                    text = badgeLabel,
+                    color = accent,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                )
+                Text(
+                    text = event.title,
+                    color = Cream,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 19.sp,
+                )
                 Text(
                     text = when {
                         event.isVacation -> "${dateLabel(event.startEpochDay)} – ${dateLabel(event.endEpochDay)}"
@@ -300,15 +439,15 @@ private fun PlannerEventCard(event: PlannerEvent, todayEpochDay: Long, onDelete:
                         else -> dateLabel(event.startEpochDay)
                     },
                     color = if (overdue) Gold else Sage,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                 )
             }
             CircleIconButton(
                 icon = if (event.isVacation) Icons.Outlined.Close else Icons.Outlined.CheckCircle,
                 onClick = onDelete,
                 contentDescription = if (event.isVacation) "Urlaub entfernen" else "Erledigt",
-                size = 36.dp,
+                size = 34.dp,
                 iconSize = 18.dp,
             )
         }
@@ -322,6 +461,8 @@ private fun CalendarDayStrip(
     selectedEpochDay: Long,
     plants: List<PlantEntity>,
     events: List<PlannerEvent>,
+    vacations: List<VacationEntity>,
+    preferredWateringDays: Set<Int>,
     onSelectDay: (Long) -> Unit,
 ) {
     val todayIndex = remember(days, today) { days.indexOf(today).coerceAtLeast(0) }
@@ -386,11 +527,13 @@ private fun CalendarDayStrip(
         ) {
             items(days, key = { it.toEpochDay() }) { date ->
                 val epochDay = date.toEpochDay()
+                val isPrefDay = preferredWateringDays.isNotEmpty() && date.dayOfWeek.value in preferredWateringDays
                 CalendarDayCard(
                     date = date,
                     isToday = date == today,
                     isSelected = epochDay == selectedEpochDay,
-                    hasDue = plantsDueOnDate(plants, epochDay, today.toEpochDay()).isNotEmpty(),
+                    isPreferredWaterDay = isPrefDay,
+                    hasDue = plantsDueOnDate(plants, epochDay, today.toEpochDay(), preferredWateringDays, vacations).isNotEmpty(),
                     hasEvent = events.any { it.coversDay(epochDay) },
                     onClick = { onSelectDay(date.toEpochDay()) },
                 )
@@ -439,24 +582,23 @@ private fun CalendarDayCard(
     date: LocalDate,
     isToday: Boolean,
     isSelected: Boolean,
+    isPreferredWaterDay: Boolean,
     hasDue: Boolean,
     hasEvent: Boolean,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(11.dp)
+    val shape = RoundedCornerShape(10.dp)
     val background = when {
         isToday -> Gold
         isSelected -> ForestSurfaceHigh
+        isPreferredWaterDay -> ChipGreenBg.copy(alpha = 0.55f)
         else -> ForestSurface
     }
-    val borderWidth = when {
-        isSelected && !isToday -> 2.dp
-        isToday -> 1.dp
-        else -> 1.dp
-    }
+    val borderWidth = if (isSelected && !isToday) 2.dp else 1.dp
     val borderColor = when {
         isSelected && !isToday -> Gold
         isToday -> GoldBright
+        isPreferredWaterDay -> LeafGreen.copy(alpha = 0.5f)
         else -> ForestCardBorder
     }
     Column(
@@ -497,56 +639,13 @@ private fun DayDot(color: Color) {
     Box(Modifier.size(4.dp).clip(CircleShape).background(color))
 }
 
+/** Crisp, scannable task-checklist card with left status strip & tabular action footer. */
 @Composable
-private fun SelectedDaySummary(
-    date: LocalDate,
-    today: LocalDate,
-    dueCount: Int,
-) {
-    val formatter = remember { DateTimeFormatter.ofPattern("EEEE, d. MMMM", Locale.GERMAN) }
-    val isTomorrow = date == today.plusDays(1)
-    val title = when {
-        isTomorrow -> "Morgen · ${date.format(formatter)}"
-        else -> date.format(formatter).replaceFirstChar { it.uppercase() }
-    }
-    ForestCard(
-        modifier = Modifier.fillMaxWidth(),
-        backgroundColor = ForestSurface,
-        borderColor = Gold.copy(alpha = 0.6f),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Outlined.CalendarMonth,
-                contentDescription = null,
-                tint = Gold,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = GoldBright,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = if (dueCount == 0) "Keine Pflanze fällig" else {
-                        "$dueCount ${if (dueCount == 1) "Pflanze" else "Pflanzen"} müssen gegossen werden"
-                    },
-                    color = Sage,
-                    fontSize = 12.sp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun WateringPlantCard(
+private fun WateringTaskCard(
     plant: PlantEntity,
     dueAtEpochMs: Long,
     todayEpochDay: Long,
+    hasPreferredDays: Boolean,
     onClick: () -> Unit,
     onOpenWaterPicker: (Rect) -> Unit,
     onOpenRemindPicker: (Rect) -> Unit,
@@ -558,105 +657,139 @@ private fun WateringPlantCard(
     )
     var remindBounds by remember { mutableStateOf(Rect.Zero) }
     var waterBounds by remember { mutableStateOf(Rect.Zero) }
+    val shape = RoundedCornerShape(14.dp)
+    val stripColor = if (status.isThirsty) Gold else LeafGreen.copy(alpha = 0.7f)
 
-    ForestCard(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
-        contentPadding = PaddingValues(14.dp),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(shape)
+            .background(ForestSurface, shape)
+            .border(1.dp, if (status.isThirsty) Gold.copy(alpha = 0.45f) else ForestCardBorder, shape)
+            .clickable(onClick = onClick),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Cream),
-            ) {
-                Image(
-                    painter = rememberPlantPainter(plant.imageRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "${plant.nickname} (${speciesLabel(plant.scientificName).substringBefore(" ")})",
-                    color = Cream,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 23.sp,
-                )
-                Text(
-                    text = status.planLabel,
-                    color = if (status.isThirsty) Gold else Sage,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "${plant.waterAmountMl} ml",
-                color = Gold,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        // Left: non-clickable watering time; Middle: Erinnern; Right: Gießkanne icon button.
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Box(
+            modifier = Modifier
+                .width(5.dp)
+                .fillMaxHeight()
+                .background(stripColor),
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.AccessTime,
-                    contentDescription = null,
-                    tint = if (status.isThirsty) Gold else Sage,
-                    modifier = Modifier.size(15.dp),
-                )
-                Spacer(Modifier.width(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Cream),
+                ) {
+                    Image(
+                        painter = rememberPlantPainter(plant.imageRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = plant.nickname,
+                            color = Cream,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = WateringSchedule.intervalChipLabel(plant.waterIntervalDays, hasPreferredDays),
+                            color = SageDim,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = status.planLabel,
+                        color = if (status.isThirsty) GoldBright else Sage,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = wateringScheduleTimeLabel(dueAtEpochMs, todayEpochDay),
-                    color = if (status.isThirsty) GoldBright else Sage,
+                    text = "${plant.waterAmountMl} ml",
+                    color = if (status.isThirsty) ChipAmberText else ChipGreenText,
+                    fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (status.isThirsty) ChipAmberBg else ChipGreenBg)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
-            PillButton(
-                text = "Erinnern",
-                onClick = { onOpenRemindPicker(remindBounds) },
-                modifier = Modifier.onGloballyPositioned { coords -> remindBounds = coords.boundsInRoot() },
-                icon = Icons.Outlined.AccessTime,
-                filled = false,
-                contentColor = Cream,
-                borderColor = Gold.copy(alpha = 0.55f),
-                height = 40.dp,
-                horizontalPadding = 12.dp,
-                fontSize = 13.sp,
-            )
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .onGloballyPositioned { coords -> waterBounds = coords.boundsInRoot() }
-                    .clip(CircleShape)
-                    .background(ChipGreenBg, CircleShape)
-                    .border(1.dp, Gold.copy(alpha = 0.7f), CircleShape)
-                    .clickable { onOpenWaterPicker(waterBounds) },
-                contentAlignment = Alignment.Center,
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = WateringCanIcon,
-                    contentDescription = "${plant.nickname} gießen",
-                    tint = GoldBright,
-                    modifier = Modifier.size(21.dp),
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AccessTime,
+                        contentDescription = null,
+                        tint = if (status.isThirsty) Gold else SageDim,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = wateringScheduleTimeLabel(dueAtEpochMs, todayEpochDay),
+                        color = if (status.isThirsty) GoldBright else Sage,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                PillButton(
+                    text = "Erinnern",
+                    onClick = { onOpenRemindPicker(remindBounds) },
+                    modifier = Modifier.onGloballyPositioned { coords -> remindBounds = coords.boundsInRoot() },
+                    icon = Icons.Outlined.AccessTime,
+                    filled = false,
+                    contentColor = Cream,
+                    borderColor = Gold.copy(alpha = 0.5f),
+                    height = 36.dp,
+                    horizontalPadding = 11.dp,
+                    fontSize = 12.sp,
                 )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .onGloballyPositioned { coords -> waterBounds = coords.boundsInRoot() }
+                        .clip(CircleShape)
+                        .background(ChipGreenBg, CircleShape)
+                        .border(1.dp, Gold.copy(alpha = 0.7f), CircleShape)
+                        .clickable { onOpenWaterPicker(waterBounds) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = WateringCanIcon,
+                        contentDescription = "${plant.nickname} gießen",
+                        tint = GoldBright,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

@@ -3,4 +3,7 @@
     <files-path
         name="hausmeister"
         path="hausmeister/" />
+    <cache-path
+        name="camera"
+        path="camera_captures/" />
 </paths>

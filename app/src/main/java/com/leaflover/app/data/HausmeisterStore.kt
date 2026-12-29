@@ -11,23 +11,30 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 data class HausmeisterEntry(
     val id: Long,
     val createdAtEpochMs: Long,
     val screen: String,
     val text: String,
+    val attachments: List<String> = emptyList(),
 )
 
 /**
  * Local feedback and bug-note log ("Hausmeister").
- * Persists structured entries in JSON and keeps a shareable plain-text file
- * (`filesDir/hausmeister/hausmeister-notizen.txt`) always in sync.
+ * Persists structured entries in JSON, stores attached screenshots in
+ * `filesDir/hausmeister/screenshots/`, keeps `hausmeister-notizen.txt` in sync,
+ * and bundles notes + Troubles log + screenshots into a shareable `.zip`.
  */
 class HausmeisterStore(
     context: Context,
@@ -35,8 +42,10 @@ class HausmeisterStore(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
     private val dir = File(context.applicationContext.filesDir, DIR_NAME).apply { mkdirs() }
+    val screenshotsDir = File(dir, SCREENSHOTS_DIR_NAME).apply { mkdirs() }
     private val jsonFile = File(dir, JSON_FILE_NAME)
     private val txtFile = File(dir, TXT_FILE_NAME)
+    private val zipFile = File(dir, ZIP_FILE_NAME)
     private val mutex = Mutex()
 
     private val _entries = MutableStateFlow(loadSync())
@@ -50,9 +59,15 @@ class HausmeisterStore(
         if (jsonFile.exists()) decodeHausmeisterEntries(jsonFile.readText(Charsets.UTF_8)) else emptyList()
     }.getOrDefault(emptyList())
 
-    suspend fun addEntry(screen: String, rawText: String): HausmeisterEntry? {
+    suspend fun addEntry(
+        screen: String,
+        rawText: String,
+        attachments: List<String> = emptyList(),
+    ): HausmeisterEntry? {
         val cleanText = rawText.trim()
-        if (cleanText.isEmpty()) return null
+        val cleanAttachments = attachments.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanText.isEmpty() && cleanAttachments.isEmpty()) return null
+        val effectiveText = cleanText.ifEmpty { "(Screenshot angehängt)" }
         val cleanScreen = screen.trim().ifBlank { "App" }
         return withContext(Dispatchers.IO) {
             mutex.withLock {
@@ -62,7 +77,8 @@ class HausmeisterStore(
                     id = nextId,
                     createdAtEpochMs = nowProvider(),
                     screen = cleanScreen,
-                    text = cleanText,
+                    text = effectiveText,
+                    attachments = cleanAttachments,
                 )
                 val updated = current + entry
                 persistSync(updated)
@@ -97,7 +113,9 @@ class HausmeisterStore(
     suspend fun deleteEntry(id: Long) {
         withContext(Dispatchers.IO) {
             mutex.withLock {
+                val removed = _entries.value.firstOrNull { it.id == id }
                 val updated = _entries.value.filterNot { it.id == id }
+                removed?.attachments?.forEach { path -> runCatching { File(path).delete() } }
                 persistSync(updated)
                 _entries.value = updated
             }
@@ -107,6 +125,8 @@ class HausmeisterStore(
     suspend fun clearAll() {
         withContext(Dispatchers.IO) {
             mutex.withLock {
+                _entries.value.flatMap { it.attachments }.forEach { path -> runCatching { File(path).delete() } }
+                screenshotsDir.listFiles()?.forEach { runCatching { it.delete() } }
                 persistSync(emptyList())
                 _entries.value = emptyList()
             }
@@ -124,6 +144,25 @@ class HausmeisterStore(
         dir.mkdirs()
         writeTextFileSync(_entries.value)
         return txtFile
+    }
+
+    /** Builds a `.zip` bundle with `hausmeister-notizen.txt`, `troubles-log.txt`, and all referenced screenshots. */
+    fun exportZipBundle(troublesText: String): File {
+        dir.mkdirs()
+        val entriesSnapshot = _entries.value
+        writeTextFileSync(entriesSnapshot)
+        writeHausmeisterZipBundle(
+            zipFile = zipFile,
+            notesText = formatHausmeisterNotesText(
+                entries = entriesSnapshot,
+                appVersion = BuildConfig.VERSION_NAME,
+                versionCode = BuildConfig.VERSION_CODE,
+                zoneId = zoneId,
+            ),
+            troublesText = troublesText,
+            entries = entriesSnapshot,
+        )
+        return zipFile
     }
 
     private fun persistSync(list: List<HausmeisterEntry>) {
@@ -144,20 +183,63 @@ class HausmeisterStore(
 
     companion object {
         const val DIR_NAME = "hausmeister"
+        const val SCREENSHOTS_DIR_NAME = "screenshots"
         const val JSON_FILE_NAME = "entries.json"
         const val TXT_FILE_NAME = "hausmeister-notizen.txt"
+        const val ZIP_FILE_NAME = "leaflover-hausmeister.zip"
+    }
+}
+
+fun hausmeisterZipAttachmentRef(entryId: Long, index: Int, originalPath: String): String {
+    val ext = File(originalPath).extension.lowercase(Locale.ROOT).takeIf { it in setOf("jpg", "jpeg", "png", "webp") } ?: "jpg"
+    return "screenshots/notiz_${entryId}_${index + 1}.$ext"
+}
+
+fun writeHausmeisterZipBundle(
+    zipFile: File,
+    notesText: String,
+    troublesText: String,
+    entries: List<HausmeisterEntry>,
+) {
+    zipFile.parentFile?.mkdirs()
+    ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
+        zos.putNextEntry(ZipEntry(HausmeisterStore.TXT_FILE_NAME))
+        zos.write(notesText.toByteArray(Charsets.UTF_8))
+        zos.closeEntry()
+
+        zos.putNextEntry(ZipEntry(TroublesStore.TXT_FILE_NAME))
+        zos.write(troublesText.toByteArray(Charsets.UTF_8))
+        zos.closeEntry()
+
+        val addedPaths = mutableSetOf<String>()
+        entries.forEach { entry ->
+            entry.attachments.forEachIndexed { idx, path ->
+                val file = File(path)
+                if (file.exists() && file.isFile) {
+                    val zipRef = hausmeisterZipAttachmentRef(entry.id, idx, path)
+                    if (addedPaths.add(zipRef)) {
+                        zos.putNextEntry(ZipEntry(zipRef))
+                        FileInputStream(file).use { input -> input.copyTo(zos) }
+                        zos.closeEntry()
+                    }
+                }
+            }
+        }
     }
 }
 
 fun encodeHausmeisterEntries(entries: List<HausmeisterEntry>): String {
     val array = JSONArray()
     entries.forEach { entry ->
+        val attArr = JSONArray()
+        entry.attachments.forEach { attArr.put(it) }
         array.put(
             JSONObject()
                 .put("id", entry.id)
                 .put("created_at", entry.createdAtEpochMs)
                 .put("screen", entry.screen)
-                .put("text", entry.text),
+                .put("text", entry.text)
+                .put("attachments", attArr),
         )
     }
     return array.toString()
@@ -171,13 +253,23 @@ fun decodeHausmeisterEntries(json: String?): List<HausmeisterEntry> {
             for (i in 0 until array.length()) {
                 val obj = array.optJSONObject(i) ?: continue
                 val text = obj.optString("text").trim()
-                if (text.isEmpty()) continue
+                val attArr = obj.optJSONArray("attachments")
+                val attachments = buildList {
+                    if (attArr != null) {
+                        for (j in 0 until attArr.length()) {
+                            val p = attArr.optString(j).trim()
+                            if (p.isNotEmpty()) add(p)
+                        }
+                    }
+                }
+                if (text.isEmpty() && attachments.isEmpty()) continue
                 add(
                     HausmeisterEntry(
                         id = obj.optLong("id", (i + 1).toLong()),
                         createdAtEpochMs = obj.optLong("created_at", 0L),
                         screen = obj.optString("screen").trim().ifBlank { "App" },
-                        text = text,
+                        text = text.ifEmpty { "(Screenshot angehängt)" },
+                        attachments = attachments,
                     ),
                 )
             }
@@ -209,6 +301,12 @@ fun formatHausmeisterNotesText(
             appendLine()
             appendLine("[$stamp] [${entry.screen}]")
             appendLine(entry.text)
+            if (entry.attachments.isNotEmpty()) {
+                val refs = entry.attachments.mapIndexed { idx, path ->
+                    hausmeisterZipAttachmentRef(entry.id, idx, path)
+                }
+                appendLine("Screenshots: ${refs.joinToString(", ")}")
+            }
         }
     }
 }

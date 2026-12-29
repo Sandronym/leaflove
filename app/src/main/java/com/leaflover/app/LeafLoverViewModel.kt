@@ -9,6 +9,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.leaflover.app.data.AiLearnedSkill
+import com.leaflover.app.data.AiRuleKeys
 import com.leaflover.app.data.AiSkillTarget
 import com.leaflover.app.data.AppSettings
 import com.leaflover.app.data.BackroomAuth
@@ -31,6 +32,9 @@ import com.leaflover.app.data.ProductStore
 import com.leaflover.app.data.ReminderEntity
 import com.leaflover.app.data.ReminderKind
 import com.leaflover.app.data.SettingsStore
+import com.leaflover.app.data.TroubleCategory
+import com.leaflover.app.data.TroubleEntry
+import com.leaflover.app.data.TroublesStore
 import com.leaflover.app.data.VacationEntity
 import com.leaflover.app.data.docMessages
 import com.leaflover.app.data.plantChatMessages
@@ -44,13 +48,19 @@ import com.leaflover.app.domain.CareSuggestion
 import com.leaflover.app.domain.ChatMode
 import com.leaflover.app.domain.GARDEN_SHOPS
 import com.leaflover.app.domain.GardenShop
+import com.leaflover.app.domain.HiddenPriority
+import com.leaflover.app.domain.LineageCodec
 import com.leaflover.app.domain.MessageKind
 import com.leaflover.app.domain.MessageScopes
 import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.PlantCareContext
+import com.leaflover.app.domain.PlantDocReply
 import com.leaflover.app.domain.PlannerEvent
+import com.leaflover.app.domain.PromptGatekeeper
 import com.leaflover.app.domain.ShopCategory
 import com.leaflover.app.domain.ShopProduct
+import com.leaflover.app.domain.ToxicityKnowledge
+import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.domain.apiPlantChatReplyFor
 import com.leaflover.app.domain.geminiPlantDocReplyFor
 import com.leaflover.app.domain.hiddenPriorityFor
@@ -58,6 +68,7 @@ import com.leaflover.app.domain.isHealthRelevant
 import com.leaflover.app.domain.parseSeasonalReminder
 import com.leaflover.app.domain.plantChatReplyFor
 import com.leaflover.app.domain.plantDocReplyFor
+import com.leaflover.app.domain.plantImageFor
 import com.leaflover.app.domain.plannerEvents
 import com.leaflover.app.notifications.ReminderNotifications
 import com.leaflover.app.ui.components.ProductImageCache
@@ -106,6 +117,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private val geminiClient = GeminiApiClient()
     private val productStore = ProductStore(application)
     private val hausmeisterStore = HausmeisterStore(application)
+    private val troublesStore = TroublesStore(application)
     private val backroomStore = BackroomStore(application)
     private val liveShopScraper = LiveShopScraper()
 
@@ -119,6 +131,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     val categories: StateFlow<List<ShopCategory>> = _categories.asStateFlow()
 
     val hausmeisterEntries: StateFlow<List<HausmeisterEntry>> = hausmeisterStore.entries
+    val troublesEntries: StateFlow<List<TroubleEntry>> = troublesStore.entries
     val backroomConfig: StateFlow<BackroomConfig> = backroomStore.config
     val backroomTrainerChat: StateFlow<List<BackroomChatEntry>> = backroomStore.trainerChat
 
@@ -127,6 +140,12 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _trainerBusy = MutableStateFlow(false)
     val trainerBusy: StateFlow<Boolean> = _trainerBusy.asStateFlow()
+
+    private val _docThinking = MutableStateFlow(false)
+    val docThinking: StateFlow<Boolean> = _docThinking.asStateFlow()
+
+    private val _plantChatThinkingId = MutableStateFlow<Long?>(null)
+    val plantChatThinkingId: StateFlow<Long?> = _plantChatThinkingId.asStateFlow()
 
     private val _pendingPhotoPath = MutableStateFlow<String?>(null)
     val pendingPhotoPath: StateFlow<String?> = _pendingPhotoPath.asStateFlow()
@@ -195,7 +214,6 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         val isPlantChat = plant != null
         val settings = settingsStore.settings.value
         val brConfig = backroomStore.config.value
-        val caps = brConfig.capabilities
         val priorHistory = if (plant != null) {
             plantChatMessages(snapshot.messages, plant)
         } else {
@@ -203,12 +221,14 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         viewModelScope.launch {
-            runCatching {
+            if (isPlantChat) _plantChatThinkingId.value = plant?.id else _docThinking.value = true
+            try {
                 val hasPhoto = photoPath != null
                 val effectiveText = text.ifBlank { "Was hat meine Pflanze? 🔍" }
                 val healthRelevant = hasPhoto || isHealthRelevant(effectiveText)
                 val scope = plant?.let { MessageScopes.plant(it.id) } ?: MessageScopes.user()
                 val chatMode = if (isPlantChat) ChatMode.CHAT else ChatMode.PLANTDOC
+                val sourceLabel = if (isPlantChat) "Pflanzen-Chat: ${plant?.nickname}" else "Doc"
 
                 val userMessage = MessageEntity(
                     scopeType = scope.type.wire,
@@ -225,9 +245,60 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.insertMessage(userMessage)
                 _pendingPhotoPath.value = null
 
+                // 1. Prompt Injection Gatekeeper (runs locally before Gemini)
+                val gateDecision = PromptGatekeeper.inspectUserInput(effectiveText, isPlantChat, plant?.nickname)
+                if (gateDecision.blocked) {
+                    val replyText = gateDecision.safeReply.orEmpty()
+                    troublesStore.log(
+                        source = sourceLabel,
+                        category = gateDecision.category ?: TroubleCategory.PROMPT_INJECTION,
+                        userMessage = effectiveText,
+                        assistantReply = replyText,
+                        reason = gateDecision.reason ?: "Prompt-Injection blockiert",
+                    )
+                    val blockedReply = PlantDocReply(
+                        sender = if (isPlantChat) MessageSender.PLANT else MessageSender.PLANTDOC,
+                        kind = MessageKind.TEXT,
+                        text = replyText,
+                        healthRelevant = false,
+                        priority = HiddenPriority.NORMAL,
+                    )
+                    repository.insertMessage(blockedReply.toEntity(scope, System.currentTimeMillis(), chatMode.wire))
+                    return@launch
+                }
+
+                // 2. Deterministic LeafLover Stammbaum import (works online & offline)
+                val parsedLineage = LineageCodec.parseShareText(effectiveText)
+                if (parsedLineage != null) {
+                    val updatedName = repository.applyLineageShare(plant?.id, parsedLineage)
+                    val replyText = if (updatedName != null) {
+                        if (isPlantChat) {
+                            "Oh wie schön! 🌱 Ich habe den Stammbaum von ${parsedLineage.nickname} gelesen und meinen Stammbaum direkt ergänzt!"
+                        } else {
+                            "Stammbaum eingelesen und direkt bei $updatedName erweitert! 🌿"
+                        }
+                    } else {
+                        "Ich habe den Stammbaum von ${parsedLineage.nickname} erkannt, konnte ihn aber noch keiner Pflanze zuordnen. Öffne am besten den Chat der passenden Pflanze und füge ihn dort ein."
+                    }
+                    if (updatedName != null) eventChannel.trySend("Stammbaum bei $updatedName aktualisiert. 🌿")
+                    val lineageReply = PlantDocReply(
+                        sender = if (isPlantChat) MessageSender.PLANT else MessageSender.PLANTDOC,
+                        kind = MessageKind.TEXT,
+                        text = replyText,
+                        healthRelevant = false,
+                        priority = HiddenPriority.NORMAL,
+                    )
+                    repository.insertMessage(lineageReply.toEntity(scope, System.currentTimeMillis(), chatMode.wire))
+                    return@launch
+                }
+
+                // 3. Local natural-language watering days preference detection (also backed by Gemini below)
+                val localWateringDays = WateringSchedule.parseWateringDaysIntent(effectiveText)
+
                 val allPlants = repository.allPlants()
                 val currentEvents = plannerEvents(allPlants, snapshot.reminders, snapshot.vacations)
                 val todayEpochDay = repository.todayEpochDay()
+                val currentWateringDays = settings.preferredWateringDays
 
                 val geminiResult = if (settings.aiEnabled && settings.hasGeminiKey) {
                     if (plant != null) {
@@ -235,12 +306,14 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                             apiKey = settings.geminiApiKey,
                             model = settings.geminiModel,
                             plant = plant,
+                            allPlants = allPlants,
                             userText = effectiveText,
                             photoPath = photoPath,
                             events = currentEvents,
                             history = priorHistory,
                             todayEpochDay = todayEpochDay,
                             backroomConfig = brConfig,
+                            preferredWateringDays = currentWateringDays,
                         )
                     } else {
                         geminiClient.askPlantDoc(
@@ -253,6 +326,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                             history = priorHistory,
                             todayEpochDay = todayEpochDay,
                             backroomConfig = brConfig,
+                            preferredWateringDays = currentWateringDays,
                         )
                     }
                 } else {
@@ -276,10 +350,117 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         model = settings.geminiModel,
                         message = geminiResult.error,
                     )
+                    troublesStore.log(
+                        source = sourceLabel,
+                        category = TroubleCategory.AI_ERROR,
+                        userMessage = effectiveText,
+                        assistantReply = "(Fallback auf lokale Antwort)",
+                        reason = geminiResult.error,
+                    )
                     eventChannel.trySend("${geminiResult.error} (lokale Antwort aktiv)")
                 }
 
-                val canCreateReminders = if (isPlantChat) caps.plantCreateReminders else caps.docCreateReminders
+                // 4. Apply preferred watering days if detected via Gemini or local intent
+                val newWateringDays = geminiResult?.preferredWateringDays ?: localWateringDays
+                if (newWateringDays != null) {
+                    settingsStore.setPreferredWateringDays(newWateringDays)
+                    repository.reblockSchedule(newWateringDays)
+                    rescheduleReminders()
+                    val summary = WateringSchedule.formatDaysSummary(newWateringDays)
+                    eventChannel.trySend("Gießtage aktualisiert: $summary 📅")
+                }
+                val activeWateringDays = newWateringDays ?: currentWateringDays
+
+                // 5. Execute plant & Ableger creations (fixes Bob's Ableger & Family/Lineage sync!)
+                val canCreatePlants = brConfig.isCapabilityEnabled(AiRuleKeys.CREATE_PLANTS, isPlantChat)
+                val requestedPlants = geminiResult?.createdPlants.orEmpty()
+                val createdNames = mutableListOf<String>()
+                if (requestedPlants.isNotEmpty() && canCreatePlants) {
+                    val refreshedPlants = repository.allPlants()
+                    requestedPlants.forEach { req ->
+                        val parentEntity = req.parentName?.let { pName ->
+                            refreshedPlants.firstOrNull { it.nickname.equals(pName, ignoreCase = true) }
+                        } ?: if (isPlantChat) plant else null
+
+                        val species = req.scientificName.ifBlank { parentEntity?.scientificName.orEmpty() }
+                            .ifBlank { "Zimmerpflanze" }
+                        val room = req.room?.ifBlank { null } ?: parentEntity?.room ?: "Wohnzimmer"
+                        val imageKey = if (parentEntity != null && !parentEntity.imageRes.startsWith("/")) {
+                            parentEntity.imageRes
+                        } else {
+                            plantImageFor(species)
+                        }
+                        val toxicGuess = req.toxicToPets
+                            ?: parentEntity?.toxicToPets
+                            ?: (ToxicityKnowledge.estimateToxicity(species)?.value == "true")
+
+                        runCatching {
+                            repository.addPlant(
+                                draft = NewPlantDraft(
+                                    nickname = req.nickname,
+                                    scientificName = species,
+                                    germanName = req.germanName ?: parentEntity?.germanName,
+                                    room = room,
+                                    waterAmountMl = req.waterAmountMl ?: maxOf(50, (parentEntity?.waterAmountMl ?: 100) / 2),
+                                    waterIntervalDays = req.waterIntervalDays ?: parentEntity?.waterIntervalDays ?: 7,
+                                    potType = req.potType ?: "Anzuchttopf",
+                                    toxicToPets = toxicGuess,
+                                    imageRes = imageKey,
+                                    heroImageRes = imageKey,
+                                    light = req.light ?: parentEntity?.light ?: "Indirektes Licht",
+                                    substrate = req.substrate ?: parentEntity?.substrate ?: "Aroid-Mix",
+                                    fertilizeDays = req.fertilizeDays ?: parentEntity?.fertilizeDays ?: 14,
+                                    parentName = parentEntity?.nickname ?: req.parentName,
+                                    parentYear = req.parentYear ?: parentEntity?.ownYear,
+                                    ownYear = req.ownYear,
+                                ),
+                                preferredWateringDays = activeWateringDays,
+                                autoDisambiguateName = true,
+                            )
+                            createdNames += req.nickname
+                        }
+                    }
+                    if (createdNames.isNotEmpty()) {
+                        rescheduleReminders()
+                        eventChannel.trySend(
+                            if (createdNames.size == 1) {
+                                "${createdNames.first()} wurde in deiner Family angelegt! 🌱"
+                            } else {
+                                "${createdNames.size} Pflanzen angelegt: ${createdNames.joinToString(", ")} 🌱"
+                            },
+                        )
+                    }
+                } else if (requestedPlants.isNotEmpty() && !canCreatePlants) {
+                    troublesStore.log(
+                        source = sourceLabel,
+                        category = TroubleCategory.RULE_EXCEEDED,
+                        userMessage = effectiveText,
+                        assistantReply = geminiResult?.text.orEmpty(),
+                        reason = "Regel 'Pflanzen & Ableger anlegen' ist deaktiviert.",
+                    )
+                }
+
+                // 6. Execute lineage updates
+                val lineageUpdates = geminiResult?.lineageUpdates.orEmpty()
+                if (lineageUpdates.isNotEmpty() && canCreatePlants) {
+                    val latestPlants = repository.allPlants()
+                    lineageUpdates.forEach { upd ->
+                        val target = latestPlants.firstOrNull { it.nickname.equals(upd.plantName, ignoreCase = true) }
+                            ?: plant
+                        if (target != null) {
+                            repository.updatePlantLineage(
+                                plantId = target.id,
+                                parentName = upd.parentName,
+                                parentYear = upd.parentYear,
+                                childName = upd.childName,
+                                childYear = upd.childYear,
+                            )
+                        }
+                    }
+                }
+
+                // 7. Execute reminders (cuttings block with watering days; treatments stay exact!)
+                val canCreateReminders = brConfig.isCapabilityEnabled(AiRuleKeys.CREATE_REMINDERS, isPlantChat)
                 val geminiReminders = if (canCreateReminders) geminiResult?.reminders.orEmpty() else emptyList()
                 val localSeasonal = if (isPlantChat && canCreateReminders && geminiReminders.isEmpty()) {
                     parseSeasonalReminder(effectiveText)
@@ -289,19 +470,21 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
                 var remindersChanged = false
                 if (geminiReminders.isNotEmpty()) {
+                    val latestPlants = repository.allPlants()
                     geminiReminders.forEach { rem ->
-                        val targetPlant = allPlants.firstOrNull {
+                        val targetPlant = latestPlants.firstOrNull {
                             rem.plantName.isNotBlank() && it.nickname.equals(rem.plantName, ignoreCase = true)
-                        } ?: plant ?: allPlants.firstOrNull()
+                        } ?: plant ?: latestPlants.firstOrNull()
                         if (targetPlant != null) {
                             repository.addCustomReminder(
                                 plantId = targetPlant.id,
                                 kind = rem.kind.ifBlank { ReminderKind.SEASONAL },
                                 dueAtEpochMs = rem.dueAtEpochMs,
                                 note = rem.note,
+                                preferredWateringDays = activeWateringDays,
                             )
                             remindersChanged = true
-                            eventChannel.trySend("Erinnerung „${rem.note}“ für ${targetPlant.nickname} gespeichert. 📅")
+                            eventChannel.trySend("„${rem.note}“ für ${targetPlant.nickname} im Planer gespeichert. 📅")
                         }
                     }
                 } else if (plant != null && localSeasonal != null) {
@@ -310,31 +493,81 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         kind = ReminderKind.SEASONAL,
                         dueAtEpochMs = localSeasonal.dueAtEpochMs,
                         note = localSeasonal.note,
+                        preferredWateringDays = activeWateringDays,
                     )
                     remindersChanged = true
-                    eventChannel.trySend("Erinnerung „${localSeasonal.note}“ gespeichert. 📅")
+                    eventChannel.trySend("„${localSeasonal.note}“ im Planer gespeichert. 📅")
                 }
                 if (remindersChanged) rescheduleReminders()
 
+                // 8. Build final reply & log Troubles on out-of-scope / confusion
                 val remoteText = geminiResult?.text?.takeIf { it.isNotBlank() }
-                val allowedHealthCard = if (caps.docPhotoDiagnosis) geminiResult?.healthCard else null
-                val allowedProductCat = if (caps.docProductRecommendations) geminiResult?.productCategory else null
+                val outOfScope = geminiResult?.outOfScope == true
+                val canPhotoDiag = brConfig.isCapabilityEnabled(AiRuleKeys.PHOTO_DIAGNOSIS, false)
+                val canRecommend = brConfig.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS, false)
+                val allowedHealthCard = if (!outOfScope && canPhotoDiag) geminiResult?.healthCard else null
+                val allowedProductCat = if (!outOfScope && canRecommend) geminiResult?.productCategory else null
 
                 val reply = when {
                     remoteText != null && isPlantChat -> apiPlantChatReplyFor(
                         input = effectiveText,
                         replyText = remoteText,
-                        hasPhoto = hasPhoto,
+                        hasPhoto = hasPhoto && !outOfScope,
                     )
-                    remoteText != null -> geminiPlantDocReplyFor(
-                        input = effectiveText,
-                        replyText = remoteText,
-                        diagnosisTitle = allowedHealthCard?.title,
-                        diagnosisBody = allowedHealthCard?.body,
-                        treatmentTip = allowedHealthCard?.tip,
-                        productCategory = allowedProductCat,
-                        hasPhoto = hasPhoto,
-                    )
+                    remoteText != null -> if (outOfScope) {
+                        PlantDocReply(
+                            sender = MessageSender.PLANTDOC,
+                            kind = MessageKind.TEXT,
+                            text = remoteText,
+                            healthRelevant = false,
+                            priority = HiddenPriority.NORMAL,
+                        )
+                    } else {
+                        geminiPlantDocReplyFor(
+                            input = effectiveText,
+                            replyText = remoteText,
+                            diagnosisTitle = allowedHealthCard?.title,
+                            diagnosisBody = allowedHealthCard?.body,
+                            treatmentTip = allowedHealthCard?.tip,
+                            productCategory = allowedProductCat,
+                            hasPhoto = hasPhoto,
+                        )
+                    }
+                    newWateringDays != null -> {
+                        val label = WateringSchedule.formatDaysSummary(newWateringDays)
+                        PlantDocReply(
+                            sender = if (isPlantChat) MessageSender.PLANT else MessageSender.PLANTDOC,
+                            kind = MessageKind.TEXT,
+                            text = if (isPlantChat) {
+                                "Notiert! 💧 Deine Gießtage sind jetzt: $label. Meine Gießtermine richten sich ab sofort danach!"
+                            } else {
+                                "Alles klar! Deine Gießtage wurden auf $label gestellt und alle Gieß- & Ableger-Intervalle entsprechend geblockt. 🌿"
+                            },
+                            healthRelevant = false,
+                            priority = HiddenPriority.NORMAL,
+                        )
+                    }
+                    PromptGatekeeper.isClearlyOutOfScopeOffline(effectiveText) -> {
+                        val refusal = if (isPlantChat) {
+                            "Dafür bin ich als kleine Zimmerpflanze leider gar nicht zuständig! 🌿 Für solche Fragen bist du bei einer allgemeinen Suchmaschine oder Fachstelle besser aufgehoben."
+                        } else {
+                            "Dafür bin ich leider nicht zuständig – ich kümmere mich ausschließlich um Zimmerpflanzen, Pflege, Schädlinge und Termine. Für andere Themen schau am besten bei einer allgemeinen Suche oder passenden Fachstelle vorbei. 🌿"
+                        }
+                        troublesStore.log(
+                            source = sourceLabel,
+                            category = TroubleCategory.OUT_OF_SCOPE,
+                            userMessage = effectiveText,
+                            assistantReply = refusal,
+                            reason = "Offline Out-of-Scope erkannt – kein Best-Guess.",
+                        )
+                        PlantDocReply(
+                            sender = if (isPlantChat) MessageSender.PLANT else MessageSender.PLANTDOC,
+                            kind = MessageKind.TEXT,
+                            text = refusal,
+                            healthRelevant = false,
+                            priority = HiddenPriority.NORMAL,
+                        )
+                    }
                     plant != null -> {
                         delay(180)
                         plantChatReplyFor(
@@ -353,7 +586,18 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
 
-                val attachedProducts = if (!isPlantChat && caps.docProductRecommendations) {
+                if (geminiResult != null && (geminiResult.outOfScope || geminiResult.confused)) {
+                    troublesStore.log(
+                        source = sourceLabel,
+                        category = if (geminiResult.outOfScope) TroubleCategory.OUT_OF_SCOPE else TroubleCategory.AI_CONFUSION,
+                        userMessage = effectiveText,
+                        assistantReply = reply.text,
+                        reason = geminiResult.troubleReason
+                            ?: if (geminiResult.outOfScope) "Anfrage außerhalb Zuständigkeit/Regeln" else "KI unsicher/verwirrt",
+                    )
+                }
+
+                val attachedProducts = if (!isPlantChat && !outOfScope && canRecommend) {
                     val category = allowedProductCat ?: reply.productKey
                     recommendedProductsForCategory(
                         products = _products.value,
@@ -375,8 +619,10 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         products = attachedProducts,
                     ),
                 )
-            }.onFailure {
+            } catch (_: Throwable) {
                 eventChannel.trySend("Nachricht konnte nicht gesendet werden.")
+            } finally {
+                if (isPlantChat) _plantChatThinkingId.value = null else _docThinking.value = false
             }
         }
     }
@@ -454,6 +700,12 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         _pendingPhotoPath.value = null
     }
 
+    suspend fun importHausmeisterScreenshot(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            savePickedPhoto(uri, hausmeisterStore.screenshotsDir, "hm", 1600)
+        }.getOrNull()
+    }
+
     private fun savePickedPhoto(uri: Uri, dir: File, prefix: String, maxSize: Int): String? {
         val resolver = getApplication<Application>().contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -495,7 +747,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun markWatered(plantId: Long) {
         viewModelScope.launch {
-            val plant = runCatching { repository.markWatered(plantId) }.getOrNull()
+            val days = settingsStore.settings.value.preferredWateringDays
+            val plant = runCatching { repository.markWatered(plantId, days) }.getOrNull()
             if (plant != null) {
                 eventChannel.trySend("${plant.nickname} wurde gegossen. 💧")
                 rescheduleReminders()
@@ -555,7 +808,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         return result
     }
 
-    // --- Backroom: Auth, Config, Catalog, Scraper & AI Trainer ---
+    // --- Backroom: Auth, Config, Catalog, Scraper & Unified AI Rules ---
 
     fun verifyBackroomLogin(username: String, password: String): Boolean =
         BackroomAuth.verify(username, password, backroomStore.config.value.adminCredentialHash)
@@ -685,6 +938,28 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun updateSupplier(originalKey: String, name: String, domain: String, tagline: String, searchUrlTemplate: String) {
+        val cleanName = name.trim()
+        val cleanDomain = domain.trim().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore("/")
+        val cleanTpl = searchUrlTemplate.trim().ifBlank { "https://www.$cleanDomain/search?q={q}" }
+        if (cleanName.isBlank() || cleanDomain.isBlank() || !cleanTpl.startsWith("http")) {
+            postEvent("Name, Domain und gültige Such-URL erforderlich.")
+            return
+        }
+        viewModelScope.launch {
+            val updated = GardenShop(
+                key = originalKey,
+                domain = cleanDomain,
+                name = cleanName,
+                tagline = tagline.trim().ifBlank { "Benutzerdefinierter Lieferant" },
+                searchUrlTemplate = if (cleanTpl.contains("{q}")) cleanTpl else "$cleanTpl{q}",
+            )
+            val next = _suppliers.value.map { if (it.key == originalKey) updated else it }
+            _suppliers.value = productStore.saveSuppliers(next)
+            postEvent("Lieferant „$cleanName“ aktualisiert.")
+        }
+    }
+
     fun deleteSupplier(key: String) {
         viewModelScope.launch {
             val next = _suppliers.value.filterNot { it.key == key }
@@ -732,7 +1007,14 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     fun addLearnedSkill(title: String, target: AiSkillTarget, instruction: String) {
         viewModelScope.launch {
             val created = backroomStore.addSkill(title, target, instruction)
-            if (created != null) postEvent("Fähigkeit „${created.title}“ aktiviert.")
+            if (created != null) postEvent("Regel „${created.title}“ aktiviert.")
+        }
+    }
+
+    fun updateLearnedSkill(id: Long, title: String, target: AiSkillTarget, instruction: String) {
+        viewModelScope.launch {
+            val edited = backroomStore.updateSkill(id, title, target, instruction)
+            if (edited != null) postEvent("Regel „${edited.title}“ aktualisiert.")
         }
     }
 
@@ -774,25 +1056,15 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         val badges = mutableListOf<String>()
                         res.addedSkills.forEach { proposal ->
                             backroomStore.addSkill(proposal.title, proposal.target, proposal.instruction)
-                            badges += "+Skill: ${proposal.title}"
+                            badges += "+Regel: ${proposal.title}"
                         }
-                        if (res.capabilityUpdates.isNotEmpty()) {
-                            backroomStore.updateConfig { cfg ->
-                                var c = cfg.capabilities
-                                res.capabilityUpdates.forEach { (k, v) ->
-                                    c = when (k) {
-                                        "doc_create_reminders" -> c.copy(docCreateReminders = v)
-                                        "doc_product_recommendations" -> c.copy(docProductRecommendations = v)
-                                        "doc_photo_diagnosis" -> c.copy(docPhotoDiagnosis = v)
-                                        "plant_create_reminders" -> c.copy(plantCreateReminders = v)
-                                        "plant_proactive_tips" -> c.copy(plantProactiveTips = v)
-                                        "extended_botany_depth" -> c.copy(extendedBotanyDepth = v)
-                                        else -> c
-                                    }
-                                }
-                                cfg.copy(capabilities = c)
-                            }
-                            badges += "${res.capabilityUpdates.size} Flag(s) geändert"
+                        res.toggleRuleIds.forEach { (id, enabled) ->
+                            backroomStore.toggleSkill(id, enabled)
+                            badges += "Regel #$id ${if (enabled) "AN" else "AUS"}"
+                        }
+                        res.deleteRuleIds.forEach { id ->
+                            backroomStore.deleteSkill(id)
+                            badges += "Regel #$id entfernt"
                         }
                         backroomStore.appendChat(
                             fromAdmin = false,
@@ -833,6 +1105,13 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { backroomStore.clearTrainerChat() }
     }
 
+    fun clearTroubles() {
+        viewModelScope.launch {
+            runCatching { troublesStore.clearAll() }
+                .onSuccess { postEvent("Troubles-Log geleert.") }
+        }
+    }
+
     fun clearProductImageCache() {
         ProductImageCache.clearCache(getApplication())
         postEvent("Produktbild-Cache geleert.")
@@ -845,11 +1124,12 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         postEvent("Gemini-Modell gesetzt: $clean")
     }
 
-    // --- Existing Plant / Planner / Hausmeister / Settings methods ---
+    // --- Plant / Planner / Hausmeister / Settings methods ---
 
     fun savePlant(plantId: Long, edit: PlantEdit) {
         viewModelScope.launch {
-            runCatching { repository.editPlant(plantId, edit) }
+            val days = settingsStore.settings.value.preferredWateringDays
+            runCatching { repository.editPlant(plantId, edit, days) }
                 .onSuccess {
                     eventChannel.trySend("${edit.nickname.trim()} gespeichert.")
                     rescheduleReminders()
@@ -875,8 +1155,13 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     suspend fun suggestCare(facts: CareFacts): Map<CareField, CareSuggestion>? {
         val settings = settingsStore.settings.value
-        if (!settings.aiEnabled || !settings.hasGeminiKey) return null
-        return geminiClient.suggestCare(settings.geminiApiKey, settings.geminiModel, facts)
+        val offlineToxicity = ToxicityKnowledge.estimateToxicity(facts.scientificName)
+        if (!settings.aiEnabled || !settings.hasGeminiKey) {
+            return offlineToxicity?.let { mapOf(CareField.TOXIC_TO_PETS to it) }
+        }
+        val remote = geminiClient.suggestCare(settings.geminiApiKey, settings.geminiModel, facts)
+        if (remote != null) return remote
+        return offlineToxicity?.let { mapOf(CareField.TOXIC_TO_PETS to it) }
     }
 
     /** Stores a small and a large copy; returns their paths or null. */
@@ -891,7 +1176,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun addPlannerEntry(plantId: Long, kind: String, note: String, epochDays: List<Long>) {
         viewModelScope.launch {
-            runCatching { epochDays.forEach { repository.addPlannerEntry(plantId, kind, note, it) } }
+            val days = settingsStore.settings.value.preferredWateringDays
+            runCatching { epochDays.forEach { repository.addPlannerEntry(plantId, kind, note, it, days) } }
                 .onSuccess {
                     eventChannel.trySend("Termin gespeichert. 📅")
                     rescheduleReminders()
@@ -902,7 +1188,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun recordWatering(plantId: Long, epochDay: Long, ml: Int) {
         viewModelScope.launch {
-            runCatching { repository.recordWatering(plantId, epochDay, ml) }
+            val days = settingsStore.settings.value.preferredWateringDays
+            runCatching { repository.recordWatering(plantId, epochDay, ml, days) }
                 .onSuccess { plant ->
                     plant?.let { eventChannel.trySend("${it.nickname}: Gießen eingetragen. 💧") }
                     rescheduleReminders()
@@ -913,8 +1200,12 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun addVacation(startEpochDay: Long, endEpochDay: Long) {
         viewModelScope.launch {
-            runCatching { repository.addVacation(startEpochDay, endEpochDay) }
-                .onSuccess { eventChannel.trySend("Urlaub eingetragen. ☀️") }
+            val days = settingsStore.settings.value.preferredWateringDays
+            runCatching { repository.addVacation(startEpochDay, endEpochDay, days) }
+                .onSuccess {
+                    rescheduleReminders()
+                    eventChannel.trySend("Urlaub eingetragen & Gießungen geblockt. ☀️")
+                }
                 .onFailure { eventChannel.trySend("Urlaub konnte nicht gespeichert werden.") }
         }
     }
@@ -931,7 +1222,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun addPlant(draft: NewPlantDraft) {
         viewModelScope.launch {
-            val result = runCatching { repository.addPlant(draft) }
+            val days = settingsStore.settings.value.preferredWateringDays
+            val result = runCatching { repository.addPlant(draft, days) }
             if (result.isSuccess) {
                 eventChannel.trySend("${draft.nickname.trim()} gehört jetzt zur Family. 🌿")
                 rescheduleReminders()
@@ -967,9 +1259,9 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun addHausmeisterNote(screen: String, text: String) {
+    fun addHausmeisterNote(screen: String, text: String, attachments: List<String> = emptyList()) {
         viewModelScope.launch {
-            runCatching { hausmeisterStore.addEntry(screen, text) }
+            runCatching { hausmeisterStore.addEntry(screen, text, attachments) }
                 .onFailure { eventChannel.trySend("Notiz konnte nicht gespeichert werden.") }
         }
     }
@@ -995,7 +1287,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun hausmeisterExportFile(): File = hausmeisterStore.exportFile()
+    fun hausmeisterExportZip(): File = hausmeisterStore.exportZipBundle(troublesStore.exportText())
 
     fun hausmeisterExportText(): String = hausmeisterStore.exportText()
 
@@ -1028,6 +1320,16 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     fun setQuietHoursEnabled(value: Boolean) {
         settingsStore.setQuietHoursEnabled(value)
         rescheduleReminders()
+    }
+
+    fun setPreferredWateringDays(days: Set<Int>) {
+        settingsStore.setPreferredWateringDays(days)
+        viewModelScope.launch {
+            runCatching { repository.reblockSchedule(days) }
+            rescheduleReminders()
+            val summary = WateringSchedule.formatDaysSummary(days)
+            postEvent("Gießtage: $summary · Termine angepasst.")
+        }
     }
 
     fun setPreferredShopKey(value: String) = settingsStore.setPreferredShopKey(value)

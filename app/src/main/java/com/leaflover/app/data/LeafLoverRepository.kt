@@ -9,8 +9,11 @@ import com.leaflover.app.domain.MessageKind
 import com.leaflover.app.domain.MessageScope
 import com.leaflover.app.domain.MessageScopes
 import com.leaflover.app.domain.MessageSender
+import com.leaflover.app.domain.ParsedLineageShare
 import com.leaflover.app.domain.PlantDocReply
 import com.leaflover.app.domain.ShopProduct
+import com.leaflover.app.domain.WateringSchedule
+import com.leaflover.app.domain.formatPlannerActionTitle
 import com.leaflover.app.domain.nextWateringEpochDay
 import com.leaflover.app.domain.rescheduledWateringDay
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +32,7 @@ data class NewPlantDraft(
     val potType: String,
     val toxicToPets: Boolean,
     val imageRes: String,
+    val heroImageRes: String = imageRes,
     val light: String = "Indirektes Licht",
     val substrate: String = "Aroid-Mix",
     val fertilizeDays: Int = 14,
@@ -36,6 +40,11 @@ data class NewPlantDraft(
     val potSizeCm: Int? = null,
     val leafCount: Int? = null,
     val leafSizeCm: Int? = null,
+    val parentName: String? = null,
+    val parentYear: Int? = null,
+    val ownYear: Int? = null,
+    val childName: String? = null,
+    val childYear: Int? = null,
 )
 
 /** Everything the edit screen can change; watering dates stay untouched. */
@@ -118,25 +127,32 @@ class LeafLoverRepository(
         plantDao.getAll().firstOrNull { it.nickname.equals(name, ignoreCase = true) }
 
     /** Saves the edit screen. Throws [NameTakenException] for a duplicate name. */
-    suspend fun editPlant(plantId: Long, edit: PlantEdit) {
+    suspend fun editPlant(plantId: Long, edit: PlantEdit, preferredWateringDays: Set<Int> = emptySet()) {
         val plant = plantDao.getById(plantId) ?: return
         val name = edit.nickname.trim()
         val other = findPlant(name)
         if (other != null && other.id != plantId) throw NameTakenException(name)
-        storeEdit(plant, edit.copy(nickname = name))
+        storeEdit(plant, edit.copy(nickname = name), preferredWateringDays)
     }
 
-    private suspend fun storeEdit(plant: PlantEntity, edit: PlantEdit) {
+    private suspend fun storeEdit(
+        plant: PlantEntity,
+        edit: PlantEdit,
+        preferredWateringDays: Set<Int> = emptySet(),
+    ) {
+        val today = todayEpochDay()
+        val vacations = vacationDao.getAll()
         val next = if (edit.waterIntervalDays == plant.waterIntervalDays) {
             plant.nextWateringEpochDay
         } else {
-            rescheduledWateringDay(
+            val raw = rescheduledWateringDay(
                 nextWateringEpochDay = plant.nextWateringEpochDay,
                 lastWateredEpochDay = plant.lastWateredEpochDay,
                 oldInterval = plant.waterIntervalDays,
                 newInterval = edit.waterIntervalDays,
-                todayEpochDay = todayEpochDay(),
+                todayEpochDay = today,
             )
+            WateringSchedule.reblockExistingDay(raw, preferredWateringDays, vacations, today)
         }
         db.withTransaction {
             plantDao.update(
@@ -179,24 +195,44 @@ class LeafLoverRepository(
         plantDao.delete(plant.id)
     }
 
-    suspend fun addPlannerEntry(plantId: Long, kind: String, note: String, epochDay: Long) {
+    suspend fun addPlannerEntry(
+        plantId: Long,
+        kind: String,
+        note: String,
+        epochDay: Long,
+        preferredWateringDays: Set<Int> = emptySet(),
+    ) {
+        val today = todayEpochDay()
+        val vacations = vacationDao.getAll()
+        // Treatments & purchase reminders remain exact on their single day; cuttings/ableger block with watering days.
+        val scheduledDay = if (kind == ReminderKind.CUTTING) {
+            WateringSchedule.reblockExistingDay(epochDay, preferredWateringDays, vacations, today)
+        } else {
+            epochDay
+        }
+        val effectiveNote = formatPlannerActionTitle(kind, note).take(120)
         reminderDao.insert(
             ReminderEntity(
                 plantId = plantId,
                 kind = kind,
-                dueAtEpochMs = epochMsAt(epochDay, PLANNER_HOUR),
+                dueAtEpochMs = epochMsAt(scheduledDay, PLANNER_HOUR),
                 createdAtEpochMs = nowProvider(),
-                note = note.trim().take(120),
+                note = effectiveNote,
             ),
         )
     }
 
     suspend fun deleteReminder(id: Long) = reminderDao.delete(id)
 
-    suspend fun addVacation(startEpochDay: Long, endEpochDay: Long) {
+    suspend fun addVacation(
+        startEpochDay: Long,
+        endEpochDay: Long,
+        preferredWateringDays: Set<Int> = emptySet(),
+    ) {
         vacationDao.insert(
             VacationEntity(startEpochDay = startEpochDay, endEpochDay = maxOf(startEpochDay, endEpochDay)),
         )
+        reblockSchedule(preferredWateringDays)
     }
 
     suspend fun deleteVacation(id: Long) = vacationDao.delete(id)
@@ -221,10 +257,20 @@ class LeafLoverRepository(
 
     suspend fun insertMessage(message: MessageEntity): Long = messageDao.insert(message)
 
-    suspend fun markWatered(plantId: Long): PlantEntity? {
+    suspend fun markWatered(
+        plantId: Long,
+        preferredWateringDays: Set<Int> = emptySet(),
+    ): PlantEntity? {
         val plant = plantDao.getById(plantId) ?: return null
         val today = todayEpochDay()
-        val next = nextWateringEpochDay(today, plant.waterIntervalDays)
+        val vacations = vacationDao.getAll()
+        val next = WateringSchedule.computeNextWateringDay(
+            baseEpochDay = today,
+            intervalDays = plant.waterIntervalDays,
+            preferredDays = preferredWateringDays,
+            vacations = vacations,
+            todayEpochDay = today,
+        )
         val dueAt = epochMsAt(next, WATERING_HOUR)
         db.withTransaction {
             plantDao.markWatered(plantId, today, next)
@@ -234,19 +280,70 @@ class LeafLoverRepository(
     }
 
     /** A watering entered in the planner; [ml] becomes the plant's usual amount. */
-    suspend fun recordWatering(plantId: Long, epochDay: Long, ml: Int): PlantEntity? {
+    suspend fun recordWatering(
+        plantId: Long,
+        epochDay: Long,
+        ml: Int,
+        preferredWateringDays: Set<Int> = emptySet(),
+    ): PlantEntity? {
         val plant = plantDao.getById(plantId) ?: return null
-        if (epochDay > todayEpochDay()) return null
+        val today = todayEpochDay()
+        if (epochDay > today) return null
+        val vacations = vacationDao.getAll()
         val newer = plant.lastWateredEpochDay == null || epochDay >= plant.lastWateredEpochDay
         db.withTransaction {
             if (ml > 0 && ml != plant.waterAmountMl) plantDao.update(plant.copy(waterAmountMl = ml))
             if (newer) {
-                val next = nextWateringEpochDay(epochDay, plant.waterIntervalDays)
+                val next = WateringSchedule.computeNextWateringDay(
+                    baseEpochDay = epochDay,
+                    intervalDays = plant.waterIntervalDays,
+                    preferredDays = preferredWateringDays,
+                    vacations = vacations,
+                    todayEpochDay = today,
+                )
                 plantDao.markWatered(plant.id, epochDay, next)
                 upsertReminderDue(plant.id, epochMsAt(next, WATERING_HOUR))
             }
         }
         return plant
+    }
+
+    /**
+     * Re-snaps all existing plants' next waterings and cutting/ableger reminders onto the
+     * configured preferred watering days and around vacations. Treatments stay untouched.
+     */
+    suspend fun reblockSchedule(preferredWateringDays: Set<Int>) {
+        val today = todayEpochDay()
+        val vacations = vacationDao.getAll()
+        val allPlants = plantDao.getAll()
+        val allReminders = reminderDao.getAll()
+        db.withTransaction {
+            allPlants.forEach { plant ->
+                val baseTarget = if (plant.lastWateredEpochDay != null) {
+                    nextWateringEpochDay(plant.lastWateredEpochDay, plant.waterIntervalDays)
+                } else {
+                    plant.nextWateringEpochDay
+                }
+                val blocked = if (preferredWateringDays.isEmpty() && vacations.isEmpty()) {
+                    maxOf(baseTarget, today)
+                } else {
+                    WateringSchedule.reblockExistingDay(baseTarget, preferredWateringDays, vacations, today)
+                }
+                if (blocked != plant.nextWateringEpochDay) {
+                    plantDao.update(plant.copy(nextWateringEpochDay = blocked, snoozedUntilEpochMs = null))
+                    upsertReminderDue(plant.id, epochMsAt(blocked, WATERING_HOUR))
+                }
+            }
+            allReminders.filter { it.kind == ReminderKind.CUTTING }.forEach { rem ->
+                val remDay = Instant.ofEpochMilli(rem.dueAtEpochMs).atZone(zoneId).toLocalDate().toEpochDay()
+                if (remDay >= today) {
+                    val blocked = WateringSchedule.reblockExistingDay(remDay, preferredWateringDays, vacations, today)
+                    if (blocked != remDay) {
+                        reminderDao.updateDueById(rem.id, epochMsAt(blocked, PLANNER_HOUR))
+                    }
+                }
+            }
+        }
     }
 
     /** Schedules the plant's reminder for the next 18:00 (today, or tomorrow if already past). */
@@ -286,15 +383,35 @@ class LeafLoverRepository(
 
     suspend fun allPlants(): List<PlantEntity> = plantDao.getAll()
 
-    suspend fun addPlant(draft: NewPlantDraft): Long {
+    suspend fun addPlant(
+        draft: NewPlantDraft,
+        preferredWateringDays: Set<Int> = emptySet(),
+        autoDisambiguateName: Boolean = false,
+    ): Long {
         val now = nowProvider()
         val today = todayEpochDay(now)
+        val vacations = vacationDao.getAll()
         val interval = draft.waterIntervalDays.coerceAtLeast(1)
         val amount = draft.waterAmountMl.coerceAtLeast(1)
-        val next = nextWateringEpochDay(today, interval)
-        val year = Instant.ofEpochMilli(now).atZone(zoneId).year
+        val next = WateringSchedule.computeNextWateringDay(
+            baseEpochDay = today,
+            intervalDays = interval,
+            preferredDays = preferredWateringDays,
+            vacations = vacations,
+            todayEpochDay = today,
+        )
+        val year = draft.ownYear ?: Instant.ofEpochMilli(now).atZone(zoneId).year
+        var nickname = draft.nickname.trim().ifBlank { "Neue Pflanze" }
+        if (findPlant(nickname) != null) {
+            if (!autoDisambiguateName) throw NameTakenException(nickname)
+            var suffix = 2
+            while (findPlant("$nickname $suffix") != null && suffix < 50) suffix++
+            nickname = "$nickname $suffix"
+        }
+        val parentClean = draft.parentName?.trim()?.ifBlank { null }
+        val parentPlant = parentClean?.let { findPlant(it) }
         val plant = PlantEntity(
-            nickname = draft.nickname.trim(),
+            nickname = nickname,
             scientificName = draft.scientificName.trim(),
             room = draft.room.trim().ifEmpty { "Wohnzimmer" },
             waterAmountMl = amount,
@@ -306,16 +423,19 @@ class LeafLoverRepository(
             fertilizeDays = draft.fertilizeDays,
             germanName = draft.germanName,
             imageRes = draft.imageRes,
-            heroImageRes = draft.imageRes,
+            heroImageRes = draft.heroImageRes.ifBlank { draft.imageRes },
             lastWateredEpochDay = null,
             nextWateringEpochDay = next,
+            parentName = parentPlant?.nickname ?: parentClean,
+            parentYear = draft.parentYear ?: parentPlant?.ownYear,
             ownYear = year,
+            childName = draft.childName?.trim()?.ifBlank { null },
+            childYear = draft.childYear,
             createdAtEpochMs = now,
             potSizeCm = draft.potSizeCm,
             leafCount = draft.leafCount,
             leafSizeCm = draft.leafSizeCm,
         )
-        if (findPlant(plant.nickname) != null) throw NameTakenException(plant.nickname)
         return db.withTransaction {
             val id = plantDao.insert(plant)
             reminderDao.insert(
@@ -325,8 +445,74 @@ class LeafLoverRepository(
                     createdAtEpochMs = now,
                 ),
             )
+            // Link parent's childName if it was empty so legacy readers see it too.
+            if (parentPlant != null && parentPlant.childName.isNullOrBlank()) {
+                plantDao.update(parentPlant.copy(childName = nickname, childYear = year))
+            }
             id
         }
+    }
+
+    /** Updates a plant's Stammbaum parent/child metadata. */
+    suspend fun updatePlantLineage(
+        plantId: Long,
+        parentName: String? = null,
+        parentYear: Int? = null,
+        childName: String? = null,
+        childYear: Int? = null,
+    ): PlantEntity? {
+        val plant = plantDao.getById(plantId) ?: return null
+        val updated = plant.copy(
+            parentName = parentName?.trim()?.ifBlank { null } ?: plant.parentName,
+            parentYear = parentYear ?: plant.parentYear,
+            childName = mergeChildNames(plant.childName, childName),
+            childYear = childYear ?: plant.childYear,
+        )
+        plantDao.update(updated)
+        return updated
+    }
+
+    /** Applies an imported LeafLover Stammbaum share block to the target plant (linking parent/children). */
+    suspend fun applyLineageShare(targetPlantId: Long?, share: ParsedLineageShare): String? {
+        val all = plantDao.getAll()
+        val target = targetPlantId?.let { id -> all.firstOrNull { it.id == id } }
+            ?: all.firstOrNull { it.nickname.equals(share.nickname, ignoreCase = true) }
+            ?: all.firstOrNull { p -> share.children.any { it.name.equals(p.nickname, ignoreCase = true) } }
+            ?: return null
+
+        val isSamePlant = target.nickname.equals(share.nickname, ignoreCase = true)
+        val isListedAsChild = share.children.any { it.name.equals(target.nickname, ignoreCase = true) }
+        val isListedAsParent = !share.parentName.isNullOrBlank() && share.parentName.equals(target.nickname, ignoreCase = true)
+
+        val updated = when {
+            isSamePlant -> target.copy(
+                parentName = share.parentName ?: target.parentName,
+                parentYear = share.parentYear ?: target.parentYear,
+                childName = share.children.fold(target.childName) { acc, c -> mergeChildNames(acc, c.name) },
+                childYear = share.children.firstOrNull()?.year ?: target.childYear,
+            )
+            isListedAsChild -> target.copy(
+                parentName = share.nickname,
+                parentYear = share.ownYear ?: target.parentYear,
+            )
+            isListedAsParent -> target.copy(
+                childName = mergeChildNames(target.childName, share.nickname),
+                childYear = share.ownYear ?: target.childYear,
+            )
+            else -> target.copy(
+                parentName = share.nickname,
+                parentYear = share.ownYear ?: target.parentYear,
+            )
+        }
+        plantDao.update(updated)
+        return updated.nickname
+    }
+
+    private fun mergeChildNames(existing: String?, addition: String?): String? {
+        val add = addition?.trim()?.ifBlank { null } ?: return existing
+        val list = existing?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        if (list.any { it.equals(add, ignoreCase = true) }) return existing
+        return (list + add).joinToString(", ")
     }
 
     private suspend fun upsertReminderDue(plantId: Long, dueAtEpochMs: Long) {
@@ -347,17 +533,32 @@ class LeafLoverRepository(
         kind: String,
         dueAtEpochMs: Long,
         note: String,
+        preferredWateringDays: Set<Int> = emptySet(),
     ) {
-        val cleanNote = note.trim().take(120)
+        val cleanNote = formatPlannerActionTitle(kind, note).take(120)
+        val effectiveDueMs = if (kind == ReminderKind.CUTTING && preferredWateringDays.isNotEmpty()) {
+            val zdt = Instant.ofEpochMilli(dueAtEpochMs).atZone(zoneId)
+            val today = todayEpochDay()
+            val vacations = vacationDao.getAll()
+            val snappedDay = WateringSchedule.reblockExistingDay(
+                currentTargetDay = zdt.toLocalDate().toEpochDay(),
+                preferredDays = preferredWateringDays,
+                vacations = vacations,
+                todayEpochDay = today,
+            )
+            epochMsAt(snappedDay, zdt.hour, zdt.minute)
+        } else {
+            dueAtEpochMs
+        }
         val existing = reminderDao.findByPlantKindAndNote(plantId, kind, cleanNote)
         if (existing != null) {
-            reminderDao.updateDueById(existing.id, dueAtEpochMs)
+            reminderDao.updateDueById(existing.id, effectiveDueMs)
         } else {
             reminderDao.insert(
                 ReminderEntity(
                     plantId = plantId,
                     kind = kind,
-                    dueAtEpochMs = dueAtEpochMs,
+                    dueAtEpochMs = effectiveDueMs,
                     enabled = true,
                     createdAtEpochMs = nowProvider(),
                     note = cleanNote,

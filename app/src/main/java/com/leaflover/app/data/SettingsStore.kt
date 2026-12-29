@@ -3,6 +3,7 @@ package com.leaflover.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.leaflover.app.domain.ALL_SHOPS_KEY
+import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.ui.theme.AppThemeId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,8 @@ data class AppSettings(
     val quietHoursEnabled: Boolean = true,
     val preferredShopKey: String = ALL_SHOPS_KEY,
     val themeKey: String = AppThemeId.BOTANICAL_FOREST.key,
+    /** ISO day-of-week numbers (1=Mon..7=Sun). Empty means flexible (any day). */
+    val preferredWateringDays: Set<Int> = emptySet(),
 ) {
     val hasGeminiKey: Boolean
         get() = geminiApiKey.isNotBlank()
@@ -46,6 +49,7 @@ class SettingsStore(context: Context) {
         quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS, true),
         preferredShopKey = prefs.getString(KEY_PREFERRED_SHOP, ALL_SHOPS_KEY) ?: ALL_SHOPS_KEY,
         themeKey = AppThemeId.fromKey(prefs.getString(KEY_THEME, AppThemeId.BOTANICAL_FOREST.key)).key,
+        preferredWateringDays = WateringSchedule.decodeDays(prefs.getString(KEY_WATERING_DAYS, "")),
     )
 
     fun setAiEnabled(value: Boolean) {
@@ -86,6 +90,12 @@ class SettingsStore(context: Context) {
         _settings.value = _settings.value.copy(themeKey = canonical)
     }
 
+    fun setPreferredWateringDays(days: Set<Int>) {
+        val normalized = days.filter { it in 1..7 }.toSet()
+        prefs.edit().putString(KEY_WATERING_DAYS, WateringSchedule.encodeDays(normalized)).apply()
+        _settings.value = _settings.value.copy(preferredWateringDays = normalized)
+    }
+
     companion object {
         const val PREFS = "leavelover_settings"
         private const val KEY_AI_ENABLED = "ai_enabled"
@@ -96,5 +106,6 @@ class SettingsStore(context: Context) {
         private const val KEY_QUIET_HOURS = "quiet_hours_enabled"
         private const val KEY_PREFERRED_SHOP = "preferred_shop"
         private const val KEY_THEME = "theme_key"
+        private const val KEY_WATERING_DAYS = "preferred_watering_days"
     }
 }

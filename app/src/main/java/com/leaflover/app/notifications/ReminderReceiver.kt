@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.leaflover.app.data.LeafLoverRepository
+import com.leaflover.app.data.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,7 +31,8 @@ class ReminderReceiver : BroadcastReceiver() {
                         val plantId = intent.getLongExtra(ReminderNotifications.EXTRA_PLANT_ID, -1L)
                         val notificationId = intent.getIntExtra(ReminderNotifications.EXTRA_NOTIFICATION_ID, -1)
                         if (plantId > 0L) {
-                            runCatching { LeafLoverRepository(appContext).markWatered(plantId) }
+                            val days = SettingsStore(appContext).settings.value.preferredWateringDays
+                            runCatching { LeafLoverRepository(appContext).markWatered(plantId, days) }
                         }
                         if (notificationId >= 0) {
                             ReminderNotifications.cancelNotification(appContext, notificationId)

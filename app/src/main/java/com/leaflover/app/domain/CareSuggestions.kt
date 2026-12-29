@@ -1,13 +1,14 @@
 package com.leaflover.app.domain
 
-/** Care values PlantDoc can suggest; [wireKey] is the server's field name. */
+/** Care values PlantDoc can suggest; [wireKey] is the JSON field name. */
 enum class CareField(val wireKey: String, val needsPotSize: Boolean = false) {
-    WATER_AMOUNT("water_amount_ml", needsPotSize = true),
-    WATER_INTERVAL("water_interval_days", needsPotSize = true),
+    WATER_AMOUNT("water_amount_ml", needsPotSize = false),
+    WATER_INTERVAL("water_interval_days", needsPotSize = false),
     FERTILIZE("fertilizer_interval_days"),
     LIGHT("light_level"),
     SUBSTRATE("substrate_type"),
     POT("pot_material"),
+    TOXIC_TO_PETS("toxic_to_pets"),
 }
 
 data class CareSuggestion(val value: String, val reason: String)
