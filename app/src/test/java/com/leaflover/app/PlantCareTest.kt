@@ -3,13 +3,16 @@ package com.leaflover.app
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.domain.WateringCandidate
 import com.leaflover.app.domain.dayOfMonthLabel
+import com.leaflover.app.domain.defaultSnoozeTargetEpochMs
 import com.leaflover.app.domain.nextWateringDateLabel
 import com.leaflover.app.domain.nextWateringEpochDay
 import com.leaflover.app.domain.plantStatusInfo
 import com.leaflover.app.domain.plantsDueOnDate
+import com.leaflover.app.domain.shortWateringDateLabel
 import com.leaflover.app.domain.shortWeekdayLabel
 import com.leaflover.app.domain.vacationPlan
 import com.leaflover.app.domain.wateringCalendarDays
+import com.leaflover.app.domain.wateringScheduleTimeLabel
 import com.leaflover.app.domain.wateringWeek
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -180,5 +183,42 @@ class PlantCareTest {
             day,
             com.leaflover.app.domain.effectiveWateringEpochDay(day, ms("2026-12-20T10:00:00Z"), zone),
         )
+    }
+
+    @Test
+    fun shortWateringDateLabelUsesAustrianCompactFormat() {
+        val jan22 = LocalDate.of(2026, 1, 22).toEpochDay() // Thursday
+        assertEquals("Do. 22. Jän.", shortWateringDateLabel(jan22))
+        val mar3 = LocalDate.of(2026, 3, 3).toEpochDay() // Tuesday
+        assertEquals("Di. 3. Mär.", shortWateringDateLabel(mar3))
+    }
+
+    @Test
+    fun wateringScheduleTimeLabelFormatsTodayTomorrowAndFuture() {
+        val zone = java.time.ZoneId.of("Europe/Vienna")
+        val today = LocalDate.of(2026, 1, 20)
+        val todayMs = today.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+        val tomorrowMs = today.plusDays(1).atTime(9, 30).atZone(zone).toInstant().toEpochMilli()
+        val laterMs = today.plusDays(2).atTime(14, 15).atZone(zone).toInstant().toEpochMilli()
+
+        assertEquals("Heute · 18:00", wateringScheduleTimeLabel(todayMs, today.toEpochDay(), zone))
+        assertEquals("Morgen · 09:30", wateringScheduleTimeLabel(tomorrowMs, today.toEpochDay(), zone))
+        assertEquals("Do. 22. Jän. · 14:15", wateringScheduleTimeLabel(laterMs, today.toEpochDay(), zone))
+    }
+
+    @Test
+    fun defaultSnoozeTargetDefaultsToOneDayLaterSameTimeRoundedToFiveMinutes() {
+        val zone = java.time.ZoneId.of("Europe/Vienna")
+        val today = LocalDate.of(2026, 1, 20)
+        val nowMs = today.atTime(10, 12).atZone(zone).toInstant().toEpochMilli()
+        val dueMs = today.atTime(18, 17).atZone(zone).toInstant().toEpochMilli()
+
+        val target = java.time.Instant.ofEpochMilli(
+            defaultSnoozeTargetEpochMs(dueMs, nowMs, zone),
+        ).atZone(zone)
+
+        assertEquals(LocalDate.of(2026, 1, 21), target.toLocalDate())
+        assertEquals(18, target.hour)
+        assertEquals(15, target.minute)
     }
 }

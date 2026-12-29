@@ -115,6 +115,67 @@ fun shortWeekdayLabel(date: LocalDate): String =
 fun dayOfMonthLabel(date: LocalDate): String =
     date.format(DateTimeFormatter.ofPattern("dd", Locale.GERMAN))
 
+private val SHORT_WEEKDAYS_AT = mapOf(
+    DayOfWeek.MONDAY to "Mo.",
+    DayOfWeek.TUESDAY to "Di.",
+    DayOfWeek.WEDNESDAY to "Mi.",
+    DayOfWeek.THURSDAY to "Do.",
+    DayOfWeek.FRIDAY to "Fr.",
+    DayOfWeek.SATURDAY to "Sa.",
+    DayOfWeek.SUNDAY to "So.",
+)
+
+private val SHORT_MONTHS_AT = listOf(
+    "Jän.", "Feb.", "Mär.", "Apr.", "Mai", "Jun.",
+    "Jul.", "Aug.", "Sep.", "Okt.", "Nov.", "Dez.",
+)
+
+/** Compact Austrian/German date format requested for plant detail: e.g. "Di. 22. Jän.". */
+fun shortWateringDateLabel(epochDay: Long): String {
+    val date = LocalDate.ofEpochDay(epochDay)
+    val weekday = SHORT_WEEKDAYS_AT[date.dayOfWeek] ?: shortWeekdayLabel(date) + "."
+    val month = SHORT_MONTHS_AT[(date.monthValue - 1).coerceIn(0, 11)]
+    return "$weekday ${date.dayOfMonth}. $month"
+}
+
+/** Non-clickable watering time label on Planer cards, e.g. "Heute · 18:00" or "Di. 22. Jän. · 18:00". */
+fun wateringScheduleTimeLabel(
+    dueAtEpochMs: Long,
+    todayEpochDay: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String {
+    val zdt = Instant.ofEpochMilli(dueAtEpochMs).atZone(zoneId)
+    val day = zdt.toLocalDate().toEpochDay()
+    val time = String.format(Locale.GERMAN, "%02d:%02d", zdt.hour, zdt.minute)
+    return when {
+        day == todayEpochDay -> "Heute · $time"
+        day == todayEpochDay + 1 -> "Morgen · $time"
+        else -> "${shortWateringDateLabel(day)} · $time"
+    }
+}
+
+/** Default target for Planer "Erinnern": same time of day, one day later (snapped to 5-min wheel steps). */
+fun defaultSnoozeTargetEpochMs(
+    currentDueAtEpochMs: Long?,
+    nowEpochMs: Long,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): Long {
+    val nowZdt = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId)
+    val dueZdt = currentDueAtEpochMs?.let { Instant.ofEpochMilli(it).atZone(zoneId) }
+    val baseTime = dueZdt?.toLocalTime() ?: nowZdt.toLocalTime()
+    val roundedTotalMinutes = ((baseTime.hour * 60 + baseTime.minute + 2) / 5) * 5
+    val extraDay = if (roundedTotalMinutes >= 24 * 60) 1L else 0L
+    val hour = (roundedTotalMinutes / 60) % 24
+    val minute = roundedTotalMinutes % 60
+    val baseDate = maxOf(nowZdt.toLocalDate(), dueZdt?.toLocalDate() ?: nowZdt.toLocalDate())
+    return baseDate
+        .plusDays(1L + extraDay)
+        .atTime(hour, minute)
+        .atZone(zoneId)
+        .toInstant()
+        .toEpochMilli()
+}
+
 data class WateringCandidate(
     val id: Long,
     val nickname: String,

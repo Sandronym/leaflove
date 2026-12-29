@@ -72,6 +72,28 @@ class HausmeisterStore(
         }
     }
 
+    suspend fun updateEntry(id: Long, rawText: String): HausmeisterEntry? {
+        val cleanText = rawText.trim()
+        if (cleanText.isEmpty()) return null
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                var edited: HausmeisterEntry? = null
+                val updated = _entries.value.map { entry ->
+                    if (entry.id == id) {
+                        entry.copy(text = cleanText).also { edited = it }
+                    } else {
+                        entry
+                    }
+                }
+                if (edited != null) {
+                    persistSync(updated)
+                    _entries.value = updated
+                }
+                edited
+            }
+        }
+    }
+
     suspend fun deleteEntry(id: Long) {
         withContext(Dispatchers.IO) {
             mutex.withLock {

@@ -41,7 +41,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 private val ROW_HEIGHT = 34.dp
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEEE", Locale.GERMAN)
-private val MONTHS = listOf("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
+private val MONTHS = listOf("Jän", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
 
 /** Day, month and year wheels; the weekday on the left follows along. */
 @Composable
@@ -80,21 +80,21 @@ fun DateWheel(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.width(92.dp),
             )
-            Wheel(
+            SnapWheel(
                 count = date.lengthOfMonth(),
                 selected = date.dayOfMonth - 1,
                 label = { "${it + 1}." },
                 onSelect = { emit(date.year, date.monthValue, it + 1) },
                 width = 46.dp,
             )
-            Wheel(
+            SnapWheel(
                 count = 12,
                 selected = date.monthValue - 1,
                 label = { MONTHS[it] },
                 onSelect = { emit(date.year, it + 1, date.dayOfMonth) },
                 width = 52.dp,
             )
-            Wheel(
+            SnapWheel(
                 count = maxYear - minYear + 1,
                 selected = date.year - minYear,
                 label = { "${minYear + it}" },
@@ -105,8 +105,102 @@ fun DateWheel(
     }
 }
 
+/** Snapping water-amount wheel in 50 ml steps (50 ml .. 2000 ml). */
 @Composable
-private fun Wheel(
+fun WaterAmountWheel(
+    ml: Int,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    minMl: Int = 50,
+    maxMl: Int = 2000,
+    stepMl: Int = 50,
+) {
+    val count = ((maxMl - minMl) / stepMl + 1).coerceAtLeast(1)
+    val selectedIndex = ((ml - minMl + stepMl / 2) / stepMl).coerceIn(0, count - 1)
+    Box(modifier.fillMaxWidth().height(ROW_HEIGHT * 3), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(ROW_HEIGHT)
+                .clip(RoundedCornerShape(10.dp))
+                .background(ForestSurfaceHigh),
+        )
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SnapWheel(
+                count = count,
+                selected = selectedIndex,
+                label = { "${minMl + it * stepMl} ml" },
+                onSelect = { onChange(minMl + it * stepMl) },
+                width = 132.dp,
+            )
+        }
+    }
+}
+
+/** Snapping hour & minute wheel (5-minute steps: 00, 05, ..., 55). */
+@Composable
+fun TimeWheel(
+    hour: Int,
+    minute: Int,
+    onChange: (hour: Int, minute: Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val clampedHour = hour.coerceIn(0, 23)
+    val minuteIndex = ((minute.coerceIn(0, 59) + 2) / 5).coerceIn(0, 11)
+    Box(modifier.fillMaxWidth().height(ROW_HEIGHT * 3), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(ROW_HEIGHT)
+                .clip(RoundedCornerShape(10.dp))
+                .background(ForestSurfaceHigh),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Uhrzeit",
+                color = GoldBright,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.width(74.dp),
+            )
+            SnapWheel(
+                count = 24,
+                selected = clampedHour,
+                label = { String.format(Locale.GERMAN, "%02d", it) },
+                onSelect = { onChange(it, minuteIndex * 5) },
+                width = 52.dp,
+            )
+            Text(
+                text = ":",
+                color = Cream,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            SnapWheel(
+                count = 12,
+                selected = minuteIndex,
+                label = { String.format(Locale.GERMAN, "%02d", it * 5) },
+                onSelect = { onChange(clampedHour, it * 5) },
+                width = 52.dp,
+            )
+            Text(
+                text = "Uhr",
+                color = GoldBright,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+fun SnapWheel(
     count: Int,
     selected: Int,
     label: (Int) -> String,

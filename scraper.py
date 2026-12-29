@@ -155,6 +155,51 @@ def _tile_text(tile: Any) -> str:
     return _clean_text(tile.get_text(" ", strip=True)).casefold()
 
 
+def _extract_image_url(tile: Any, base_url: str) -> str | None:
+    """Pick the first non-placeholder product image URL inside a shop tile."""
+    for img in tile.select("img"):
+        for attr in ("data-src", "data-lazy-src", "src", "data-original"):
+            raw = img.get(attr)
+            if not raw:
+                continue
+            cleaned = str(raw).strip()
+            lowered = cleaned.casefold()
+            if (
+                not cleaned
+                or lowered.startswith("data:")
+                or "placeholder" in lowered
+                or "spacer" in lowered
+                or "spinner" in lowered
+            ):
+                continue
+            url = _absolute_url(base_url, cleaned)
+            if url.startswith(("http://", "https://")):
+                return url
+        srcset = img.get("srcset") or img.get("data-srcset")
+        if srcset:
+            first = str(srcset).split(",")[0].strip().split()[0]
+            if first and not first.casefold().startswith("data:"):
+                url = _absolute_url(base_url, first)
+                if url.startswith(("http://", "https://")):
+                    return url
+    return None
+
+
+def _samenmaier_image(item: dict[str, Any]) -> str | None:
+    images = item.get("images")
+    if not isinstance(images, list):
+        return None
+    for entry in images:
+        if not isinstance(entry, dict):
+            continue
+        raw = entry.get("thumbnail") or entry.get("src")
+        if raw:
+            url = _absolute_url(SAMENMAIER_BASE_URL, str(raw))
+            if url.startswith(("http://", "https://")):
+                return url
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Affiliate URLs
 # ---------------------------------------------------------------------------
@@ -338,6 +383,7 @@ def parse_gartenbienen(html: str, category: str) -> list[dict[str, Any]]:
                 "price_eur": price,
                 "unit_info": unit_info or None,
                 "product_url": _absolute_url(GARTENBIENEN_BASE_URL, href),
+                "image_url": _extract_image_url(tile, GARTENBIENEN_BASE_URL),
                 "in_stock": in_stock,
             }
         )
@@ -379,6 +425,7 @@ def parse_gartenwelt(html: str, category: str) -> list[dict[str, Any]]:
                 "price_eur": price,
                 "unit_info": unit_info or None,
                 "product_url": _absolute_url(GARTENWELT_BASE_URL, href),
+                "image_url": _extract_image_url(tile, GARTENWELT_BASE_URL),
                 "in_stock": in_stock,
             }
         )
@@ -422,6 +469,7 @@ def parse_bellaflora(html: str, category: str) -> list[dict[str, Any]]:
                 "price_eur": _bellaflora_price(tile),
                 "unit_info": unit_info or None,
                 "product_url": _absolute_url(BELLAFLORA_BASE_URL, href),
+                "image_url": _extract_image_url(tile, BELLAFLORA_BASE_URL),
                 "in_stock": True,
             }
         )
@@ -487,6 +535,7 @@ def parse_samenmaier(
                 ),
                 "unit_info": _samenmaier_unit(item),
                 "product_url": _absolute_url(SAMENMAIER_BASE_URL, str(href)),
+                "image_url": _samenmaier_image(item),
                 "in_stock": in_stock,
             }
         )

@@ -14,6 +14,7 @@ import com.leaflover.app.data.GeminiHealth
 import com.leaflover.app.data.HausmeisterEntry
 import com.leaflover.app.data.HausmeisterStore
 import com.leaflover.app.data.LeafLoverRepository
+import com.leaflover.app.data.MarketAiSearchResult
 import com.leaflover.app.data.MessageEntity
 import com.leaflover.app.data.NameTakenException
 import com.leaflover.app.data.NewPlantDraft
@@ -480,6 +481,36 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun snoozeUntil(plantId: Long, targetEpochMs: Long) {
+        viewModelScope.launch {
+            val plant = uiState.value.plants.firstOrNull { it.id == plantId }
+            val target = runCatching { repository.snoozeUntil(plantId, targetEpochMs) }.getOrNull()
+            if (plant != null && target != null) {
+                val label = com.leaflover.app.domain.wateringScheduleTimeLabel(target, repository.todayEpochDay())
+                eventChannel.trySend("Erinnerung für ${plant.nickname}: $label 🔔")
+                rescheduleReminders()
+            }
+        }
+    }
+
+    suspend fun searchMarketWithAi(query: String): MarketAiSearchResult {
+        val settings = settingsStore.settings.value
+        val catalog = _products.value
+        if (!settings.aiEnabled || !settings.hasGeminiKey || catalog.isEmpty()) {
+            return MarketAiSearchResult()
+        }
+        val result = geminiClient.searchBestFitProducts(
+            apiKey = settings.geminiApiKey,
+            model = settings.geminiModel,
+            query = query,
+            products = catalog,
+        )
+        if (result.usedModel != null && result.usedModel != settings.geminiModel) {
+            settingsStore.setGeminiModel(result.usedModel)
+        }
+        return result
+    }
+
     fun savePlant(plantId: Long, edit: PlantEdit) {
         viewModelScope.launch {
             runCatching { repository.editPlant(plantId, edit) }
@@ -604,6 +635,14 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             runCatching { hausmeisterStore.addEntry(screen, text) }
                 .onFailure { eventChannel.trySend("Notiz konnte nicht gespeichert werden.") }
+        }
+    }
+
+    fun updateHausmeisterNote(id: Long, text: String) {
+        viewModelScope.launch {
+            runCatching { hausmeisterStore.updateEntry(id, text) }
+                .onSuccess { if (it != null) eventChannel.trySend("Notiz aktualisiert.") }
+                .onFailure { eventChannel.trySend("Notiz konnte nicht bearbeitet werden.") }
         }
     }
 

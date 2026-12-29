@@ -46,8 +46,20 @@ class HausmeisterTest {
 
     @Test
     fun formatNotesTextHandlesEmptyList() {
-        val text = formatHausmeisterNotesText(emptyList(), "1.8.0", 14, zone)
+        val text = formatHausmeisterNotesText(emptyList(), "1.9.0", 15, zone)
         assertTrue(text.contains("Einträge: 0"))
         assertTrue(text.contains("Noch keine Notizen"))
+    }
+
+    @Test
+    fun updatedEntryKeepsIdScreenAndTimestampInExport() {
+        val t1 = ZonedDateTime.of(2026, 12, 29, 14, 30, 0, 0, zone).toInstant().toEpochMilli()
+        val original = HausmeisterEntry(7, t1, "Market", "Erster Entwurf")
+        val edited = original.copy(text = "Korrigierte Hausmeister-Notiz")
+        val roundTripped = decodeHausmeisterEntries(encodeHausmeisterEntries(listOf(edited)))
+        assertEquals(listOf(edited), roundTripped)
+        val txt = formatHausmeisterNotesText(roundTripped, "1.9.0", 15, zone)
+        assertTrue(txt.contains("[29.12.2026 14:30] [Market]"))
+        assertTrue(txt.contains("Korrigierte Hausmeister-Notiz"))
     }
 }

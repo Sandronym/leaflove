@@ -115,6 +115,7 @@ EXPECTED_PRODUCT_COLUMNS = [
     "unit_info",
     "product_url",
     "affiliate_url",
+    "image_url",
     "in_stock",
     "last_scraped_at",
 ]

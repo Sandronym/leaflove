@@ -274,6 +274,16 @@ class LeafLoverRepository(
         return target
     }
 
+    /** Schedules the plant's watering reminder to a custom date & time picked by the user. */
+    suspend fun snoozeUntil(plantId: Long, targetEpochMs: Long): Long? {
+        if (plantDao.getById(plantId) == null) return null
+        db.withTransaction {
+            plantDao.setSnooze(plantId, targetEpochMs)
+            upsertReminderDue(plantId, targetEpochMs)
+        }
+        return targetEpochMs
+    }
+
     suspend fun allPlants(): List<PlantEntity> = plantDao.getAll()
 
     suspend fun addPlant(draft: NewPlantDraft): Long {

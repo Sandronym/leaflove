@@ -142,7 +142,12 @@ class ProductTests(unittest.TestCase):
     def test_export_app_products_writes_valid_asset_json(self) -> None:
         upsert_products(
             [
-                product("Zimmerpflanzendünger", 8.9, category="duenger"),
+                product(
+                    "Zimmerpflanzendünger",
+                    8.9,
+                    category="duenger",
+                    image_url="https://x.at/img/duenger.jpg",
+                ),
                 product("Monstera deliciosa", 19.9, category="pflanzen", shop_name="bellaflora.at"),
             ],
             db_path=self.db_path,
@@ -154,6 +159,9 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(len(exported), 2)
         self.assertEqual({item["category"] for item in exported}, {"duenger", "pflanzen"})
         self.assertTrue(all(item["url"].startswith("https://") for item in exported))
+        by_title = {item["title"]: item for item in exported}
+        self.assertEqual(by_title["Zimmerpflanzendünger"]["image_url"], "https://x.at/img/duenger.jpg")
+        self.assertIsNone(by_title["Monstera deliciosa"]["image_url"])
 
 
 if __name__ == "__main__":

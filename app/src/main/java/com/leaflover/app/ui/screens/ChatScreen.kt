@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
@@ -119,42 +120,56 @@ import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
 import java.io.File
 
-/** The Doc tab: one conversation about all plants. */
+/** The Doc tab: one conversation about all plants. Header and floating input live in MainActivity. */
 @Composable
 fun DocScreen(
     plants: List<PlantEntity>,
     messages: List<MessageEntity>,
-    pendingPhotoPath: String?,
-    onSendMessage: (String) -> Unit,
-    onAttachPhoto: (Uri) -> Unit,
-    onClearPendingPhoto: () -> Unit,
+    onPickPrompt: (String) -> Unit,
     onOpenProduct: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val visible = remember(messages) { docMessages(messages) }
     val plantsById = remember(plants) { plants.associateBy { it.id.toString() } }
-    Column(modifier.fillMaxSize().background(ForestBg)) {
-        ScreenHeader(title = "Plant Doc", showDivider = false, modifier = Modifier.statusBarsPadding())
-        Conversation(
-            messages = visible,
-            plantOf = { message ->
-                plantsById[message.scopeKey].takeIf { message.scopeType == MessageScopeType.PLANT.wire }
-            },
-            showPlantNames = true,
-            emptyTitle = "Was fehlt deinen Pflanzen?",
-            emptyText = "Beschreibe ein Symptom, stelle eine Pflegefrage oder hänge ein Foto an. Nenne einfach den Namen der Pflanze.",
-            placeholder = "Frag den Doc …",
-            prompts = DOC_PROMPTS,
-            footnote = AI_DISCLAIMER,
-            showPromptButton = false,
-            pendingPhotoPath = pendingPhotoPath,
-            onSendMessage = onSendMessage,
-            onAttachPhoto = onAttachPhoto,
-            onClearPendingPhoto = onClearPendingPhoto,
-            onOpenProduct = onOpenProduct,
-            onOpenUrl = onOpenUrl,
-        )
+    val listState = rememberLazyListState()
+    LaunchedEffect(visible.size) {
+        if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ForestBg)
+            .imePadding(),
+    ) {
+        if (visible.isEmpty()) {
+            ChatEmptyState(
+                title = "Was fehlt deinen Pflanzen?",
+                text = "Beschreibe ein Symptom, stelle eine Pflegefrage oder hänge ein Foto an. Nenne einfach den Namen der Pflanze.",
+                prompts = DOC_PROMPTS,
+                onPrompt = onPickPrompt,
+                bottomPadding = 96.dp,
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(visible, key = { it.id }) { message ->
+                    val plant = plantsById[message.scopeKey].takeIf { message.scopeType == MessageScopeType.PLANT.wire }
+                    MessageRow(
+                        message = message,
+                        badge = plant?.nickname,
+                        plant = plant,
+                        onOpenProduct = onOpenProduct,
+                        onOpenUrl = onOpenUrl,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -177,7 +192,7 @@ fun PlantChatScreen(
         ScreenHeader(
             title = plant.nickname,
             onBack = onBack,
-            showDivider = false,
+            showDivider = true,
             modifier = Modifier.statusBarsPadding(),
         ) {
             PlantAvatar(imageRes = plant.imageRes, size = 42.dp)
@@ -257,7 +272,7 @@ private fun ColumnScope.Conversation(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 26.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 26.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(messages, key = { it.id }) { message ->
@@ -272,19 +287,11 @@ private fun ColumnScope.Conversation(
                     }
                 }
             }
-            // Soft edges: the chat seems to run under the header and the input bar.
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .background(Brush.verticalGradient(listOf(ForestBg, Color.Transparent))),
-            )
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(30.dp)
+                    .height(24.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, ForestHeader))),
             )
         }
@@ -326,12 +333,13 @@ private fun ChatEmptyState(
     text: String,
     prompts: List<String>,
     onPrompt: (String) -> Unit,
+    bottomPadding: androidx.compose.ui.unit.Dp = 12.dp,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 12.dp),
+            .padding(start = 22.dp, end = 22.dp, top = 16.dp, bottom = bottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -439,13 +447,15 @@ private fun MessageRow(
                             .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 10.dp, bottomStart = 10.dp, bottomEnd = 10.dp)),
                     )
                     Spacer(Modifier.height(7.dp))
-                    Text(
-                        text = message.text,
-                        color = Cream,
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp,
-                        modifier = Modifier.padding(horizontal = 6.dp),
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = message.text,
+                            color = Cream,
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     UserMeta(
                         message = message,
@@ -454,12 +464,14 @@ private fun MessageRow(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 } else {
-                    Text(
-                        text = message.text,
-                        color = Cream,
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp,
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = message.text,
+                            color = Cream,
+                            fontSize = 15.sp,
+                            lineHeight = 21.sp,
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     UserMeta(message = message, modifier = Modifier.align(Alignment.End))
                 }
@@ -499,12 +511,14 @@ private fun MessageRow(
                             .background(ChatPlantBubble, bubbleShape)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
-                        Text(
-                            text = message.text,
-                            color = Cream,
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = message.text,
+                                color = Cream,
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp,
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = formatChatTime(message.createdAtEpochMs),
@@ -615,35 +629,39 @@ private fun HealthCard(
             )
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            text = message.diagnosisTitle ?: "Einschätzung",
-            color = Cream,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            lineHeight = 23.sp,
-        )
-        if (message.diagnosisBody != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = message.diagnosisBody,
-                color = CreamMuted,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            )
-        }
-        if (message.treatmentTip != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Cream)) {
-                        append("Tipp: ")
-                    }
-                    append(message.treatmentTip)
-                },
-                color = CreamMuted,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            )
+        SelectionContainer {
+            Column {
+                Text(
+                    text = message.diagnosisTitle ?: "Einschätzung",
+                    color = Cream,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 23.sp,
+                )
+                if (message.diagnosisBody != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = message.diagnosisBody,
+                        color = CreamMuted,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    )
+                }
+                if (message.treatmentTip != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Cream)) {
+                                append("Tipp: ")
+                            }
+                            append(message.treatmentTip)
+                        },
+                        color = CreamMuted,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         val ctaShape = RoundedCornerShape(12.dp)

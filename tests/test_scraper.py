@@ -28,7 +28,9 @@ from scraper import (
 GARTENBIENEN_HTML = """
 <div data-xo-hover-show="p1" class="product xo-product-container-outer">
   <a class="card-img-top xo-product-image"
-     href="https://shop.garten-bienen.at/pflanzen-schuetzen/nematoden-10m.html"></a>
+     href="https://shop.garten-bienen.at/pflanzen-schuetzen/nematoden-10m.html">
+    <img src="images/thumbnail/produkte/small/AR_60265_0.jpg" alt="Nematoden" />
+  </a>
   <div class="card-body">
     <span class="card-title xo-line-clamp-mobile-3">Nematoden gegen Trauermücken</span>
     <div class="product-short-description"><p>Nematoden</p></div>
@@ -52,7 +54,7 @@ GARTENBIENEN_HTML = """
 GARTENWELT_HTML = """
 <div class="searchpanelitem2 isPanelFor-Artikel">
   <div class="item-box">
-    <figure><a href="/pflanzenschutz/bestell-set-nuetzlinge" title="Bestell-Set"></a></figure>
+    <figure><a href="/pflanzenschutz/bestell-set-nuetzlinge" title="Bestell-Set"><img data-src="/content/files/1/nuetzlinge.webp" /></a></figure>
     <div class="item-box-desc">
       <div class="content-area">
         <a href="/pflanzenschutz/bestell-set-nuetzlinge"><span class="h4">Bestell-Set Nützlinge</span></a>
@@ -83,6 +85,7 @@ BELLAFLORA_HTML = """
   <div class="searchpanelitem isPanelFor-Artikel">
     <div class="item-box">
       <a href="/gartenzubehoer/gutschein-nuetzlinge" title="Gutschein für Nützlinge">
+        <img src="/content/files/42/gutschein.webp" />
         <div class="item-box-desc">
           <div class="content-area">
             <span class="h4">Pflanzenschutz</span>
@@ -120,6 +123,12 @@ SAMENMAIER_PAYLOAD = [
         "permalink": "https://www.samen-maier.at/produkt/bio-tagetes-ehrenlegion",
         "is_in_stock": True,
         "is_on_backorder": False,
+        "images": [
+            {
+                "thumbnail": "https://www.samen-maier.at/wp-content/uploads/tagetes-400x400.jpg",
+                "src": "https://www.samen-maier.at/wp-content/uploads/tagetes.jpg",
+            }
+        ],
         "prices": {
             "price": "429",
             "currency_code": "EUR",
@@ -235,6 +244,10 @@ class ParserTests(unittest.TestCase):
             first["product_url"],
             "https://shop.garten-bienen.at/pflanzen-schuetzen/nematoden-10m.html",
         )
+        self.assertEqual(
+            first["image_url"],
+            "https://shop.garten-bienen.at/images/thumbnail/produkte/small/AR_60265_0.jpg",
+        )
         second = products[1]
         self.assertEqual(second["price_eur"], 21.9)
         self.assertFalse(second["in_stock"])
@@ -255,6 +268,10 @@ class ParserTests(unittest.TestCase):
             first["product_url"],
             "https://www.gartenwelt.at/pflanzenschutz/bestell-set-nuetzlinge",
         )
+        self.assertEqual(
+            first["image_url"],
+            "https://www.gartenwelt.at/content/files/1/nuetzlinge.webp",
+        )
         self.assertFalse(products[1]["in_stock"])
         self.assertEqual(products[1]["product_url"], "https://www.gartenwelt.at/pflanzenschutz/ausverkauft")
 
@@ -264,6 +281,10 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(products[0]["title"], "Gutschein für Nützlinge 10 m²")
         self.assertIsNone(products[0]["price_eur"])
         self.assertEqual(products[0]["unit_info"], "12 g")
+        self.assertEqual(
+            products[0]["image_url"],
+            "https://www.bellaflora.at/content/files/42/gutschein.webp",
+        )
         self.assertEqual(products[1]["price_eur"], 19.99)
         self.assertEqual(
             products[1]["product_url"],
@@ -278,6 +299,10 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(first["shop_name"], "samen-maier.at")
         self.assertEqual(first["price_eur"], 4.29)
         self.assertEqual(first["unit_info"], "0,25 g")
+        self.assertEqual(
+            first["image_url"],
+            "https://www.samen-maier.at/wp-content/uploads/tagetes-400x400.jpg",
+        )
         self.assertTrue(first["in_stock"])
         self.assertFalse(products[1]["in_stock"])
 

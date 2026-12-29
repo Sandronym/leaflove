@@ -5,6 +5,7 @@ import com.leaflover.app.data.extractCandidateText
 import com.leaflover.app.data.mapGeminiHttpError
 import com.leaflover.app.data.parseCareSuggestionsJson
 import com.leaflover.app.data.parseDocReplyJson
+import com.leaflover.app.data.parseMarketSearchJson
 import com.leaflover.app.data.parsePlantChatReplyJson
 import com.leaflover.app.data.pickBestGeminiModel
 import com.leaflover.app.data.recommendedProductsForCategory
@@ -14,6 +15,7 @@ import com.leaflover.app.domain.MessageKind
 import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.geminiPlantDocReplyFor
 import com.leaflover.app.domain.personaForNickname
+import com.leaflover.app.domain.searchProductsLocally
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -198,5 +200,49 @@ class GeminiClientTest {
         assertEquals(2, picked.size)
         assertEquals("SF-Nematoden Klein", picked[0].title)
         assertEquals("Nematoden Gartenwelt", picked[1].title)
+    }
+
+    @Test
+    fun parseMarketSearchJsonMapsValidIndicesAndDeduplicates() {
+        val catalog = listOf(
+            ShopProduct("nematoden", "SF-Nematoden 5 Mio", "garten-bienen.at", 12.9, "Stk", "https://a.at/1", imageUrl = "https://a.at/1.jpg"),
+            ShopProduct("gelbtafeln", "Gelbtafeln 10 Stk", "bellaflora.at", 6.99, "10 Stk", "https://b.at/2"),
+        )
+        val raw = """
+            ```json
+            {
+              "summary": "Gegen Trauermücken helfen Nematoden im Boden und Gelbtafeln.",
+              "matches": [
+                {"id": 0, "reason": "Bekämpft Larven direkt in der Erde"},
+                {"id": 0, "reason": "Duplikat"},
+                {"id": 99, "reason": "Ungültig"},
+                {"id": 1, "reason": "Fängt erwachsene Mücken ab"}
+              ]
+            }
+            ```
+        """.trimIndent()
+        val res = parseMarketSearchJson(raw, catalog)
+        assertEquals("Gegen Trauermücken helfen Nematoden im Boden und Gelbtafeln.", res.summary)
+        assertEquals(2, res.matches.size)
+        assertEquals("SF-Nematoden 5 Mio", res.matches[0].product.title)
+        assertEquals("Bekämpft Larven direkt in der Erde", res.matches[0].reason)
+        assertEquals("Gelbtafeln 10 Stk", res.matches[1].product.title)
+    }
+
+    @Test
+    fun searchProductsLocallyUsesGermanSynonymsAndUmlautFolding() {
+        val catalog = listOf(
+            ShopProduct("nematoden", "SF-Nematoden gegen Larven", "garten-bienen.at", 12.9, null, "https://a.at/1"),
+            ShopProduct("raubmilben", "Amblyseius Raubmilben", "garten-bienen.at", 15.9, null, "https://a.at/2"),
+            ShopProduct("duenger", "Bio Grünpflanzendünger", "bellaflora.at", 8.99, null, "https://b.at/3"),
+        )
+        val fungusGnats = searchProductsLocally(catalog, "kleine Fliegen in der Erde")
+        assertTrue(fungusGnats.any { it.category == "nematoden" })
+
+        val thrips = searchProductsLocally(catalog, "Hilfe gegen Thripse")
+        assertEquals("raubmilben", thrips.first().category)
+
+        val fertilizer = searchProductsLocally(catalog, "Gruenpflanzenduenger")
+        assertEquals("duenger", fertilizer.first().category)
     }
 }

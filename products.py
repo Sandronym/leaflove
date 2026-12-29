@@ -80,6 +80,7 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
         "price_eur": row["price_eur"],
         "unit_info": row["unit_info"],
         "url": url,
+        "image_url": row.get("image_url"),
         "is_affiliate": url != row["product_url"],
     }
 

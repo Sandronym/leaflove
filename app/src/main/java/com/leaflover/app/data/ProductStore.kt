@@ -85,6 +85,7 @@ fun encodeProducts(products: List<ShopProduct>): String {
                 .put("price_eur", product.priceEur ?: JSONObject.NULL)
                 .put("unit_info", product.unitInfo ?: JSONObject.NULL)
                 .put("url", product.url)
+                .put("image_url", product.imageUrl ?: JSONObject.NULL)
                 .put("is_affiliate", product.isAffiliate),
         )
     }
@@ -112,6 +113,7 @@ fun parseProducts(array: JSONArray?): List<ShopProduct> = buildList {
                 unitInfo = if (item.isNull("unit_info")) null else item.optString("unit_info").ifBlank { null },
                 url = url,
                 isAffiliate = item.optBoolean("is_affiliate"),
+                imageUrl = if (item.isNull("image_url")) null else item.optString("image_url").trim().takeIf { it.startsWith("http") },
             ),
         )
     }

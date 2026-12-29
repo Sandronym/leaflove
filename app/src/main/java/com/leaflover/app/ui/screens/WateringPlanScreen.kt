@@ -1,6 +1,5 @@
 package com.leaflover.app.ui.screens
 
-import com.leaflover.app.domain.speciesLabel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,8 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -33,7 +32,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -43,46 +46,44 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.requiredWidth
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCut
-import androidx.compose.material.icons.outlined.ExpandMore
 import com.leaflover.app.data.PlantEntity
+import com.leaflover.app.data.ReminderEntity
 import com.leaflover.app.data.ReminderKind
 import com.leaflover.app.domain.PLANNER_VACATION
 import com.leaflover.app.domain.PlannerEvent
-import com.leaflover.app.ui.components.ForestDatePicker
-import com.leaflover.app.ui.components.FloatingRoundButton
-import com.leaflover.app.ui.components.NewEntryDialog
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ShoppingCart
-import com.leaflover.app.ui.components.StethoscopeIcon
-import com.leaflover.app.ui.components.dateLabel
-import com.leaflover.app.ui.theme.ChipGreenText
 import com.leaflover.app.domain.dayOfMonthLabel
 import com.leaflover.app.domain.plantStatusInfo
 import com.leaflover.app.domain.plantsDueOnDate
 import com.leaflover.app.domain.shortWeekdayLabel
+import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.domain.wateringCalendarDays
+import com.leaflover.app.domain.wateringScheduleTimeLabel
 import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.ForestCard
+import com.leaflover.app.ui.components.ForestDatePicker
 import com.leaflover.app.ui.components.PillButton
-import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SectionLabel
+import com.leaflover.app.ui.components.StethoscopeIcon
+import com.leaflover.app.ui.components.WateringCanIcon
+import com.leaflover.app.ui.components.dateLabel
 import com.leaflover.app.ui.components.rememberPlantPainter
 import com.leaflover.app.ui.theme.ChipGreenBg
+import com.leaflover.app.ui.theme.ChipGreenText
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
 import com.leaflover.app.ui.theme.ForestCardBorder
@@ -94,6 +95,8 @@ import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -106,26 +109,29 @@ private val ROOM_ORDER = listOf("Wohnzimmer", "Schlafzimmer", "Bad", "Büro", "K
 @Composable
 fun WateringPlanScreen(
     plants: List<PlantEntity>,
+    reminders: List<ReminderEntity>,
     events: List<PlannerEvent>,
     todayEpochDay: Long,
+    selectedDayEpochDay: Long,
+    onSelectDay: (Long) -> Unit,
     onPlantClick: (Long) -> Unit,
-    onWatered: (Long) -> Unit,
-    onSnoozeEvening: (Long) -> Unit,
-    onSnoozeLater: (Long) -> Unit,
-    onOpenReminders: () -> Unit,
-    onAddVacation: (Long, Long) -> Unit,
-    onRecordWatering: (plantId: Long, epochDay: Long, ml: Int) -> Unit,
-    onAddEntry: (plantId: Long, kind: String, note: String, epochDays: List<Long>) -> Unit,
+    onOpenWaterPicker: (PlantEntity, Rect) -> Unit,
+    onOpenRemindPicker: (PlantEntity, Long, Rect) -> Unit,
     onDeleteEvent: (PlannerEvent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val today = remember(todayEpochDay) { LocalDate.ofEpochDay(todayEpochDay) }
     val calendarDays = remember(today) { wateringCalendarDays(today, CALENDAR_DAYS_BACK, CALENDAR_DAYS_AHEAD) }
-    var selectedDayEpochDay by rememberSaveable { mutableStateOf(todayEpochDay) }
     val selectedDate = remember(selectedDayEpochDay) { LocalDate.ofEpochDay(selectedDayEpochDay) }
     val showingToday = selectedDayEpochDay == todayEpochDay
     val visiblePlants = remember(plants, selectedDayEpochDay, todayEpochDay, showingToday) {
         if (showingToday) plants else plantsDueOnDate(plants, selectedDayEpochDay, todayEpochDay)
+    }
+    val waterReminderByPlantId = remember(reminders) {
+        reminders
+            .filter { it.kind == ReminderKind.WATER }
+            .groupBy { it.plantId }
+            .mapValues { (_, list) -> list.minByOrNull { it.dueAtEpochMs } }
     }
     val roomGroups = remember(visiblePlants) {
         visiblePlants.groupBy { it.room }.toList().sortedWith(
@@ -139,30 +145,25 @@ fun WateringPlanScreen(
     val dayEvents = remember(events, selectedDayEpochDay) {
         events.filter { it.coversDay(selectedDayEpochDay) }
     }
-    var addOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(ForestBg),
     ) {
-        ScreenHeader(
-            title = "Planer",
-            modifier = Modifier.statusBarsPadding(),
-        )
         CalendarDayStrip(
             days = calendarDays,
             today = today,
             selectedEpochDay = selectedDayEpochDay,
             plants = plants,
             events = events,
-            onSelectDay = { selectedDayEpochDay = it },
+            onSelectDay = onSelectDay,
         )
 
         Box(Modifier.fillMaxSize().weight(1f)) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 140.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 148.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (!showingToday) {
@@ -242,46 +243,27 @@ fun WateringPlanScreen(
                         )
                     }
                     items(roomPlants, key = { "watering:${it.id}" }) { plant ->
+                        val dueAtMs = remember(plant, waterReminderByPlantId[plant.id]) {
+                            waterReminderByPlantId[plant.id]?.dueAtEpochMs
+                                ?: plant.snoozedUntilEpochMs
+                                ?: LocalDate.ofEpochDay(plant.nextWateringEpochDay)
+                                    .atTime(LocalTime.of(18, 0))
+                                    .atZone(ZoneId.systemDefault())
+                                    .toInstant()
+                                    .toEpochMilli()
+                        }
                         WateringPlantCard(
                             plant = plant,
+                            dueAtEpochMs = dueAtMs,
                             todayEpochDay = todayEpochDay,
                             onClick = { onPlantClick(plant.id) },
-                            onWatered = { onWatered(plant.id) },
-                            onSnoozeEvening = { onSnoozeEvening(plant.id) },
-                            onSnoozeLater = { onSnoozeLater(plant.id) },
+                            onOpenWaterPicker = { bounds -> onOpenWaterPicker(plant, bounds) },
+                            onOpenRemindPicker = { bounds -> onOpenRemindPicker(plant, dueAtMs, bounds) },
                         )
                     }
                 }
             }
-            Column(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                FloatingRoundButton(
-                    icon = Icons.Outlined.Add,
-                    contentDescription = "Neuer Eintrag",
-                    onClick = { addOpen = true },
-                    filled = true,
-                )
-                FloatingRoundButton(
-                    icon = Icons.Outlined.CalendarMonth,
-                    contentDescription = "Nächste Gießungen",
-                    onClick = onOpenReminders,
-                )
-            }
         }
-    }
-
-    if (addOpen) {
-        NewEntryDialog(
-            plants = plants,
-            todayEpochDay = todayEpochDay,
-            startEpochDay = selectedDayEpochDay,
-            onDismiss = { addOpen = false },
-            onWatered = onRecordWatering,
-            onEntry = onAddEntry,
-            onVacation = onAddVacation,
-        )
     }
 }
 
@@ -563,17 +545,20 @@ private fun SelectedDaySummary(
 @Composable
 private fun WateringPlantCard(
     plant: PlantEntity,
+    dueAtEpochMs: Long,
     todayEpochDay: Long,
     onClick: () -> Unit,
-    onWatered: () -> Unit,
-    onSnoozeEvening: () -> Unit,
-    onSnoozeLater: () -> Unit,
+    onOpenWaterPicker: (Rect) -> Unit,
+    onOpenRemindPicker: (Rect) -> Unit,
 ) {
     val status = plantStatusInfo(
         nextWateringEpochDay = plant.nextWateringEpochDay,
         todayEpochDay = todayEpochDay,
         waterAmountMl = plant.waterAmountMl,
     )
+    var remindBounds by remember { mutableStateOf(Rect.Zero) }
+    var waterBounds by remember { mutableStateOf(Rect.Zero) }
+
     ForestCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
@@ -617,47 +602,62 @@ private fun WateringPlantCard(
                 fontWeight = FontWeight.Bold,
             )
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
+        // Left: non-clickable watering time; Middle: Erinnern; Right: Gießkanne icon button.
         Row(
             modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PillButton(
-                text = "Gegossen",
-                onClick = onWatered,
-                modifier = Modifier.weight(1.15f),
-                icon = Icons.Outlined.CheckCircle,
-                filled = true,
-                containerColor = ChipGreenBg,
-                contentColor = GoldBright,
-                height = 42.dp,
-                horizontalPadding = 4.dp,
-                fontSize = 13.sp,
-            )
-            PillButton(
-                text = "18:00",
-                onClick = onSnoozeEvening,
+            Row(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Outlined.AccessTime,
-                filled = false,
-                contentColor = GoldBright,
-                borderColor = Gold.copy(alpha = 0.55f),
-                height = 42.dp,
-                horizontalPadding = 4.dp,
-                fontSize = 13.sp,
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AccessTime,
+                    contentDescription = null,
+                    tint = if (status.isThirsty) Gold else Sage,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = wateringScheduleTimeLabel(dueAtEpochMs, todayEpochDay),
+                    color = if (status.isThirsty) GoldBright else Sage,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             PillButton(
-                text = "Später",
-                onClick = onSnoozeLater,
-                modifier = Modifier.weight(1f),
+                text = "Erinnern",
+                onClick = { onOpenRemindPicker(remindBounds) },
+                modifier = Modifier.onGloballyPositioned { coords -> remindBounds = coords.boundsInRoot() },
                 icon = Icons.Outlined.AccessTime,
                 filled = false,
                 contentColor = Cream,
-                borderColor = ForestCardBorder,
-                height = 42.dp,
-                horizontalPadding = 4.dp,
+                borderColor = Gold.copy(alpha = 0.55f),
+                height = 40.dp,
+                horizontalPadding = 12.dp,
                 fontSize = 13.sp,
             )
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .onGloballyPositioned { coords -> waterBounds = coords.boundsInRoot() }
+                    .clip(CircleShape)
+                    .background(ChipGreenBg, CircleShape)
+                    .border(1.dp, Gold.copy(alpha = 0.7f), CircleShape)
+                    .clickable { onOpenWaterPicker(waterBounds) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = WateringCanIcon,
+                    contentDescription = "${plant.nickname} gießen",
+                    tint = GoldBright,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
         }
     }
 }

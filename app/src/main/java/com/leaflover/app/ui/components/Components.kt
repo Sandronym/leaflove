@@ -1,5 +1,13 @@
 package com.leaflover.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,13 +51,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -91,11 +105,11 @@ import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
 import java.util.Locale
 
-enum class MainTab(val label: String, val icon: ImageVector) {
-    FAMILY("Family", Icons.Outlined.LocalFlorist),
-    PLANNER("Planer", Icons.Outlined.CalendarMonth),
-    DOC("Doc", StethoscopeIcon),
-    MARKET("Market", Icons.Outlined.ShoppingCart),
+enum class MainTab(val label: String, val headerTitle: String, val icon: ImageVector) {
+    FAMILY("Family", "Family", Icons.Outlined.LocalFlorist),
+    PLANNER("Planer", "Planer", Icons.Outlined.CalendarMonth),
+    DOC("Doc", "Plant Doc", StethoscopeIcon),
+    MARKET("Market", "Market", Icons.Outlined.ShoppingCart),
 }
 
 /** Opens the settings; shown as a gear button top right in every screen header. */
@@ -314,18 +328,112 @@ fun FloatingRoundButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     filled: Boolean = false,
+    enabled: Boolean = true,
 ) {
+    val bg = when {
+        filled && enabled -> Gold
+        filled -> ForestSurfaceHigh
+        else -> ForestSurfaceHigh
+    }
+    val border = when {
+        filled && enabled -> GoldBright
+        enabled -> Gold.copy(alpha = 0.6f)
+        else -> ForestCardBorder
+    }
+    val tint = when {
+        filled && enabled -> OnGold
+        enabled -> Gold
+        else -> SageDim
+    }
     Box(
         modifier = modifier
             .shadow(6.dp, CircleShape)
             .size(48.dp)
             .clip(CircleShape)
-            .background(if (filled) Gold else ForestSurfaceHigh, CircleShape)
-            .border(1.dp, if (filled) GoldBright else Gold.copy(alpha = 0.6f), CircleShape)
-            .clickable(onClick = onClick),
+            .background(bg, CircleShape)
+            .border(1.dp, border, CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription, tint = if (filled) OnGold else Gold, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+/**
+ * Uniform stationary header shared by all 4 main tabs.
+ * Logo and right-side buttons remain fixed while only the tab title slides in/out
+ * through a transparent edge gradient once the swipe settles (debounced switch).
+ */
+@Composable
+fun SharedMainHeader(
+    selectedTab: MainTab,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth().background(ForestBg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LogoMark(Modifier.size(42.dp))
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clipToBounds()
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0.0f to Color.Transparent,
+                                0.06f to Color.Black,
+                                0.90f to Color.Black,
+                                1.0f to Color.Transparent,
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                AnimatedContent(
+                    targetState = selectedTab,
+                    transitionSpec = {
+                        val forward = targetState.ordinal > initialState.ordinal
+                        val enterOffset: (Int) -> Int = { full -> if (forward) (full * 0.55f).toInt() else -(full * 0.55f).toInt() }
+                        val exitOffset: (Int) -> Int = { full -> if (forward) -(full * 0.55f).toInt() else (full * 0.55f).toInt() }
+                        (slideInHorizontally(tween(240, easing = FastOutSlowInEasing), enterOffset) + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing), exitOffset) + fadeOut(tween(180)))
+                    },
+                    label = "mainTabHeaderTitle",
+                ) { tab ->
+                    Text(
+                        text = tab.headerTitle,
+                        color = Cream,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 31.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            CircleIconButton(
+                icon = Icons.Outlined.Handyman,
+                onClick = LocalOpenHausmeister.current,
+                contentDescription = "Hausmeister",
+            )
+            Spacer(Modifier.width(8.dp))
+            CircleIconButton(
+                icon = Icons.Outlined.Settings,
+                onClick = LocalOpenSettings.current,
+                contentDescription = "Einstellungen",
+            )
+        }
+        HorizontalDivider(color = ForestDivider, thickness = 1.dp)
     }
 }
 

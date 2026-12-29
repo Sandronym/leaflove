@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS products (
     unit_info TEXT,
     product_url TEXT NOT NULL CHECK (length(trim(product_url)) > 0),
     affiliate_url TEXT,
+    image_url TEXT,
     in_stock INTEGER NOT NULL DEFAULT 1 CHECK (in_stock IN (0, 1)),
     last_scraped_at TEXT NOT NULL,
     UNIQUE(category, shop_name, product_url)
@@ -361,6 +362,7 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
         # Telegram chat that asked for the reminder; NULL = the plant's own chat.
         _ensure_column(conn, "reminders", "chat_id", "INTEGER")
         _ensure_products_categories(conn)
+        _ensure_column(conn, "products", "image_url", "TEXT")
 
 
 def utc_now_iso() -> str:
@@ -1219,6 +1221,9 @@ def _prepare_product(
     affiliate_url = item.get("affiliate_url")
     if affiliate_url is not None:
         affiliate_url = str(affiliate_url).strip() or None
+    image_url = item.get("image_url")
+    if image_url is not None:
+        image_url = str(image_url).strip() or None
     last_scraped_at = item.get("last_scraped_at")
     if last_scraped_at is None:
         last_scraped_at = now
@@ -1237,6 +1242,7 @@ def _prepare_product(
         unit_info,
         product_url,
         affiliate_url,
+        image_url,
         1 if in_stock else 0,
         last_scraped_at,
     )
@@ -1257,15 +1263,16 @@ def upsert_products(
             """
             INSERT INTO products (
                 category, title, shop_name, is_austrian, price_eur,
-                unit_info, product_url, affiliate_url, in_stock,
+                unit_info, product_url, affiliate_url, image_url, in_stock,
                 last_scraped_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(category, shop_name, product_url) DO UPDATE SET
                 title = excluded.title,
                 is_austrian = excluded.is_austrian,
                 price_eur = excluded.price_eur,
                 unit_info = excluded.unit_info,
                 affiliate_url = excluded.affiliate_url,
+                image_url = COALESCE(excluded.image_url, products.image_url),
                 in_stock = excluded.in_stock,
                 last_scraped_at = excluded.last_scraped_at
             """,

@@ -31,9 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.SaveAlt
@@ -68,6 +70,7 @@ import com.leaflover.app.data.HausmeisterEntry
 import com.leaflover.app.data.HausmeisterStore
 import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.ForestDialog
+import com.leaflover.app.ui.components.ForestTextField
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.formatChatTime
@@ -97,6 +100,7 @@ fun HausmeisterScreen(
     originScreen: String,
     entries: List<HausmeisterEntry>,
     onAddNote: (screen: String, text: String) -> Unit,
+    onUpdateNote: (id: Long, text: String) -> Unit,
     onDeleteNote: (Long) -> Unit,
     onClearAll: () -> Unit,
     onPrepareExportFile: () -> File,
@@ -108,6 +112,8 @@ fun HausmeisterScreen(
     val context = LocalContext.current
     var input by rememberSaveable { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
+    var editingEntry by remember { mutableStateOf<HausmeisterEntry?>(null) }
+    var editDraft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
     LaunchedEffect(entries.size) {
@@ -164,7 +170,7 @@ fun HausmeisterScreen(
             onBack = onBack,
             showHausmeister = false,
             showSettings = false,
-            showDivider = false,
+            showDivider = true,
             modifier = Modifier.statusBarsPadding(),
         ) {
             CircleIconButton(
@@ -245,6 +251,10 @@ fun HausmeisterScreen(
                         items(entries, key = { it.id }) { entry ->
                             HausmeisterBubble(
                                 entry = entry,
+                                onEdit = {
+                                    editingEntry = entry
+                                    editDraft = entry.text
+                                },
                                 onDelete = { onDeleteNote(entry.id) },
                             )
                         }
@@ -252,16 +262,9 @@ fun HausmeisterScreen(
                 }
                 Box(
                     Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(18.dp)
-                        .background(Brush.verticalGradient(listOf(ForestBg, Color.Transparent))),
-                )
-                Box(
-                    Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(26.dp)
+                        .height(22.dp)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, ForestHeader))),
                 )
             }
@@ -352,6 +355,46 @@ fun HausmeisterScreen(
         }
     }
 
+    val targetEdit = editingEntry
+    if (targetEdit != null) {
+        ForestDialog(onDismiss = { editingEntry = null }, title = "Notiz bearbeiten") {
+            Text(
+                text = "Bereich: ${targetEdit.screen}",
+                color = Gold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(10.dp))
+            ForestTextField(
+                value = editDraft,
+                onValueChange = { editDraft = it },
+                label = "Notiz",
+                singleLine = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(
+                    text = "Abbrechen",
+                    onClick = { editingEntry = null },
+                    modifier = Modifier.weight(1f),
+                    filled = false,
+                    contentColor = Sage,
+                    borderColor = ForestCardBorder,
+                )
+                PillButton(
+                    text = "Speichern",
+                    onClick = {
+                        onUpdateNote(targetEdit.id, editDraft)
+                        editingEntry = null
+                    },
+                    enabled = editDraft.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+
     if (confirmClear) {
         ForestDialog(onDismiss = { confirmClear = false }, title = "Alle Notizen löschen?") {
             Text(
@@ -436,6 +479,7 @@ private fun HausmeisterEmptyState(originScreen: String) {
 @Composable
 private fun HausmeisterBubble(
     entry: HausmeisterEntry,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val bubbleShape = RoundedCornerShape(
@@ -462,22 +506,32 @@ private fun HausmeisterBubble(
                 .background(ChatUserBubble, bubbleShape)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Text(
-                text = entry.text,
-                color = Cream,
-                fontSize = 15.sp,
-                lineHeight = 21.sp,
-            )
+            SelectionContainer {
+                Text(
+                    text = entry.text,
+                    color = Cream,
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                )
+            }
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.align(Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = formatChatTime(entry.createdAtEpochMs),
                     color = Sage,
                     fontSize = 11.sp,
+                )
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = "Notiz bearbeiten",
+                    tint = Gold,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable(onClick = onEdit),
                 )
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,

@@ -7,6 +7,7 @@ import com.leaflover.app.domain.CareField
 import com.leaflover.app.domain.CareSuggestion
 import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.PlannerEvent
+import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.effectiveWateringEpochDay
 import com.leaflover.app.domain.personaForPlant
 import com.leaflover.app.domain.shopCategoryByKey
@@ -48,6 +49,18 @@ data class GeminiChatResult(
     val healthCard: GeminiHealthCard? = null,
     val productCategory: String? = null,
     val reminders: List<GeminiReminder> = emptyList(),
+    val error: String? = null,
+    val usedModel: String? = null,
+)
+
+data class MarketSearchMatch(
+    val product: ShopProduct,
+    val reason: String? = null,
+)
+
+data class MarketAiSearchResult(
+    val matches: List<MarketSearchMatch> = emptyList(),
+    val summary: String? = null,
     val error: String? = null,
     val usedModel: String? = null,
 )
@@ -222,6 +235,66 @@ class GeminiApiClient(
         )
         if (response.error != null || response.text.isNullOrBlank()) return@withContext null
         parseCareSuggestionsJson(response.text).takeIf { it.isNotEmpty() }
+    }
+
+    /** Uses Gemini to understand natural-language plant needs and rank best-fit catalog products. */
+    suspend fun searchBestFitProducts(
+        apiKey: String,
+        model: String,
+        query: String,
+        products: List<ShopProduct>,
+        limit: Int = 8,
+    ): MarketAiSearchResult = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        val cleanQuery = query.trim()
+        if (cleanKey.isBlank() || cleanQuery.isBlank() || products.isEmpty()) {
+            return@withContext MarketAiSearchResult()
+        }
+        val catalogLines = products.mapIndexed { index, p ->
+            val price = p.priceEur?.let { String.format(java.util.Locale.US, "%.2f€", it) } ?: "?"
+            val unit = p.unitInfo?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            "$index|${p.category}|${p.title}$unit|$price|${p.shopName}"
+        }.joinToString("\n")
+
+        val systemPrompt = """
+            Du bist der smarte Produktberater im LeafLover Market für Zimmerpflanzen.
+            Verstehe die Suchanfrage (auch Symptome, Schädlinge, Pflanzenarten, Budget oder Pflegeprobleme) und wähle bis zu $limit am besten passende Produkte AUS DEM GEGEBENEN KATALOG.
+            Erfinde NIEMALS neue Produkte oder IDs – verwende ausschließlich die numerischen Index-IDs aus der Liste.
+            Antworte ausschließlich als JSON-Objekt ohne Markdown-Fences:
+            {
+              "summary": "Kurzer hilfreicher Satz auf Deutsch, worauf du geachtet hast (max 110 Zeichen).",
+              "matches": [
+                {"id": 0, "reason": "Kurzer Grund auf Deutsch warum dieses Produkt passt (max 70 Zeichen)."}
+              ]
+            }
+            Wenn wirklich nichts im Katalog passt, gib "matches": [] zurück und erkläre es freundlich in "summary".
+        """.trimIndent()
+
+        val contents = JSONArray().put(
+            JSONObject()
+                .put("role", "user")
+                .put(
+                    "parts",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "text",
+                            "Suchanfrage: $cleanQuery\n\nKatalog (id|kategorie|titel|preis|shop):\n$catalogLines",
+                        ),
+                    ),
+                ),
+        )
+        val response = generateJsonContent(
+            apiKey = cleanKey,
+            preferredModel = model,
+            systemPrompt = systemPrompt,
+            contents = contents,
+            maxOutputTokens = 550,
+            temperature = 0.2,
+        )
+        if (response.error != null || response.text.isNullOrBlank()) {
+            return@withContext MarketAiSearchResult(error = response.error)
+        }
+        parseMarketSearchJson(response.text, products, limit).copy(usedModel = response.usedModel)
     }
 
     private data class RawGeneration(
@@ -711,4 +784,30 @@ fun parseCareSuggestionsJson(rawText: String): Map<CareField, CareSuggestion> {
         val reason = if (obj.isNull("reason")) "" else obj.optString("reason").trim().take(100)
         field to CareSuggestion(value = value, reason = reason)
     }.toMap()
+}
+
+fun parseMarketSearchJson(
+    rawText: String,
+    products: List<ShopProduct>,
+    limit: Int = 8,
+): MarketAiSearchResult {
+    val cleaned = stripJsonCodeFence(rawText)
+    val root = runCatching { JSONObject(cleaned) }.getOrNull() ?: return MarketAiSearchResult()
+    val summary = if (root.isNull("summary")) null else root.optString("summary").trim().take(160).ifBlank { null }
+    val array = root.optJSONArray("matches")
+    val seen = mutableSetOf<Int>()
+    val matches = buildList {
+        if (array != null) {
+            for (i in 0 until array.length()) {
+                if (size >= limit) break
+                val item = array.optJSONObject(i) ?: continue
+                val id = item.optInt("id", -1)
+                if (id in products.indices && seen.add(id)) {
+                    val reason = if (item.isNull("reason")) null else item.optString("reason").trim().take(90).ifBlank { null }
+                    add(MarketSearchMatch(product = products[id], reason = reason))
+                }
+            }
+        }
+    }
+    return MarketAiSearchResult(matches = matches, summary = summary)
 }

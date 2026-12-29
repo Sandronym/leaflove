@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -53,7 +52,6 @@ import com.leaflover.app.domain.shopCategoryByKey
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ProductCard
-import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SectionLabel
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
@@ -86,23 +84,13 @@ fun ShopScreen(
     }
     var plantQuery by rememberSaveable { mutableStateOf("") }
 
-    Column(
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(ForestBg),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 88.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ScreenHeader(
-            title = "Market",
-            modifier = Modifier.statusBarsPadding(),
-        )
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .weight(1f),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             item(key = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -215,7 +203,6 @@ fun ShopScreen(
             }
         }
     }
-}
 
 /** Looks like a product, but searches Willhaben for the typed plant. */
 @Composable
