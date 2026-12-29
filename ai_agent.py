@@ -630,6 +630,10 @@ class PlantBuddyAgent:
             dt = _parse_iso_datetime(value, naive_tz=timezone.utc)
         except ValueError:
             return value
+        local = dt.astimezone(self.tz)
+        if (local.hour, local.minute, local.second) == (12, 0, 0):
+            # Exactly noon marks waterings from the app, which knows only the day.
+            return local.strftime("%d.%m.%Y")
         return self._format_local(dt)
 
     # -- history ----------------------------------------------------------
@@ -686,7 +690,10 @@ class PlantBuddyAgent:
 
     def _list_plants_for_chat(self, chat_id: int) -> list[dict[str, Any]]:
         return visible_plants(
-            chat_id, see_all=self.sees_all_plants(chat_id), db_path=self.db_path
+            chat_id,
+            see_all=self.sees_all_plants(chat_id),
+            owner_ids=self.shared_chat_ids,
+            db_path=self.db_path,
         )
 
     def _find_plants_for_chat(self, chat_id: int, name: str) -> list[dict[str, Any]]:
@@ -694,6 +701,7 @@ class PlantBuddyAgent:
             chat_id,
             name,
             see_all=self.sees_all_plants(chat_id),
+            owner_ids=self.shared_chat_ids,
             db_path=self.db_path,
         )
 
@@ -740,6 +748,7 @@ class PlantBuddyAgent:
                 ),
                 "water_amount_ml": plant.get("water_amount_ml"),
                 "next_reminder_local": next_reminder_local,
+                "next_watering_on": plant.get("next_watering_on"),
                 "toxicity_pets": _clip_text(plant.get("toxicity_pets")),
                 "toxicity_kids": _clip_text(plant.get("toxicity_kids")),
                 "is_muted": bool(plant.get("is_muted")),
@@ -823,6 +832,7 @@ Regeln:
 - Zeitangaben: Rechne relative Angaben (heute, morgen, in 2 Stunden, um 18:00) mit der aktuellen Ortszeit in die Zukunft um. Übergib new_datetime_iso als ISO 8601 mit Offset; bei naiven Angaben gilt die Ortszeit.
 - Gießintervall: Wenn der Nutzer keins nennt und die Art bekannt ist, schätze ein übliches Intervall und setze water_interval_days. Bist du unsicher, frage vor dem Anlegen nach dem gewünschten Intervall. Erfinde keine Werte.
 - Urlaubsbericht: Nutze get_vacation_report(days). Gruppiere die Antwort nach Raum; Pflanzen ohne Raum kommen in die Gruppe „Ohne Raum“. Nenne Pflanzen ohne gespeichertes Gießintervall separat.
+- Nächster Gießtermin: Steht next_watering_on bei einer Pflanze, ist das der gültige Termin, auch ohne gespeichertes Gießintervall. Sonst gilt next_reminder_local. Nenne nie Uhrzeiten, die nicht in den Daten stehen.
 - Nach dem Gießen: mark_watered setzt last_watered_at und plant die nächste Erinnerung. Bestätige kurz, wann die nächste Erinnerung fällig ist, falls das Werkzeug eine nennt.
 - Gesundheit und Giftigkeit: Nutze log_health_issue bei Symptomen. Ergänze bei Diagnosen und Aussagen zur Giftigkeit immer einen kurzen Hinweis wie „Das ist eine KI-Einschätzung ohne Gewähr.“
 - Wenn der Nutzer eine Erinnerung verschieben will, nutze reschedule_reminder.
@@ -1858,7 +1868,13 @@ Persönlichkeits-Spektrum (persona_key):
                 except ValueError:
                     last_local = None
 
-            if last_local is None:
+            planned = plant.get("next_watering_on")
+            if planned:
+                # The app knows the exact day, including postponed waterings.
+                planned_date = date.fromisoformat(planned)
+                cursor = datetime.combine(planned_date, time(hour=9), tzinfo=self.tz)
+                overdue = planned_date <= start_date
+            elif last_local is None:
                 overdue = True
                 cursor = now_local
             else:

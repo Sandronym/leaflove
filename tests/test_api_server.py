@@ -372,6 +372,22 @@ class ApiServerTests(unittest.TestCase):
             _, body = self._request("GET", "/api/v1/plants/pending")
             self.assertEqual(body["plants"], [])
 
+    def test_fleet_sync_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "plants.db"
+            init_db(db_path)
+            self.agent.db_path = db_path
+            self.agent.shared_chat_ids = frozenset({42})
+            create_plant(42, "Pia", db_path=db_path)
+            status, body = self._request(
+                "POST", "/api/v1/plants/sync", {"plants": [{"nickname": "Luna"}]}
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual([p["nickname"] for p in body["new_plants"]], ["Pia"])
+            self.assertEqual(len(list_plants(-2, db_path=db_path)), 1)
+            status, _ = self._request("POST", "/api/v1/plants/sync", {"plants": "x"})
+            self.assertEqual(status, 400)
+
     def test_sync_plants_for_chat_is_idempotent_and_preserves_watering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "plants.db"

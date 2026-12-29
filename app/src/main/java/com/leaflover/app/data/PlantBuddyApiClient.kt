@@ -1,5 +1,6 @@
 package com.leaflover.app.data
 
+import com.leaflover.app.domain.effectiveWateringEpochDay
 import com.leaflover.app.domain.plantImageFor
 import com.leaflover.app.domain.ShopProduct
 import kotlinx.coroutines.Dispatchers
@@ -8,6 +9,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.ZoneId
 
 data class ApiHealth(
     val ok: Boolean,
@@ -23,7 +26,15 @@ data class ApiReminder(
     val plantName: String = "",
 )
 
-data class PendingPlant(val serverId: Long, val draft: NewPlantDraft)
+data class ServerPlant(val draft: NewPlantDraft, val lastWateredEpochDay: Long?)
+
+data class ServerWatering(val nickname: String, val epochDay: Long)
+
+/** What the server knows and the app does not yet. */
+data class FleetSync(
+    val newPlants: List<ServerPlant>,
+    val waterings: List<ServerWatering>,
+)
 
 data class ApiChatReply(
     val text: String? = null,
@@ -78,41 +89,72 @@ class PlantBuddyApiClient(
         }.getOrNull()
     }
 
-    /** Plants PlantDoc created on the server that the app does not have yet. */
-    suspend fun pendingPlants(baseUrl: String): List<PendingPlant> = withContext(Dispatchers.IO) {
+    /** Sends the whole fleet; returns null if the server could not process it. */
+    suspend fun syncFleet(
+        baseUrl: String,
+        plants: List<PlantEntity>,
+        deletedNames: Set<String>,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): FleetSync? = withContext(Dispatchers.IO) {
         runCatching {
-            val connection = open("${normalize(baseUrl)}/api/v1/plants/pending", "GET")
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) return@runCatching emptyList()
-                val array = JSONObject(readBody(connection, code)).getJSONArray("plants")
-                List(array.length()) { parsePendingPlant(array.getJSONObject(it)) }
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    suspend fun acknowledgePlants(baseUrl: String, ids: List<Long>) = withContext(Dispatchers.IO) {
-        runCatching {
-            val connection = open("${normalize(baseUrl)}/api/v1/plants/ack", "POST")
+            val connection = open("${normalize(baseUrl)}/api/v1/plants/sync", "POST")
             try {
                 connection.doOutput = true
-                val body = JSONObject().put("ids", JSONArray(ids)).toString()
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                val body = JSONObject()
+                    .put("plants", JSONArray(plants.map { fleetPlantJson(it, zoneId) }))
+                    .put("deleted", JSONArray(deletedNames))
+                    .toString()
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                connection.responseCode
+                val code = connection.responseCode
+                if (code !in 200..299) return@runCatching null
+                val json = JSONObject(readBody(connection, code))
+                val newPlants = json.getJSONArray("new_plants")
+                val watered = json.getJSONArray("watered")
+                FleetSync(
+                    newPlants = List(newPlants.length()) { parseServerPlant(newPlants.getJSONObject(it)) },
+                    waterings = List(watered.length()) {
+                        val item = watered.getJSONObject(it)
+                        ServerWatering(
+                            nickname = item.getString("nickname"),
+                            epochDay = LocalDate.parse(item.getString("last_watered_on")).toEpochDay(),
+                        )
+                    },
+                )
             } finally {
                 connection.disconnect()
             }
-        }
+        }.getOrNull()
     }
 
-    private fun parsePendingPlant(json: JSONObject): PendingPlant {
+    private fun plantJson(plant: PlantEntity): JSONObject {
+        val item = JSONObject()
+            .put("nickname", plant.nickname)
+            .put("scientific_name", plant.scientificName)
+            .put("room", plant.room)
+            .put("light_level", plant.light)
+            .put("substrate_type", plant.substrate)
+            .put("toxicity_pets", if (plant.toxicToPets) "giftig" else "ungiftig")
+        if (plant.waterAmountMl > 0) item.put("water_amount_ml", plant.waterAmountMl)
+        if (plant.waterIntervalDays > 0) item.put("water_interval_days", plant.waterIntervalDays)
+        if (plant.fertilizeDays > 0) item.put("fertilizer_interval_days", plant.fertilizeDays)
+        return item
+    }
+
+    private fun fleetPlantJson(plant: PlantEntity, zoneId: ZoneId): JSONObject {
+        val nextDay = effectiveWateringEpochDay(plant.nextWateringEpochDay, plant.snoozedUntilEpochMs, zoneId)
+        val item = plantJson(plant).put("next_watering_on", LocalDate.ofEpochDay(nextDay).toString())
+        plant.lastWateredEpochDay?.let { item.put("last_watered_on", LocalDate.ofEpochDay(it).toString()) }
+        return item
+    }
+
+    private fun parseServerPlant(json: JSONObject): ServerPlant {
         fun text(key: String) = if (json.isNull(key)) "" else json.optString(key).trim()
         fun number(key: String, fallback: Int) = json.optInt(key, 0).takeIf { it > 0 } ?: fallback
         val species = text("scientific_name")
-        return PendingPlant(
-            serverId = json.getLong("id"),
+        return ServerPlant(
+            lastWateredEpochDay = text("last_watered_on").ifEmpty { null }
+                ?.let { LocalDate.parse(it).toEpochDay() },
             draft = NewPlantDraft(
                 nickname = text("nickname"),
                 scientificName = species,
@@ -150,21 +192,7 @@ class PlantBuddyApiClient(
                     if (!plantName.isNullOrBlank()) payload.put("plant_name", plantName)
                     if (!plantSpecies.isNullOrBlank()) payload.put("plant_species", plantSpecies)
                     if (plants.isNotEmpty()) {
-                        val array = JSONArray()
-                        plants.take(50).forEach { plant ->
-                            val item = JSONObject()
-                                .put("nickname", plant.nickname)
-                                .put("scientific_name", plant.scientificName)
-                                .put("room", plant.room)
-                                .put("light_level", plant.light)
-                                .put("substrate_type", plant.substrate)
-                                .put("toxicity_pets", if (plant.toxicToPets) "giftig" else "ungiftig")
-                            if (plant.waterAmountMl > 0) item.put("water_amount_ml", plant.waterAmountMl)
-                            if (plant.waterIntervalDays > 0) item.put("water_interval_days", plant.waterIntervalDays)
-                            if (plant.fertilizeDays > 0) item.put("fertilizer_interval_days", plant.fertilizeDays)
-                            array.put(item)
-                        }
-                        payload.put("plants", array)
+                        payload.put("plants", JSONArray(plants.take(50).map(::plantJson)))
                     }
                     connection.outputStream.use { out ->
                         out.write(payload.toString().toByteArray(Charsets.UTF_8))

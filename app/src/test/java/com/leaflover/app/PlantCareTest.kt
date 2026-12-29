@@ -163,4 +163,22 @@ class PlantCareTest {
         ownYear = 2025,
         createdAtEpochMs = 0L,
     )
+
+    @Test
+    fun effectiveWateringDayUsesPostponedReminder() {
+        val zone = java.time.ZoneId.of("Europe/Berlin")
+        fun ms(value: String) = java.time.Instant.parse(value).toEpochMilli()
+        val day = LocalDate.of(2026, 12, 28).toEpochDay()
+        val effective = com.leaflover.app.domain.effectiveWateringEpochDay(day, null, zone)
+        assertEquals(day, effective)
+        // 23:30 UTC is already the next day in Berlin.
+        assertEquals(
+            day + 1,
+            com.leaflover.app.domain.effectiveWateringEpochDay(day, ms("2026-12-28T23:30:00Z"), zone),
+        )
+        assertEquals(
+            day,
+            com.leaflover.app.domain.effectiveWateringEpochDay(day, ms("2026-12-20T10:00:00Z"), zone),
+        )
+    }
 }

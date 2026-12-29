@@ -79,7 +79,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private val settingsStore = SettingsStore(application)
     private val apiClient = PlantBuddyApiClient()
     private val productStore = ProductStore(application)
-    private val plantImportMutex = Mutex()
+    private val fleetMutex = Mutex()
 
     private val _products = MutableStateFlow<List<ShopProduct>>(emptyList())
     val products: StateFlow<List<ShopProduct>> = _products.asStateFlow()
@@ -91,6 +91,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private val _apiConnection = MutableStateFlow(ApiConnectionState())
     val apiConnection: StateFlow<ApiConnectionState> = _apiConnection.asStateFlow()
     private var apiCheckJob: Job? = null
+    private var appVisible = false
 
     private val eventChannel = Channel<String>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -119,19 +120,19 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             runCatching { repository.ensureSeedData() }
                 .onFailure { postEvent("Daten konnten nicht geladen werden.") }
+            // Only after seeding, or a fresh install would sync a half-filled fleet.
+            checkApiConnection()
+            while (true) {
+                delay(API_RETRY_INTERVAL_MS)
+                if (!appVisible) continue
+                if (!_apiConnection.value.connected || !syncFleet()) {
+                    checkApiConnection(silent = true)
+                }
+            }
         }
         viewModelScope.launch {
             val cached = runCatching { productStore.load() }.getOrDefault(emptyList())
             if (_products.value.isEmpty()) _products.value = cached
-        }
-        checkApiConnection()
-        viewModelScope.launch {
-            while (true) {
-                delay(API_RETRY_INTERVAL_MS)
-                if (!_apiConnection.value.connected) {
-                    checkApiConnection(silent = true)
-                }
-            }
         }
     }
 
@@ -200,6 +201,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val allPlants = uiState.value.plants
                 val isPlantChat = channel is ChatChannel.Plant && plant != null && !plantDocMode
+                syncFleet()
                 val remoteResponse = if (settings.telegramConnected && settings.apiBaseUrl.isNotBlank()) {
                     val chatScope = ChatScopeMarkers.scopeFor(channel, plantDocMode)
                     val wireMessage = ChatScopeMarkers.encodeMessage(effectiveText, chatScope)
@@ -215,8 +217,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     null
                 }
-                // PlantDoc may just have created a plant, possibly with a reminder.
-                if (remoteResponse?.text != null) importPendingPlants()
+                // PlantDoc may just have created or watered a plant.
+                if (remoteResponse?.text != null) syncFleet()
                 val knownPlants = repository.allPlants()
                 val remoteReply = remoteResponse?.text
                 val remoteReminders = remoteResponse?.reminders.orEmpty()
@@ -330,7 +332,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             _apiConnection.value = health.toState()
             if (health.ok) {
                 refreshProducts()
-                importPendingPlants()
+                syncFleet()
                 val learnedBot = health.botUsername
                     ?.trim()
                     ?.removePrefix("@")
@@ -408,6 +410,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val plant = runCatching { repository.markWatered(plantId) }.getOrNull()
             if (plant != null) {
                 eventChannel.trySend("${plant.nickname} wurde gegossen. 💧")
+                syncFleet()
             }
         }
     }
@@ -418,6 +421,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val target = runCatching { repository.snoozeToEvening(plantId) }.getOrNull()
             if (plant != null && target != null) {
                 eventChannel.trySend("Erinnerung für ${plant.nickname} auf 18:00 verschoben.")
+                syncFleet()
             }
         }
     }
@@ -428,27 +432,42 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val target = runCatching { repository.snoozeLater(plantId) }.getOrNull()
             if (plant != null && target != null) {
                 eventChannel.trySend("Erinnerung für ${plant.nickname} auf morgen 09:00 verschoben.")
+                syncFleet()
             }
         }
     }
 
-    /** Copies plants PlantDoc created on the server into the fleet. */
-    private suspend fun importPendingPlants() = plantImportMutex.withLock {
-        val baseUrl = settingsStore.settings.value.apiBaseUrl
-        if (baseUrl.isBlank()) return@withLock
-        val pending = apiClient.pendingPlants(baseUrl)
-        if (pending.isEmpty()) return@withLock
-        val done = mutableListOf<Long>()
-        for (item in pending) {
+    /**
+     * Exchanges the fleet with the server so app and Telegram bot know the same
+     * plants and waterings. Returns false if the server did not answer.
+     */
+    private suspend fun syncFleet(): Boolean = fleetMutex.withLock {
+        val settings = settingsStore.settings.value
+        if (!settings.telegramConnected || settings.apiBaseUrl.isBlank()) return@withLock true
+        val deleted = repository.deletedPlantNames()
+        val result = apiClient.syncFleet(settings.apiBaseUrl, repository.allPlants(), deleted)
+            ?: return@withLock false
+        if (deleted.isNotEmpty()) repository.forgetDeletedPlantNames(deleted)
+        for (item in result.newPlants) {
             val name = item.draft.nickname
-            val exists = repository.allPlants().any { it.nickname.equals(name, ignoreCase = true) }
-            if (!exists) {
-                if (runCatching { repository.addPlant(item.draft) }.isFailure) continue
-                eventChannel.trySend("$name ist jetzt in deiner Flotte. 🌿")
-            }
-            done += item.serverId
+            if (repository.allPlants().any { it.nickname.equals(name, ignoreCase = true) }) continue
+            if (runCatching { repository.addPlant(item.draft) }.isFailure) continue
+            item.lastWateredEpochDay?.let { runCatching { repository.applyWatering(name, it) } }
+            eventChannel.trySend("$name ist jetzt in deiner Flotte. 🌿")
         }
-        if (done.isNotEmpty()) apiClient.acknowledgePlants(baseUrl, done)
+        for (watering in result.waterings) {
+            runCatching { repository.applyWatering(watering.nickname, watering.epochDay) }
+        }
+        true
+    }
+
+    private fun syncSoon() {
+        viewModelScope.launch { syncFleet() }
+    }
+
+    fun setAppVisible(visible: Boolean) {
+        appVisible = visible
+        if (visible && _apiConnection.value.connected) syncSoon()
     }
 
     fun setSpecies(plantId: Long, species: PlantSpecies) {
@@ -456,6 +475,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             runCatching { repository.setSpecies(plantId, species) }
                 .onSuccess { eventChannel.trySend("Art gespeichert: ${speciesLabel(species.scientificName, species.germanName)}") }
                 .onFailure { eventChannel.trySend("Art konnte nicht gespeichert werden.") }
+            syncFleet()
         }
     }
 
@@ -464,6 +484,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val result = runCatching { repository.addPlant(draft) }
             if (result.isSuccess) {
                 eventChannel.trySend("${draft.nickname.trim()} wurde zur Flotte hinzugefügt. 🌿")
+                syncFleet()
             } else {
                 eventChannel.trySend("Pflanze konnte nicht angelegt werden.")
             }
@@ -472,24 +493,26 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearAllData() {
         viewModelScope.launch {
-            runCatching { repository.clearAllData() }
+            runCatching { fleetMutex.withLock { repository.clearAllData() } }
                 .onSuccess {
                     _pendingPhotoPath.value = null
                     chatSelection.value = CHAT_DEFAULT
                     eventChannel.trySend("Alle Daten wurden gelöscht.")
                 }
                 .onFailure { eventChannel.trySend("Daten konnten nicht gelöscht werden.") }
+            syncFleet()
         }
     }
 
     fun restoreDemoData() {
         viewModelScope.launch {
-            runCatching { repository.restoreDemoData() }
+            runCatching { fleetMutex.withLock { repository.restoreDemoData() } }
                 .onSuccess {
                     chatSelection.value = CHAT_DEFAULT
                     eventChannel.trySend("Demo-Daten wurden wiederhergestellt.")
                 }
                 .onFailure { eventChannel.trySend("Demo-Daten konnten nicht geladen werden.") }
+            syncFleet()
         }
     }
 

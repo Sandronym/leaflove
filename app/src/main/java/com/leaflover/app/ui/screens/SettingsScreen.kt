@@ -442,7 +442,7 @@ fun SettingsScreen(
     if (showPrivacyDialog) {
         ForestDialog(onDismiss = { showPrivacyDialog = false }, title = "Datenschutz / Daten löschen") {
             Text(
-                text = "Alle Pflanzen, Erinnerungen, Chatnachrichten und angehängten Fotos liegen ausschließlich lokal auf diesem Gerät.",
+                text = "Alle Pflanzen, Erinnerungen, Chatnachrichten und angehängten Fotos liegen lokal auf diesem Gerät. Pflanzendaten, Gießtermine und deine Nachrichten gehen an die eingetragene API, mit der auch dein Telegram-Bot arbeitet; er nutzt für Antworten Gemini.",
                 color = Sage,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -456,7 +456,7 @@ fun SettingsScreen(
                     .padding(12.dp),
             ) {
                 Text(
-                    text = "Löschen entfernt die komplette Flotte, alle Erinnerungen, Chatverläufe und Fotos. Das lässt sich nur über die Demo-Daten oder eigene Pflanzen wieder aufbauen.",
+                    text = "Löschen entfernt die komplette Flotte, alle Erinnerungen, Chatverläufe und Fotos. Auch der Telegram-Bot kennt diese Pflanzen danach nicht mehr. Das lässt sich nur über die Demo-Daten oder eigene Pflanzen wieder aufbauen.",
                     color = Danger,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,

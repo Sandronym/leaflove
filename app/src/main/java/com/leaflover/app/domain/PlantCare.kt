@@ -1,7 +1,9 @@
 package com.leaflover.app.domain
 
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
@@ -89,6 +91,18 @@ fun nextWateringDateLabel(nextWateringEpochDay: Long, todayEpochDay: Long): Stri
 
 fun nextWateringEpochDay(todayEpochDay: Long, intervalDays: Int): Long {
     return todayEpochDay + maxOf(1, intervalDays).toLong()
+}
+
+/** Next watering day including a postponed reminder. */
+fun effectiveWateringEpochDay(
+    nextWateringEpochDay: Long,
+    snoozedUntilEpochMs: Long?,
+    zoneId: ZoneId,
+): Long {
+    val snoozedDay = snoozedUntilEpochMs?.let {
+        Instant.ofEpochMilli(it).atZone(zoneId).toLocalDate().toEpochDay()
+    }
+    return maxOf(nextWateringEpochDay, snoozedDay ?: nextWateringEpochDay)
 }
 
 /** Short weekday label for the week strip, e.g. "Mo". */

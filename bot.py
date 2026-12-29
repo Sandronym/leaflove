@@ -99,7 +99,10 @@ def _is_owner(chat_id: int) -> bool:
 
 def _plants_for_chat(chat_id: int) -> list[dict[str, Any]]:
     return visible_plants(
-        chat_id, see_all=_is_owner(chat_id), db_path=DEFAULT_DB_PATH
+        chat_id,
+        see_all=_is_owner(chat_id),
+        owner_ids=owner_chat_ids(),
+        db_path=DEFAULT_DB_PATH,
     )
 
 
@@ -679,7 +682,7 @@ async def photo_choice_callback(
         return
     if (
         plant is None
-        or (plant["chat_id"] != chat_id and not _is_owner(chat_id))
+        or plant_id not in {p["id"] for p in _plants_for_chat(chat_id)}
         or not plant["is_alive"]
     ):
         pending_map.pop(chat_id, None)
@@ -720,6 +723,7 @@ async def photos_command(
                 chat.id,
                 name,
                 see_all=_is_owner(chat.id),
+                owner_ids=owner_chat_ids(),
                 db_path=DEFAULT_DB_PATH,
             )
             if not matches:
@@ -1183,6 +1187,7 @@ def main() -> None:
                 model=model,
                 vision_model=vision_model,
                 shared_plant_db=True,
+                shared_chat_ids=owner_chat_ids(),
             )
             try:
                 api_server = _start_api_with_retry(

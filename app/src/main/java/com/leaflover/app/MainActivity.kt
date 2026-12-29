@@ -40,6 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.leaflover.app.domain.SHOP_CATEGORIES
@@ -158,6 +159,11 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
             pressedTwice -> context.findActivity()?.finish()
             else -> viewModel.postEvent("Zum Schließen nochmal Zurück drücken.")
         }
+    }
+
+    LifecycleResumeEffect(viewModel) {
+        viewModel.setAppVisible(true)
+        onPauseOrDispose { viewModel.setAppVisible(false) }
     }
 
     LaunchedEffect(selectedTab) {

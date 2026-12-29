@@ -34,6 +34,7 @@ from db import (
     create_plant,
     create_reminder,
     get_active_reminders,
+    set_next_watering_on,
     get_plant,
     get_reminder,
     get_user_tier,
@@ -1488,6 +1489,9 @@ class SafetyAndCostControlTests(AgentTestBase):
 
         shared, _ = self.make_agent([])
         shared.shared_plant_db = True
+        shared.shared_chat_ids = frozenset({self.chat})
+        # Another Telegram user's plant must never show up.
+        create_plant(777, "Fremd", db_path=self.db_path)
         plants = json.loads(shared._plant_context(-1))["plants"]
         self.assertEqual([p["nickname"] for p in plants], ["Brian", "Luna"])
         self.assertEqual(plants[0]["room"], "Büro")
@@ -1516,6 +1520,12 @@ class SafetyAndCostControlTests(AgentTestBase):
             ]
 
         self.assertEqual(names(self.chat), ["Brian", "Luna"])
+        # Waterings from the app carry only a day, stored as local noon.
+        self.assertEqual(
+            agent._format_stored_local("2026-12-28T11:00:00Z"), "28.12.2026"
+        )
+        set_next_watering_on(luna, "2026-01-04", db_path=self.db_path)
+        self.assertIn("2026-01-04", agent._plant_context(self.chat))
         self.assertEqual(names(self.chat + 1), [])
         self.assertIn("Alle Pflanzen des Nutzers", agent._build_system_prompt(self.chat))
         self.assertIn(

@@ -290,6 +290,8 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
         _ensure_column(
             conn, "plants", "app_pending", "INTEGER NOT NULL DEFAULT 0"
         )
+        # Local date (YYYY-MM-DD) of the next watering according to the app.
+        _ensure_column(conn, "plants", "next_watering_on", "TEXT")
         # Telegram chat that asked for the reminder; NULL = the plant's own chat.
         _ensure_column(conn, "reminders", "chat_id", "INTEGER")
 
@@ -477,41 +479,13 @@ def set_app_pending(
         )
 
 
-def find_plants_by_name_all(
-    name: str,
-    *,
-    include_archived: bool = False,
-    db_path: str | Path = DEFAULT_DB_PATH,
-) -> list[dict[str, Any]]:
-    """Find plants across all chat_ids by nickname or scientific name."""
-    if not isinstance(name, str) or not name.strip():
-        return []
-    name_key = name.strip().casefold()
-    alive_filter = "" if include_archived else " AND is_alive = 1"
-    order = (
-        "ORDER BY CASE WHEN chat_id > 0 THEN 0 WHEN chat_id = -1 THEN 1 ELSE 2 END ASC, "
-        "is_alive DESC, id ASC"
-    )
+def set_next_watering_on(
+    plant_id: int, day: str | None, *, db_path: str | Path = DEFAULT_DB_PATH
+) -> None:
     with connect(db_path) as conn:
-        rows = conn.execute(
-            f"""
-            SELECT * FROM plants
-            WHERE casefold(trim(nickname)) = ?{alive_filter}
-            {order}
-            """,
-            (name_key,),
-        ).fetchall()
-        if not rows:
-            rows = conn.execute(
-                f"""
-                SELECT * FROM plants
-                WHERE scientific_name IS NOT NULL
-                  AND casefold(trim(scientific_name)) = ?{alive_filter}
-                {order}
-                """,
-                (name_key,),
-            ).fetchall()
-        return [dict(row) for row in rows]
+        conn.execute(
+            "UPDATE plants SET next_watering_on = ? WHERE id = ?", (day, plant_id)
+        )
 
 
 def find_plants_by_name(
@@ -616,7 +590,8 @@ def mark_watered(
     )
     with connect(db_path) as conn:
         cur = conn.execute(
-            "UPDATE plants SET last_watered_at = ? WHERE id = ?",
+            "UPDATE plants SET last_watered_at = ?, next_watering_on = NULL "
+            "WHERE id = ?",
             (timestamp, plant_id),
         )
         if cur.rowcount == 0:

@@ -79,7 +79,17 @@ class LeafLoverRepository(
         seedDemoData()
     }
 
+    /** Names of plants removed here that the server has not been told about. */
+    fun deletedPlantNames(): Set<String> =
+        statePrefs.getStringSet(KEY_DELETED_PLANTS, null).orEmpty().toSet()
+
+    fun forgetDeletedPlantNames(names: Set<String>) {
+        statePrefs.edit().putStringSet(KEY_DELETED_PLANTS, deletedPlantNames() - names).apply()
+    }
+
     suspend fun clearAllData() {
+        val names = plantDao.getAll().map { it.nickname }
+        statePrefs.edit().putStringSet(KEY_DELETED_PLANTS, deletedPlantNames() + names).apply()
         db.withTransaction {
             messageDao.deleteAll()
             reminderDao.deleteAll()
@@ -97,6 +107,20 @@ class LeafLoverRepository(
         db.withTransaction {
             plantDao.markWatered(plantId, today, next)
             upsertReminderDue(plantId, dueAt)
+        }
+        return plant
+    }
+
+    /** Takes over a watering recorded elsewhere (Telegram) if it is newer. */
+    suspend fun applyWatering(nickname: String, wateredEpochDay: Long): PlantEntity? {
+        val plant = plantDao.getAll().firstOrNull { it.nickname.equals(nickname, ignoreCase = true) }
+            ?: return null
+        if (wateredEpochDay > todayEpochDay()) return null
+        if (plant.lastWateredEpochDay != null && plant.lastWateredEpochDay >= wateredEpochDay) return null
+        val next = nextWateringEpochDay(wateredEpochDay, plant.waterIntervalDays)
+        db.withTransaction {
+            plantDao.markWatered(plant.id, wateredEpochDay, next)
+            upsertReminderDue(plant.id, epochMsAt(next, WATERING_HOUR))
         }
         return plant
     }
@@ -452,6 +476,7 @@ class LeafLoverRepository(
 
     companion object {
         private const val STATE_PREFS = "leavelover_state"
+        private const val KEY_DELETED_PLANTS = "deleted_plants"
         private const val KEY_SEEDED_ONCE = "seeded_once"
         private const val WATERING_HOUR = 18
     }

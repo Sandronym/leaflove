@@ -22,19 +22,19 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
 from ai_agent import DEFAULT_MODEL, PlantBuddyAgent
+from app_sync import NEW_PLANT_FIELDS, sync_fleet, sync_plants_for_chat
 from db import (
     DEFAULT_DB_PATH,
-    create_plant,
-    find_plants_by_name,
     init_db,
     list_all_plants,
     set_app_pending,
-    update_plant,
 )
+from plant_access import owner_chat_ids
 from products import select_products
 
 logger = logging.getLogger("plantbuddy.api")
@@ -43,20 +43,6 @@ BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_API_HOST = "127.0.0.1"
 DEFAULT_API_PORT = 8787
 MAX_BODY_BYTES = 64 * 1024
-MAX_SYNC_PLANTS = 50
-PENDING_PLANT_FIELDS = (
-    "id",
-    "nickname",
-    "scientific_name",
-    "room",
-    "light_level",
-    "substrate_type",
-    "pot_material",
-    "water_amount_ml",
-    "water_interval_days",
-    "fertilizer_interval_days",
-    "toxicity_pets",
-)
 
 DOC_GENERAL_SCOPE = "doc:general"
 FLEET_GENERAL_SCOPE = "fleet:general"
@@ -109,88 +95,6 @@ def parse_chat_message(raw: Any) -> tuple[str, str]:
 def attach_marker(scope: str, reply_text: str) -> str:
     clean_reply = _MARKER_RE.sub("", reply_text or "").strip()
     return f"[[ll:{scope}]] {clean_reply}".strip()
-
-
-def _clean_sync_str(value: Any, limit: int = 160) -> str | None:
-    if not isinstance(value, str):
-        return None
-    cleaned = value.strip()
-    return cleaned[:limit] if cleaned else None
-
-
-def _clean_sync_pos_int(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value if value > 0 else None
-
-
-def sync_plants_for_chat(
-    chat_id: int,
-    raw_plants: Any,
-    *,
-    fallback_name: Any = None,
-    fallback_species: Any = None,
-    db_path: str | Path = DEFAULT_DB_PATH,
-) -> int:
-    """Idempotently mirror plants sent by the app into ``plants.db``.
-
-    Only updates metadata fields; never overwrites watering timestamps,
-    personas, reminders, or health logs.
-    """
-    candidates: list[dict[str, Any]] = []
-    if isinstance(raw_plants, list):
-        for item in raw_plants[:MAX_SYNC_PLANTS]:
-            if isinstance(item, dict):
-                candidates.append(item)
-    fallback_clean = _clean_sync_str(fallback_name, 120)
-    if fallback_clean and not any(
-        (_clean_sync_str(item.get("nickname"), 120) or "").casefold()
-        == fallback_clean.casefold()
-        for item in candidates
-    ):
-        candidates.append(
-            {
-                "nickname": fallback_clean,
-                "scientific_name": _clean_sync_str(fallback_species, 160),
-            }
-        )
-
-    synced = 0
-    for item in candidates:
-        nickname = _clean_sync_str(item.get("nickname"), 120)
-        if not nickname:
-            continue
-        fields: dict[str, Any] = {}
-        for key, limit in (
-            ("scientific_name", 160),
-            ("room", 80),
-            ("light_level", 120),
-            ("substrate_type", 120),
-            ("toxicity_pets", 40),
-            ("toxicity_kids", 40),
-        ):
-            text = _clean_sync_str(item.get(key), limit)
-            if text is not None:
-                fields[key] = text
-        for key in ("water_amount_ml", "water_interval_days", "fertilizer_interval_days"):
-            num = _clean_sync_pos_int(item.get(key))
-            if num is not None:
-                fields[key] = num
-
-        existing = find_plants_by_name(chat_id, nickname, db_path=db_path)
-        if existing:
-            plant = existing[0]
-            updates = {
-                key: value
-                for key, value in fields.items()
-                if plant.get(key) != value
-            }
-            if updates:
-                update_plant(plant["id"], db_path=db_path, **updates)
-        else:
-            create_plant(chat_id, nickname, db_path=db_path, **fields)
-        synced += 1
-    return synced
 
 
 # Reply text, first reminder, all reminders, products.
@@ -365,7 +269,7 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/plants/pending":
             db_path = getattr(self.server.agent, "db_path", DEFAULT_DB_PATH)
             plants = [
-                {key: plant[key] for key in PENDING_PLANT_FIELDS}
+                {key: plant[key] for key in NEW_PLANT_FIELDS}
                 for plant in list_all_plants(db_path=db_path)
                 if plant["app_pending"]
             ]
@@ -388,6 +292,35 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             },
         )
 
+    def _owner_ids(self) -> frozenset[int]:
+        return frozenset(getattr(self.server.agent, "shared_chat_ids", ()))
+
+    def _sync_fleet(self) -> None:
+        try:
+            payload = self._read_json()
+            if not isinstance(payload.get("plants"), list):
+                raise ValueError("plants muss eine Liste sein.")
+        except OverflowError as exc:
+            self._send_json(413, {"error": str(exc)})
+            return
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        agent = self.server.agent
+        try:
+            result = sync_fleet(
+                payload["plants"],
+                payload.get("deleted"),
+                owner_ids=self._owner_ids(),
+                tz=getattr(agent, "tz", None) or ZoneInfo("Europe/Berlin"),
+                db_path=getattr(agent, "db_path", DEFAULT_DB_PATH),
+            )
+        except Exception:
+            logger.exception("Fleet sync failed")
+            self._send_json(500, {"error": "Abgleich fehlgeschlagen."})
+            return
+        self._send_json(200, result)
+
     def _ack_plants(self) -> None:
         try:
             ids = self._read_json().get("ids")
@@ -405,6 +338,9 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        if path == "/api/v1/plants/sync":
+            self._sync_fleet()
+            return
         if path == "/api/v1/plants/ack":
             self._ack_plants()
             return
@@ -456,6 +392,7 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
                     raw_plants,
                     fallback_name=clean_name or None,
                     fallback_species=clean_species or None,
+                    owner_ids=self._owner_ids(),
                     db_path=agent_db_path,
                 )
             except Exception:
@@ -570,6 +507,7 @@ def main() -> None:
         model=model,
         vision_model=vision_model,
         shared_plant_db=True,
+        shared_chat_ids=owner_chat_ids(),
     )
     server = create_server(
         agent,

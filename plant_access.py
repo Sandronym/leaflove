@@ -9,12 +9,11 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from db import (
     DEFAULT_DB_PATH,
     find_plants_by_name,
-    find_plants_by_name_all,
     list_all_plants,
     list_plants,
 )
@@ -62,15 +61,26 @@ def merge_same_plants(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def visible_plants(
-    chat_id: int, *, see_all: bool, db_path: str | Path = DEFAULT_DB_PATH
+    chat_id: int,
+    *,
+    see_all: bool,
+    owner_ids: Iterable[int] = (),
+    db_path: str | Path = DEFAULT_DB_PATH,
 ) -> list[dict[str, Any]]:
-    """Living plants of the chat, or all of them (Telegram rows win)."""
+    """Living plants of the chat; with ``see_all`` also the owner's others.
+
+    That means the app's and the owner's Telegram chats, never plants of other
+    Telegram users. Rows with the same name are merged, Telegram rows win.
+    """
     if not see_all:
         return list_plants(chat_id, db_path=db_path)
-    return sorted(
-        merge_same_plants(list_all_plants(db_path=db_path)),
-        key=lambda p: p["nickname"].casefold(),
-    )
+    allowed = {chat_id, *owner_ids}
+    rows = [
+        plant
+        for plant in list_all_plants(db_path=db_path)
+        if plant["chat_id"] in allowed or is_app_chat_id(plant["chat_id"])
+    ]
+    return sorted(merge_same_plants(rows), key=lambda p: p["nickname"].casefold())
 
 
 def find_visible_plants(
@@ -78,8 +88,22 @@ def find_visible_plants(
     name: str,
     *,
     see_all: bool,
+    owner_ids: Iterable[int] = (),
     db_path: str | Path = DEFAULT_DB_PATH,
 ) -> list[dict[str, Any]]:
+    """Match by nickname first, then by scientific name."""
     if not see_all:
         return find_plants_by_name(chat_id, name, db_path=db_path)
-    return merge_same_plants(find_plants_by_name_all(name, db_path=db_path))
+    key = (name or "").strip().casefold()
+    plants = visible_plants(
+        chat_id, see_all=True, owner_ids=owner_ids, db_path=db_path
+    )
+    for field_name in ("nickname", "scientific_name"):
+        matches = [
+            plant
+            for plant in plants
+            if key and (plant.get(field_name) or "").strip().casefold() == key
+        ]
+        if matches:
+            return matches
+    return []

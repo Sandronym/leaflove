@@ -83,6 +83,7 @@ EXPECTED_PLANT_COLUMNS = [
     "latest_photo_path",
     "created_at",
     "app_pending",
+    "next_watering_on",
 ]
 EXPECTED_REMINDER_COLUMNS = ["id", "plant_id", "due_at", "status", "note", "chat_id"]
 EXPECTED_PLANT_PHOTO_COLUMNS = [
