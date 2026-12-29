@@ -41,7 +41,6 @@ from ai_agent import (
 from api_server import (
     DEFAULT_API_HOST,
     DEFAULT_API_PORT,
-    is_app_chat_id,
     start_server_thread,
 )
 from db import (
@@ -51,7 +50,6 @@ from db import (
     create_plant,
     create_reminder,
     delete_chat_data,
-    find_plants_by_name,
     get_due_reminders,
     get_plant,
     get_reminder,
@@ -63,6 +61,12 @@ from db import (
     set_reminder_status,
 )
 from personas import PERSONAS
+from plant_access import (
+    find_visible_plants,
+    is_app_chat_id,
+    owner_chat_ids,
+    visible_plants,
+)
 from photo_store import (
     PhotoProcessingError,
     compress_photo,
@@ -87,6 +91,16 @@ TEST_PLANT_PERSONA = (
     "Sprich in der Ich-Perspektive, warm und mit einem Augenzwinkern. "
     "Erinnere an Wasser, Licht und gelegentliches Düngen, ohne zu nerven."
 )
+
+
+def _is_owner(chat_id: int) -> bool:
+    return chat_id in owner_chat_ids()
+
+
+def _plants_for_chat(chat_id: int) -> list[dict[str, Any]]:
+    return visible_plants(
+        chat_id, see_all=_is_owner(chat_id), db_path=DEFAULT_DB_PATH
+    )
 
 
 def ensure_test_plant(
@@ -189,6 +203,7 @@ def _water_plant_fast(
     *,
     now: datetime | None = None,
     tz: ZoneInfo | None = None,
+    chat_id: int | None = None,
 ) -> tuple[dict[str, Any] | None, datetime | None]:
     """Mark watered and schedule the next reminder directly in SQLite."""
     now_utc = _as_utc(now)
@@ -211,6 +226,7 @@ def _water_plant_fast(
             plant_id,
             next_due_local,
             note="Gießen",
+            chat_id=chat_id,
             db_path=DEFAULT_DB_PATH,
         )
     return updated, next_due_local
@@ -340,7 +356,10 @@ async def start_command(
         return
 
     try:
-        plant, _due_at = ensure_test_plant(chat.id)
+        known_plants = _plants_for_chat(chat.id)
+        plant = None
+        if not known_plants:
+            plant, _due_at = ensure_test_plant(chat.id)
     except Exception:
         logger.exception("Could not prepare test plant for chat %s", chat.id)
         await message.reply_text(
@@ -350,7 +369,7 @@ async def start_command(
         return
 
     if plant is None:
-        names = ", ".join(p["nickname"] for p in list_plants(chat.id)[:5])
+        names = ", ".join(p["nickname"] for p in known_plants[:5])
         await message.reply_text(
             "Hallo! 🌱 Schön, dass du wieder da bist.\n\n"
             f"Deine Pflanzen warten schon: {names}.\n\n"
@@ -410,7 +429,11 @@ async def delete_my_data_command(
         "Erledigt – alle Daten zu diesem Chat wurden gelöscht "
         f"({result['plants']} Pflanze(n), {result['reminders']} Erinnerung(en), "
         f"{result['health_logs']} Gesundheitslog(s){photo_note}).\n\n"
-        "Mit /start legst du Brian neu an."
+        + (
+            "Pflanzen aus der LeafLover-App bleiben erhalten."
+            if _is_owner(chat.id)
+            else "Mit /start legst du Brian neu an."
+        )
     )
 
 
@@ -574,7 +597,7 @@ async def photo_message(
         return
 
     try:
-        plants = list_plants(chat.id, db_path=DEFAULT_DB_PATH)
+        plants = _plants_for_chat(chat.id)
     except Exception:
         logger.exception("Could not load plants for photo in chat %s", chat.id)
         await message.reply_text(
@@ -656,7 +679,7 @@ async def photo_choice_callback(
         return
     if (
         plant is None
-        or plant["chat_id"] != chat_id
+        or (plant["chat_id"] != chat_id and not _is_owner(chat_id))
         or not plant["is_alive"]
     ):
         pending_map.pop(chat_id, None)
@@ -693,8 +716,11 @@ async def photos_command(
     name = " ".join(getattr(context, "args", None) or []).strip()
     try:
         if name:
-            matches = find_plants_by_name(
-                chat.id, name, db_path=DEFAULT_DB_PATH
+            matches = find_visible_plants(
+                chat.id,
+                name,
+                see_all=_is_owner(chat.id),
+                db_path=DEFAULT_DB_PATH,
             )
             if not matches:
                 await message.reply_text(
@@ -710,7 +736,7 @@ async def photos_command(
                 return
             plant = matches[0]
         else:
-            plants = list_plants(chat.id, db_path=DEFAULT_DB_PATH)
+            plants = _plants_for_chat(chat.id)
             if not plants:
                 await message.reply_text(
                     "Für diesen Chat sind noch keine Pflanzen gespeichert."
@@ -840,7 +866,7 @@ async def reminder_action_callback(
         return
     if (
         plant is None
-        or plant.get("chat_id") != chat_id
+        or chat_id not in (plant.get("chat_id"), reminder.get("chat_id"))
         or not plant.get("is_alive")
     ):
         text = "Diese Erinnerung ist nicht mehr verfügbar."
@@ -853,7 +879,9 @@ async def reminder_action_callback(
     now = datetime.now(timezone.utc)
     try:
         if action == "water":
-            updated, next_due = _water_plant_fast(plant["id"], now=now)
+            updated, next_due = _water_plant_fast(
+                plant["id"], now=now, chat_id=chat_id
+            )
             if updated is None:
                 raise ValueError("Pflanze nicht gefunden")
             text = f"💧 {plant['nickname']} wurde als gegossen markiert."
@@ -867,7 +895,11 @@ async def reminder_action_callback(
             mode = parts[3] if len(parts) > 3 else "later"
             due = _snooze_due(mode, now=now)
             reschedule_next_reminder(
-                plant["id"], due, note="Verschoben", db_path=DEFAULT_DB_PATH
+                plant["id"],
+                due,
+                note="Verschoben",
+                chat_id=chat_id,
+                db_path=DEFAULT_DB_PATH,
             )
             local_due = due.astimezone(_bot_timezone())
             text = (
@@ -930,7 +962,8 @@ async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
         if plant is None:
             set_reminder_status(reminder_id, "done")
             continue
-        if is_app_chat_id(plant["chat_id"]):
+        target_chat = reminder.get("chat_id") or plant["chat_id"]
+        if is_app_chat_id(target_chat):
             # The app notifies about its own plants; Telegram has no such chat.
             set_reminder_status(reminder_id, "done")
             continue
@@ -938,14 +971,14 @@ async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
         text = format_reminder(plant, reminder)
         try:
             await context.bot.send_message(
-                chat_id=plant["chat_id"],
+                chat_id=target_chat,
                 text=text,
                 reply_markup=_reminder_keyboard(reminder_id),
             )
         except Forbidden:
             logger.warning(
                 "Bot was blocked in chat %s; marking reminder %s done",
-                plant["chat_id"],
+                target_chat,
                 reminder_id,
             )
             set_reminder_status(reminder_id, "done")
@@ -963,12 +996,12 @@ async def send_due_reminders(context: ContextTypes.DEFAULT_TYPE) -> None:
             logger.exception("Could not mark reminder %s as done", reminder_id)
         else:
             if agent is not None:
-                agent.record_reminder(plant["chat_id"], text)
+                agent.record_reminder(target_chat, text)
             logger.info(
                 "Sent reminder %s for plant %s to chat %s",
                 reminder_id,
                 plant["id"],
-                plant["chat_id"],
+                target_chat,
             )
 
 
@@ -1118,6 +1151,7 @@ def main() -> None:
         timezone_name=timezone_name,
         model=model,
         vision_model=vision_model,
+        shared_chat_ids=owner_chat_ids(),
     )
     application = build_application(token, agent=agent)
 
@@ -1141,8 +1175,8 @@ def main() -> None:
             api_enabled = False
         if api_enabled:
             bot_username = os.getenv("TELEGRAM_BOT_USERNAME", "").strip() or None
-            # Separate agent: only the owner's local app may see every plant,
-            # Telegram chats stay limited to their own.
+            # Separate agent: the local app may see every plant, Telegram chats
+            # only their own unless listed in TELEGRAM_OWNER_CHAT_ID.
             api_agent = PlantBuddyAgent(
                 api_key,
                 timezone_name=timezone_name,

@@ -290,6 +290,8 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
         _ensure_column(
             conn, "plants", "app_pending", "INTEGER NOT NULL DEFAULT 0"
         )
+        # Telegram chat that asked for the reminder; NULL = the plant's own chat.
+        _ensure_column(conn, "reminders", "chat_id", "INTEGER")
 
 
 def utc_now_iso() -> str:
@@ -665,6 +667,7 @@ def create_reminder(
     note: str | None = None,
     *,
     status: str = "pending",
+    chat_id: int | None = None,
     db_path: str | Path = DEFAULT_DB_PATH,
 ) -> int:
     """Create an active reminder and return its id."""
@@ -677,10 +680,10 @@ def create_reminder(
         _require_plant(conn, plant_id)
         cur = conn.execute(
             """
-            INSERT INTO reminders (plant_id, due_at, status, note)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO reminders (plant_id, due_at, status, note, chat_id)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (plant_id, due_iso, status, note),
+            (plant_id, due_iso, status, note, chat_id),
         )
         return int(cur.lastrowid)
 
@@ -783,6 +786,7 @@ def reschedule_next_reminder(
     new_due_at: datetime | str,
     note: str | None = None,
     *,
+    chat_id: int | None = None,
     db_path: str | Path = DEFAULT_DB_PATH,
 ) -> int:
     """Move the earliest active reminder of a plant, or create a snoozed one."""
@@ -814,14 +818,19 @@ def reschedule_next_reminder(
                     """,
                     (due_iso, note, reminder_id),
                 )
+            if chat_id is not None:
+                conn.execute(
+                    "UPDATE reminders SET chat_id = ? WHERE id = ?",
+                    (chat_id, reminder_id),
+                )
             return reminder_id
 
         cur = conn.execute(
             """
-            INSERT INTO reminders (plant_id, due_at, status, note)
-            VALUES (?, ?, 'snoozed', ?)
+            INSERT INTO reminders (plant_id, due_at, status, note, chat_id)
+            VALUES (?, ?, 'snoozed', ?, ?)
             """,
-            (plant_id, due_iso, note),
+            (plant_id, due_iso, note, chat_id),
         )
         return int(cur.lastrowid)
 
@@ -1273,6 +1282,15 @@ def delete_chat_data(
         # plants exist (e.g. after the last plant was archived).
         conn.execute("DELETE FROM usage_logs WHERE chat_id = ?", (chat_id,))
         conn.execute("DELETE FROM users WHERE chat_id = ?", (chat_id,))
+        # Reminders this chat set for plants that live in another chat.
+        conn.execute(
+            """
+            DELETE FROM reminders
+            WHERE chat_id = ?
+              AND plant_id NOT IN (SELECT id FROM plants WHERE chat_id = ?)
+            """,
+            (chat_id, chat_id),
+        )
         if not plant_rows:
             return {
                 "plants": 0,

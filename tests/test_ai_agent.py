@@ -1503,6 +1503,39 @@ class SafetyAndCostControlTests(AgentTestBase):
         watered = get_plant(brian["id"], db_path=self.db_path)
         self.assertIsNotNone(watered["last_watered_at"])
 
+    async def test_owner_telegram_chat_sees_app_plants_and_gets_reminders(self) -> None:
+        self.seed_plant("Brian", water_interval_days=7)
+        luna = create_plant(-1001, "Luna", db_path=self.db_path)
+        agent, _ = self.make_agent([])
+        agent.shared_chat_ids = frozenset({self.chat})
+
+        def names(chat_id):
+            return [
+                p["nickname"]
+                for p in json.loads(agent._plant_context(chat_id))["plants"]
+            ]
+
+        self.assertEqual(names(self.chat), ["Brian", "Luna"])
+        self.assertEqual(names(self.chat + 1), [])
+        self.assertIn("Alle Pflanzen des Nutzers", agent._build_system_prompt(self.chat))
+        self.assertIn(
+            "Pflanzen in diesem Chat", agent._build_system_prompt(self.chat + 1)
+        )
+        args = {
+            "plant_name": "Luna",
+            "due_datetime_iso": "2099-03-01T12:00:00",
+            "note": "Umtopfen",
+        }
+        self.assertTrue(agent._execute_tool(self.chat, "create_reminder", args)["ok"])
+        self.assertFalse(
+            agent._execute_tool(self.chat + 1, "create_reminder", args)["ok"]
+        )
+        reminders = get_active_reminders(luna, db_path=self.db_path)
+        self.assertEqual([r["chat_id"] for r in reminders], [self.chat])
+        created = agent._execute_tool(self.chat, "create_plant", {"nickname": "Neu"})
+        self.assertTrue(created["ok"])
+        self.assertEqual(agent._resolve_plant(self.chat, "Neu")["app_pending"], 1)
+
     async def test_custom_note_reminder_fallback_and_prompt(self) -> None:
         plant = self.seed_plant("Brian", persona_prompt="Du bist Brian.")
         assert plant is not None

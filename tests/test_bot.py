@@ -21,6 +21,7 @@ from bot import (
     TEST_PLANT_NICKNAME,
     TEST_PLANT_SCIENCE_NAME,
     _delete_photo_files,
+    _plants_for_chat,
     _snooze_due,
     _water_plant_fast,
     delete_my_data_command,
@@ -794,6 +795,72 @@ class BotHandlerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(active[0]["status"], "snoozed")
         due = datetime.fromisoformat(active[0]["due_at"].replace("Z", "+00:00"))
         self.assertGreater(due, datetime.now(timezone.utc))
+
+    async def test_owner_reminder_for_app_plant_is_delivered_and_watered(self) -> None:
+        luna = create_plant(-1001, "Luna", water_interval_days=7, db_path=self.db_path)
+        rem = create_reminder(
+            luna,
+            datetime.now(timezone.utc) - timedelta(minutes=1),
+            chat_id=42,
+            db_path=self.db_path,
+        )
+        bot = FakeBot()
+        with (
+            patch(
+                "bot.get_due_reminders",
+                return_value=[get_reminder(rem, db_path=self.db_path)],
+            ),
+            patch("bot.get_plant", side_effect=lambda i, **_: get_plant(i, db_path=self.db_path)),
+            patch("bot.set_reminder_status"),
+        ):
+            await send_due_reminders(make_context(None, bot))
+        self.assertEqual([m[0] for m in bot.messages], [42])
+
+        for chat_id, watered in ((99, False), (42, True)):
+            query = FakeCallbackQuery(
+                f"rem:water:{rem}", FakeMessage(None, chat_id=chat_id)
+            )
+            await reminder_action_callback(
+                SimpleNamespace(
+                    callback_query=query, effective_chat=SimpleNamespace(id=chat_id)
+                ),
+                make_context(SimpleNamespace()),
+            )
+            self.assertEqual("als gegossen" in query.edits[-1], watered)
+        active = get_active_reminders(luna, db_path=self.db_path)
+        self.assertEqual([r["chat_id"] for r in active], [42])
+
+        delete_chat_data(42, db_path=self.db_path)
+        self.assertEqual(get_active_reminders(luna, db_path=self.db_path), [])
+        self.assertIsNotNone(get_plant(luna, db_path=self.db_path))
+
+    async def test_only_owner_chat_gets_app_plants_for_photos(self) -> None:
+        create_plant(42, "Brian", db_path=self.db_path)
+        create_plant(-1001, "Brian", db_path=self.db_path)
+        luna = create_plant(-1001, "Luna", db_path=self.db_path)
+        with patch.dict("os.environ", {"TELEGRAM_OWNER_CHAT_ID": "42, x"}):
+            self.assertEqual(
+                [p["nickname"] for p in _plants_for_chat(42)], ["Brian", "Luna"]
+            )
+            self.assertEqual(_plants_for_chat(43), [])
+            for chat_id, allowed in ((43, False), (42, True)):
+                context = make_context(
+                    None,
+                    bot_data={PENDING_PHOTOS_KEY: {chat_id: {"file_id": "p"}}},
+                )
+                message = FakeMessage(None, chat_id=chat_id)
+                query = FakeCallbackQuery(f"photo:{luna}", message)
+                with patch("bot._process_plant_photo", AsyncMock()) as process:
+                    await photo_choice_callback(
+                        SimpleNamespace(
+                            callback_query=query,
+                            effective_chat=SimpleNamespace(id=chat_id),
+                        ),
+                        context,
+                    )
+                self.assertEqual(process.await_count, int(allowed))
+        with patch.dict("os.environ", {"TELEGRAM_OWNER_CHAT_ID": ""}):
+            self.assertEqual(len(_plants_for_chat(42)), 1)
 
     async def test_photo_preflight_refusal_does_not_save_photo(self) -> None:
         plant_id = create_plant(42, "Brian", db_path=self.db_path)

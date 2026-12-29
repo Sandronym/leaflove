@@ -84,7 +84,7 @@ EXPECTED_PLANT_COLUMNS = [
     "created_at",
     "app_pending",
 ]
-EXPECTED_REMINDER_COLUMNS = ["id", "plant_id", "due_at", "status", "note"]
+EXPECTED_REMINDER_COLUMNS = ["id", "plant_id", "due_at", "status", "note", "chat_id"]
 EXPECTED_PLANT_PHOTO_COLUMNS = [
     "id",
     "plant_id",

@@ -64,8 +64,6 @@ PLANT_SCOPE_PREFIX = "plant:"
 DOC_GENERAL_CHAT_ID = -1
 FLEET_GENERAL_CHAT_ID = -2
 PLANT_CHAT_ID_BASE = 1000
-# Synthetic app ids are small negatives; real Telegram group ids are far lower.
-APP_CHAT_ID_MIN = -1_000_000
 
 _MARKER_RE = re.compile(r"\[\[ll:([^\[\]]+)\]\]")
 _VALID_SCOPE_RE = re.compile(r"^(?:doc:general|fleet:general|plant:[1-9][0-9]*)$")
@@ -73,11 +71,6 @@ _VALID_SCOPE_RE = re.compile(r"^(?:doc:general|fleet:general|plant:[1-9][0-9]*)$
 
 def is_valid_scope(scope: str) -> bool:
     return bool(_VALID_SCOPE_RE.fullmatch(scope))
-
-
-def is_app_chat_id(chat_id: int) -> bool:
-    """True for synthetic app chats, which Telegram cannot deliver to."""
-    return APP_CHAT_ID_MIN < chat_id < 0
 
 
 def chat_id_for_scope(scope: str) -> int:
