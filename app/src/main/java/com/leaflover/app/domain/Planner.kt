@@ -66,3 +66,21 @@ fun rescheduledWateringDay(
     val base = lastWateredEpochDay ?: (nextWateringEpochDay - oldInterval)
     return maxOf(base + newInterval, todayEpochDay)
 }
+
+const val WATER_STEP_ML = 50
+
+/** Rounds to the slider's 50 ml steps, at least one step. */
+fun roundToWaterStep(ml: Int): Int =
+    maxOf(WATER_STEP_ML, (ml + WATER_STEP_ML / 2) / WATER_STEP_ML * WATER_STEP_ML)
+
+/** Two weeks before the treatment, but never in the past. */
+fun purchaseReminderDay(treatmentEpochDay: Long, todayEpochDay: Long): Long =
+    maxOf(todayEpochDay, treatmentEpochDay - 14)
+
+const val UPCOMING_DAYS = 14L
+
+/** Upcoming entries (overdue ones and the next 14 days) and the ones after that. */
+fun splitUpcoming(events: List<PlannerEvent>, todayEpochDay: Long): Pair<List<PlannerEvent>, List<PlannerEvent>> {
+    val open = events.filter { !it.isVacation || it.endEpochDay >= todayEpochDay }
+    return open.partition { it.startEpochDay <= todayEpochDay + UPCOMING_DAYS }
+}

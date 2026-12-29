@@ -1,155 +1,307 @@
 package com.leaflover.app.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.ReminderKind
+import com.leaflover.app.domain.PLANNER_VACATION
+import com.leaflover.app.domain.WATER_STEP_ML
 import com.leaflover.app.domain.plantsThirstyDuring
+import com.leaflover.app.domain.purchaseReminderDay
+import com.leaflover.app.domain.roundToWaterStep
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.Gold
+import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 
-@Composable
-fun VacationDialog(
-    plants: List<PlantEntity>,
-    startEpochDay: Long,
-    onDismiss: () -> Unit,
-    onSave: (Long, Long) -> Unit,
-) {
-    var from by remember { mutableLongStateOf(startEpochDay) }
-    var until by remember { mutableLongStateOf(startEpochDay + 7) }
-    val thirsty = remember(plants, until) { plantsThirstyDuring(plants, until) }
-    ForestDialog(onDismiss = onDismiss, title = "Urlaub eintragen") {
-        DateButton("Von", from, onPick = {
-            from = it
-            if (until < it) until = it
-        }, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
-        DateButton("Bis", until, onPick = { until = maxOf(it, from) }, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = if (thirsty.isEmpty()) {
-                "Bis dahin muss keine Pflanze gegossen werden."
-            } else {
-                "Vor der Abreise gießen: " + thirsty.joinToString { it.nickname }
-            },
-            color = Sage,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
-        )
-        SaveButton(enabled = true) {
-            onSave(from, until)
-            onDismiss()
-        }
-    }
+/** What the new-entry window can create. */
+enum class EntryType(val label: String) {
+    WATERED("Gegossen"),
+    CUTTING("Ableger"),
+    TREATMENT("Behandlung"),
+    VACATION("Urlaub"),
 }
 
-/** Adds a cutting or treatment date for one plant. */
-@OptIn(ExperimentalLayoutApi::class)
+private const val MAX_WATER_ML = 2000
+private const val DAYS_BACK = 365L
+private const val DAYS_AHEAD = 3 * 365L
+
 @Composable
-fun PlannerEntryDialog(
-    kind: String,
+fun NewEntryDialog(
     plants: List<PlantEntity>,
+    todayEpochDay: Long,
     startEpochDay: Long,
     onDismiss: () -> Unit,
-    onSave: (plantId: Long, note: String, epochDays: List<Long>) -> Unit,
+    onWatered: (plantId: Long, epochDay: Long, ml: Int) -> Unit,
+    onEntry: (plantId: Long, kind: String, note: String, epochDays: List<Long>) -> Unit,
+    onVacation: (Long, Long) -> Unit,
 ) {
-    val treatment = kind == ReminderKind.TREATMENT
-    val suggestions = if (treatment) {
-        listOf("Nematoden", "Raubmilben", "Gelbtafeln", "Abduschen")
-    } else {
-        listOf("Ableger schneiden", "Ableger eintopfen")
-    }
+    var type by remember { mutableStateOf(EntryType.WATERED) }
     var plantId by remember { mutableStateOf(plants.singleOrNull()?.id) }
-    var note by remember { mutableStateOf(suggestions.first()) }
+    var pickPlant by remember { mutableStateOf(false) }
     var day by remember { mutableLongStateOf(startEpochDay) }
-    var repeat by remember { mutableStateOf("") }
+    var endDay by remember { mutableLongStateOf(startEpochDay + 7) }
+    var ml by remember { mutableIntStateOf(100) }
+    var cuttingNote by remember { mutableStateOf("Ableger schneiden") }
+    var treatment by remember { mutableStateOf("") }
+    var buyReminder by remember { mutableStateOf(false) }
+    val plant = plants.firstOrNull { it.id == plantId }
 
-    ForestDialog(
-        onDismiss = onDismiss,
-        title = if (treatment) "Behandlung eintragen" else "Ablegertermin eintragen",
-    ) {
-        if (plants.isEmpty()) {
-            Text("Lege zuerst unter „Family“ eine Pflanze an.", color = Sage, fontSize = 14.sp)
-            return@ForestDialog
-        }
-        Text("Für welche Pflanze?", color = Sage, fontSize = 13.sp)
-        Spacer(Modifier.height(6.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            plants.forEach { plant ->
-                ChoicePill(plant.nickname, plant.id == plantId) { plantId = plant.id }
+    // Waterings cannot lie in the future.
+    val maxDay = if (type == EntryType.WATERED) todayEpochDay else todayEpochDay + DAYS_AHEAD
+    if (day > maxDay) day = maxDay
+
+    ForestDialog(onDismiss = onDismiss, title = "Neuer Eintrag") {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            EntryType.entries.forEach { entry ->
+                ChoicePill(entry.label, entry == type, Modifier.weight(1f)) { type = entry }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        ForestTextField(
-            value = note,
-            onValueChange = { note = it.take(120) },
-            label = if (treatment) "Behandlung" else "Was ist geplant?",
+        Spacer(Modifier.height(14.dp))
+        if (type != EntryType.VACATION) {
+            if (plants.isEmpty()) {
+                Text("Lege zuerst unter „Family“ eine Pflanze an.", color = Sage, fontSize = 14.sp)
+                return@ForestDialog
+            }
+            PlantChooser(plant = plant, onClick = { pickPlant = true })
+            Spacer(Modifier.height(12.dp))
+        }
+        FieldLabel(if (type == EntryType.VACATION) "Von" else "Am")
+        DateWheel(day, { day = it }, todayEpochDay - DAYS_BACK, maxDay)
+
+        when (type) {
+            EntryType.WATERED -> {
+                Spacer(Modifier.height(10.dp))
+                FieldLabel("Menge: $ml ml")
+                Slider(
+                    value = ml.toFloat(),
+                    onValueChange = { ml = roundToWaterStep(it.toInt()) },
+                    valueRange = WATER_STEP_ML.toFloat()..MAX_WATER_ML.toFloat(),
+                    steps = MAX_WATER_ML / WATER_STEP_ML - 2,
+                    colors = SliderDefaults.colors(thumbColor = Gold, activeTrackColor = Gold),
+                )
+                Text(
+                    "Wird auch als übliche Menge der Pflanze gespeichert.",
+                    color = Sage,
+                    fontSize = 11.sp,
+                )
+            }
+            EntryType.CUTTING -> {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Ableger schneiden", "Ableger eintopfen").forEach {
+                        ChoicePill(it, it == cuttingNote, Modifier.weight(1f)) { cuttingNote = it }
+                    }
+                }
+            }
+            EntryType.TREATMENT -> {
+                Spacer(Modifier.height(10.dp))
+                ForestTextField(
+                    value = treatment,
+                    onValueChange = { treatment = it.take(120) },
+                    label = "Behandlung, z. B. Nematoden",
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { buyReminder = !buyReminder },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = buyReminder,
+                        onCheckedChange = { buyReminder = it },
+                        colors = CheckboxDefaults.colors(checkedColor = Gold, checkmarkColor = OnGold),
+                    )
+                    Text("Kauferinnerung 2 Wochen vorher", color = Cream, fontSize = 14.sp)
+                }
+            }
+            EntryType.VACATION -> {
+                if (endDay < day) endDay = day
+                Spacer(Modifier.height(10.dp))
+                FieldLabel("Bis")
+                DateWheel(endDay, { endDay = maxOf(it, day) }, day, todayEpochDay + DAYS_AHEAD)
+                val thirsty = plantsThirstyDuring(plants, endDay)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (thirsty.isEmpty()) {
+                        "Bis dahin muss keine Pflanze gegossen werden."
+                    } else {
+                        "Vor der Abreise gießen: " + thirsty.joinToString { it.nickname }
+                    },
+                    color = Sage,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+        }
+
+        val ready = when (type) {
+            EntryType.VACATION -> true
+            EntryType.TREATMENT -> plant != null && treatment.isNotBlank()
+            else -> plant != null
+        }
+        Spacer(Modifier.height(16.dp))
+        PillButton(
+            text = "Eintragen",
+            enabled = ready,
             modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val id = plant?.id
+                when (type) {
+                    EntryType.VACATION -> onVacation(day, endDay)
+                    EntryType.WATERED -> if (id != null) onWatered(id, day, ml)
+                    EntryType.CUTTING -> if (id != null) onEntry(id, ReminderKind.CUTTING, cuttingNote, listOf(day))
+                    EntryType.TREATMENT -> if (id != null) {
+                        onEntry(id, ReminderKind.TREATMENT, treatment.trim(), listOf(day))
+                        if (buyReminder) {
+                            onEntry(
+                                id,
+                                ReminderKind.PURCHASE,
+                                "Kaufen: ${treatment.trim()}",
+                                listOf(purchaseReminderDay(day, todayEpochDay)),
+                            )
+                        }
+                    }
+                }
+                onDismiss()
+            },
         )
-        Spacer(Modifier.height(6.dp))
+    }
+
+    if (pickPlant) {
+        PlantGalleryDialog(
+            plants = plants,
+            selectedId = plantId,
+            onDismiss = { pickPlant = false },
+            onPick = {
+                plantId = it.id
+                ml = roundToWaterStep(it.waterAmountMl)
+                pickPlant = false
+            },
+        )
+    }
+}
+
+/** All plants with small pictures; one tap picks one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PlantGalleryDialog(
+    plants: List<PlantEntity>,
+    selectedId: Long?,
+    onDismiss: () -> Unit,
+    onPick: (PlantEntity) -> Unit,
+) {
+    ForestDialog(onDismiss = onDismiss, title = "Pflanze wählen") {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            suggestions.forEach { ChoicePill(it, it == note) { note = it } }
-        }
-        Spacer(Modifier.height(12.dp))
-        DateButton("Am", day, onPick = { day = it }, modifier = Modifier.fillMaxWidth())
-        if (treatment) {
-            Spacer(Modifier.height(8.dp))
-            ForestTextField(
-                value = repeat,
-                onValueChange = { text -> repeat = text.filter { it.isDigit() }.take(3) },
-                label = "Wiederholen nach (Tage, optional)",
-                modifier = Modifier.fillMaxWidth(),
-                keyboardType = KeyboardType.Number,
-            )
-        }
-        SaveButton(enabled = plantId != null && note.isNotBlank()) {
-            val second = repeat.toLongOrNull()?.takeIf { it > 0 }?.let { day + it }
-            plantId?.let { onSave(it, note.trim(), listOfNotNull(day, second)) }
-            onDismiss()
+            plants.forEach { plant ->
+                Column(
+                    modifier = Modifier
+                        .width(74.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onPick(plant) }
+                        .padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    PlantAvatar(
+                        imageRes = plant.imageRes,
+                        size = 56.dp,
+                        borderColor = if (plant.id == selectedId) Gold else ForestCardBorder,
+                    )
+                    Text(
+                        plant.nickname,
+                        color = if (plant.id == selectedId) GoldBright else Cream,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SaveButton(enabled: Boolean, onClick: () -> Unit) {
-    Spacer(Modifier.height(16.dp))
-    PillButton(text = "Eintragen", onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth())
+private fun PlantChooser(plant: PlantEntity?, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClickLabel = "Pflanze wählen", onClick = onClick)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (plant != null) {
+            PlantAvatar(imageRes = plant.imageRes, size = 42.dp, borderColor = Gold)
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(
+            text = plant?.nickname ?: "Pflanze wählen",
+            color = if (plant != null) Cream else GoldBright,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = Gold)
+    }
 }
 
 @Composable
-private fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun FieldLabel(text: String) {
+    Text(text, color = Sage, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
+}
+
+@Composable
+private fun ChoicePill(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     PillButton(
         text = text,
         onClick = onClick,
+        modifier = modifier,
         filled = selected,
         contentColor = if (selected) OnGold else Cream,
         borderColor = if (selected) Gold else ForestCardBorder,
         height = 34.dp,
-        horizontalPadding = 12.dp,
-        fontSize = 13.sp,
+        horizontalPadding = 4.dp,
+        fontSize = 12.sp,
     )
 }

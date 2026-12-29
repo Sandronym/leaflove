@@ -72,6 +72,7 @@ object ReminderKind {
     const val SEASONAL = "seasonal"
     const val CUTTING = "cutting"
     const val TREATMENT = "treatment"
+    const val PURCHASE = "purchase"
 }
 
 @Entity(
