@@ -65,6 +65,19 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
             select_products(now=now + timedelta(days=15), db_path=self.db_path), []
         )
 
+    def test_plant_category_keeps_only_plants(self) -> None:
+        for title in ("Phalaenopsis Balanz Mix", "Caladium XL", "Monstera deliciosa"):
+            self.assertTrue(is_relevant("pflanzen", title, None), title)
+        for title in (
+            "Grünpflanzenerde",
+            "Keramik Würmchen",
+            "Lechuza PON 3 Liter",
+            "Organic-Balance® 250ml",
+            "Das große GU Praxishandbuch Pflanzenschnitt",
+            "Neudohum Grünpflanzen-",
+        ):
+            self.assertFalse(is_relevant("pflanzen", title, 5.0), title)
+
     def test_telegram_links(self) -> None:
         upsert_products([product("Dünger", 5.5)], db_path=self.db_path)
         text = format_product_links(select_products(db_path=self.db_path))

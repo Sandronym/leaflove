@@ -59,6 +59,7 @@ CATEGORY_QUERIES = {
     "substrat": "substrat",
     "duenger": "dünger",
     "samen": "samen",
+    "pflanzen": "zimmerpflanze",
 }
 
 GARTENBIENEN_BASE_URL = "https://shop.garten-bienen.at/"

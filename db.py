@@ -81,6 +81,7 @@ PRODUCT_CATEGORIES = (
     "substrat",
     "duenger",
     "samen",
+    "pflanzen",
 )
 PRODUCT_SHOPS = (
     "garten-bienen.at",

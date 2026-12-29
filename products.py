@@ -33,6 +33,12 @@ _REQUIRED = {
 }
 _EXCLUDED = {
     "nematoden": re.compile(r"raubmilbe|falle|lockstoff"),
+    # Shop searches for plants also return soil, fertiliser and leaflets.
+    "pflanzen": re.compile(
+        r"erde|substrat|dünge|\w*pon\b|keramik|würmchen|faltblatt|broschüre|katalog|"
+        r"buch|ratgeber|superfood|\d\s*(?:ml|l|liter|kg)\b|tafel|wurmtee|"
+        r"aktivator|verbesserer|organic-balance|perfect leaf|topdress|granulat|neudohum|-$"
+    ),
     "samen": re.compile(r"dosierstift|wie man|pflanzen pro woche|erdbeeren$|klosterheilkunde|erde$"),
 }
 # Mostly garden use; indoor plants come first unless the user asks for these.
