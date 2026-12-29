@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from app_sync import sync_fleet
+from app_sync import load_app_events, record_app_change, rename_in_fleet, sync_fleet
 from db import (
     create_plant,
     create_reminder,
@@ -17,6 +17,7 @@ from db import (
     init_db,
     list_all_plants,
     mark_watered,
+    update_plant,
 )
 
 OWNER = 42
@@ -31,9 +32,9 @@ class FleetSyncTests(unittest.TestCase):
         self.db_path = Path(self._tmp.name) / "plants.db"
         init_db(self.db_path)
 
-    def sync(self, plants, deleted=None):
+    def sync(self, plants, deleted=None, **extra):
         return sync_fleet(
-            plants, deleted, owner_ids={OWNER}, tz=TZ, now=NOW, db_path=self.db_path
+            plants, deleted, **extra, owner_ids={OWNER}, tz=TZ, now=NOW, db_path=self.db_path
         )
 
     def plant(self, plant_id):
@@ -111,6 +112,56 @@ class FleetSyncTests(unittest.TestCase):
         self.assertTrue(self.plant(pia)["is_alive"])
         self.assertTrue(self.plant(stranger)["is_alive"])
         self.assertEqual([self.plant(i)["is_alive"] for i in copies], [0, 0, 0])
+
+    def test_app_renames_and_deletes_run_in_order(self) -> None:
+        tommy = create_plant(-1001, "Tommy", db_path=self.db_path)
+        copy = create_plant(-1004, "Tommy", db_path=self.db_path)
+        pia = create_plant(OWNER, "Pia", db_path=self.db_path)
+        ops = [
+            {"op": "delete", "name": "Pia"},
+            {"op": "rename", "name": "Tommy", "to": "Pia"},
+            {"op": "rename", "name": "Fehlt", "to": "Egal"},
+            "kaputt",
+        ]
+        result = self.sync([{"nickname": "Pia", "leaf_count": 12}], ops=ops)
+        self.assertEqual(result["new_plants"], [])
+        self.assertFalse(self.plant(pia)["is_alive"])
+        self.assertEqual(self.plant(tommy)["nickname"], "Pia")
+        self.assertEqual(self.plant(copy)["nickname"], "Pia")
+        self.assertEqual(self.plant(tommy)["leaf_count"], 12)
+
+    def test_bot_changes_wait_for_the_app(self) -> None:
+        tommy = create_plant(-1001, "Tommy", db_path=self.db_path, room="Bad")
+        rename_in_fleet("Tommy", "Tom", owner_ids={OWNER}, db_path=self.db_path)
+        record_app_change("rename", "Tommy", {"nickname": "Tom"}, db_path=self.db_path)
+        update_plant(tommy, db_path=self.db_path, room="Flur")
+        record_app_change("update", "Tom", {"room": "Flur"}, db_path=self.db_path)
+        record_app_change("delete", "Weg", db_path=self.db_path)
+
+        old = [{"nickname": "Tommy", "room": "Bad"}, {"nickname": "Weg"}]
+        for _ in range(2):
+            result = self.sync(old)
+            self.assertEqual(result["new_plants"], [])
+            self.assertEqual(
+                [c["op"] for c in result["changes"]], ["rename", "update", "delete"]
+            )
+            self.assertEqual(self.plant(tommy)["room"], "Flur")
+            self.assertEqual(len(list_all_plants(db_path=self.db_path)), 1)
+
+        ids = [c["id"] for c in result["changes"]]
+        result = self.sync([{"nickname": "Tom", "room": "Küche"}], acked_changes=ids)
+        self.assertEqual(result["changes"], [])
+        self.assertEqual(self.plant(tommy)["room"], "Küche")
+
+    def test_planner_events_replace_the_previous_ones(self) -> None:
+        self.sync([], events=[{"type": "vacation", "date": "2027-01-02"}, {"date": "x"}])
+        self.assertEqual(
+            load_app_events(self.db_path), [{"type": "vacation", "date": "2027-01-02"}]
+        )
+        self.sync([])
+        self.assertEqual(len(load_app_events(self.db_path)), 1)
+        self.sync([], events=[])
+        self.assertEqual(load_app_events(self.db_path), [])
 
 
 if __name__ == "__main__":

@@ -83,6 +83,11 @@ class FakeAgent:
         self.fail = False
         self.products: list[dict] = []
 
+    async def suggest_care(self, info: dict) -> dict:
+        if not info.get("scientific_name"):
+            raise ValueError("Die Pflanzenart fehlt.")
+        return {"water_interval_days": {"value": 9, "reason": "Winter"}}
+
     async def handle_text(
         self,
         chat_id: int,
@@ -387,6 +392,13 @@ class ApiServerTests(unittest.TestCase):
             self.assertEqual(len(list_plants(-2, db_path=db_path)), 1)
             status, _ = self._request("POST", "/api/v1/plants/sync", {"plants": "x"})
             self.assertEqual(status, 400)
+
+    def test_care_suggestions_endpoint(self) -> None:
+        path = "/api/v1/care/suggest"
+        status, body = self._request("POST", path, {"scientific_name": "Aloe vera"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["suggestions"]["water_interval_days"]["value"], 9)
+        self.assertEqual(self._request("POST", path, {"room": "Bad"})[0], 400)
 
     def test_sync_plants_for_chat_is_idempotent_and_preserves_watering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

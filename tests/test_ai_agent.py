@@ -27,6 +27,7 @@ from ai_agent import (
     format_reminder_fallback,
     parse_seasonal_reminder,
 )
+from app_sync import pending_app_changes
 from db import (
     upsert_products,
     add_plant_photo,
@@ -1545,6 +1546,55 @@ class SafetyAndCostControlTests(AgentTestBase):
         created = agent._execute_tool(self.chat, "create_plant", {"nickname": "Neu"})
         self.assertTrue(created["ok"])
         self.assertEqual(agent._resolve_plant(self.chat, "Neu")["app_pending"], 1)
+
+    async def test_update_and_delete_plant_tools(self) -> None:
+        self.seed_plant("Brian", water_interval_days=7)
+        tommy = create_plant(-1001, "Tommy", db_path=self.db_path)
+        agent, _ = self.make_agent([])
+
+        def run(name, **args):
+            return agent._execute_tool(self.chat, name, args)
+
+        # Without owner rights only the chat's own plants can be changed.
+        self.assertFalse(run("update_plant", plant_name="Tommy", room="Bad")["ok"])
+        self.assertTrue(run("update_plant", plant_name="Brian", room="Bad")["ok"])
+        self.assertEqual(pending_app_changes(self.db_path), [])
+
+        agent.shared_chat_ids = frozenset({self.chat})
+        self.assertFalse(run("update_plant", plant_name="Tommy", new_name="brian")["ok"])
+        self.assertFalse(run("update_plant", plant_name="Tommy")["ok"])
+        self.assertFalse(run("update_plant", plant_name="Tommy", leaf_count=0)["ok"])
+        self.assertTrue(
+            run("update_plant", plant_name="Tommy", new_name="Tom", pot_size_cm=14)["ok"]
+        )
+        self.assertEqual(get_plant(tommy, db_path=self.db_path)["nickname"], "Tom")
+        self.assertFalse(run("delete_plant", plant_name="Tom", confirmed=False)["ok"])
+        self.assertTrue(run("delete_plant", plant_name="Tom", confirmed=True)["ok"])
+        self.assertFalse(get_plant(tommy, db_path=self.db_path)["is_alive"])
+        self.assertEqual(
+            [(c["op"], c["nickname"], c["fields"]) for c in pending_app_changes(self.db_path)],
+            [
+                ("rename", "Tommy", {"nickname": "Tom"}),
+                ("update", "Tom", {"pot_size_cm": 14}),
+                ("delete", "Tom", {}),
+            ],
+        )
+
+    async def test_care_suggestions_are_checked_and_cached(self) -> None:
+        answer = {
+            "water_amount_ml": {"value": 999_999, "reason": "zu viel"},
+            "water_interval_days": {"value": 10, "reason": "Winter"},
+            "light_level": {"value": " hell, indirekt ", "reason": "Standort"},
+        }
+        agent, backend = self.make_agent([text_response(json.dumps(answer))])
+        info = {"scientific_name": "Aloe vera", "pot_size_cm": 14, "fremd": "x"}
+        for _ in range(2):
+            result = await agent.suggest_care(info)
+            self.assertEqual(sorted(result), ["light_level", "water_interval_days"])
+            self.assertEqual(result["light_level"]["value"], "hell, indirekt")
+        self.assertEqual(len(backend.models.requests), 1)
+        with self.assertRaises(ValueError):
+            await agent.suggest_care({"pot_size_cm": 14})
 
     async def test_custom_note_reminder_fallback_and_prompt(self) -> None:
         plant = self.seed_plant("Brian", persona_prompt="Du bist Brian.")

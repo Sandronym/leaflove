@@ -90,7 +90,9 @@ def _reserve(
     *,
     db_path: str | Path,
     now: datetime | None,
+    owner: bool = False,
 ) -> UsageDecision:
+    """``owner`` lifts the monthly limits, never the burst limit."""
     if kind not in USAGE_KINDS:
         raise ValueError(f"Unknown usage kind: {kind!r}")
     moment = _utc_now(now)
@@ -117,7 +119,9 @@ def _reserve(
             if burst_count >= MAX_AI_MESSAGES_PER_MINUTE:
                 return UsageDecision(False, BURST_LIMIT_MESSAGE)
 
-            if kind == "chat":
+            if owner:
+                pass
+            elif kind == "chat":
                 month_count = int(
                     conn.execute(
                         """
@@ -154,9 +158,10 @@ def reserve_chat_usage(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
     now: datetime | None = None,
+    owner: bool = False,
 ) -> UsageDecision:
     """Check free chat/burst limits and record one chat request."""
-    return _reserve(chat_id, "chat", db_path=db_path, now=now)
+    return _reserve(chat_id, "chat", db_path=db_path, now=now, owner=owner)
 
 
 def reserve_photo_usage(
@@ -164,9 +169,10 @@ def reserve_photo_usage(
     *,
     db_path: str | Path = DEFAULT_DB_PATH,
     now: datetime | None = None,
+    owner: bool = False,
 ) -> UsageDecision:
     """Check free photo/burst limits and record one photo request."""
-    return _reserve(chat_id, "photo", db_path=db_path, now=now)
+    return _reserve(chat_id, "photo", db_path=db_path, now=now, owner=owner)
 
 
 def check_plant_limit(

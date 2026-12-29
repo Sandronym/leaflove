@@ -84,6 +84,8 @@ EXPECTED_PLANT_COLUMNS = [
     "created_at",
     "app_pending",
     "next_watering_on",
+    "leaf_count",
+    "leaf_size_cm",
 ]
 EXPECTED_REMINDER_COLUMNS = ["id", "plant_id", "due_at", "status", "note", "chat_id"]
 EXPECTED_PLANT_PHOTO_COLUMNS = [

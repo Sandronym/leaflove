@@ -55,7 +55,7 @@ PLANT_COLUMNS = (
     "latest_photo_path",
     "created_at",
 )
-PLANT_WRITABLE_COLUMNS = frozenset(PLANT_COLUMNS) - {
+PLANT_WRITABLE_COLUMNS = frozenset((*PLANT_COLUMNS, "leaf_count", "leaf_size_cm")) - {
     "id",
     "chat_id",
     "nickname",
@@ -91,6 +91,20 @@ PRODUCT_SHOPS = (
 )
 
 SCHEMA = """
+-- Plant edits made by the bot that the app has not confirmed yet.
+CREATE TABLE IF NOT EXISTS app_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    op TEXT NOT NULL CHECK (op IN ('update', 'rename', 'delete')),
+    nickname TEXT NOT NULL,
+    payload TEXT NOT NULL DEFAULT '{}'
+);
+
+-- Latest planner entries of the app as JSON.
+CREATE TABLE IF NOT EXISTS app_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS plants (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     chat_id INTEGER NOT NULL,
@@ -292,6 +306,8 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
         )
         # Local date (YYYY-MM-DD) of the next watering according to the app.
         _ensure_column(conn, "plants", "next_watering_on", "TEXT")
+        _ensure_column(conn, "plants", "leaf_count", "INTEGER")
+        _ensure_column(conn, "plants", "leaf_size_cm", "INTEGER")
         # Telegram chat that asked for the reminder; NULL = the plant's own chat.
         _ensure_column(conn, "reminders", "chat_id", "INTEGER")
 

@@ -121,10 +121,13 @@ class _AgentRunner:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
-    def _await_reply(self, coroutine: Any) -> ApiReply:
+    def run(self, coroutine: Any) -> Any:
         with self._lock:
             future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
-            reply = future.result(timeout=120)
+            return future.result(timeout=120)
+
+    def _await_reply(self, coroutine: Any) -> ApiReply:
+        reply = self.run(coroutine)
         reply_text = getattr(reply, "text", None)
         if not isinstance(reply_text, str):
             reply_text = str(reply)
@@ -311,6 +314,9 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             result = sync_fleet(
                 payload["plants"],
                 payload.get("deleted"),
+                ops=payload.get("ops"),
+                acked_changes=payload.get("acked_changes"),
+                events=payload.get("events"),
                 owner_ids=self._owner_ids(),
                 tz=getattr(agent, "tz", None) or ZoneInfo("Europe/Berlin"),
                 db_path=getattr(agent, "db_path", DEFAULT_DB_PATH),
@@ -320,6 +326,21 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"error": "Abgleich fehlgeschlagen."})
             return
         self._send_json(200, result)
+
+    def _suggest_care(self) -> None:
+        try:
+            suggestions = self.server.runner.run(
+                self.server.agent.suggest_care(self._read_json())
+            )
+        except OverflowError as exc:
+            self._send_json(413, {"error": str(exc)})
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+        except Exception:
+            logger.exception("Care suggestions failed")
+            self._send_json(502, {"error": "Der Doc konnte gerade nicht antworten."})
+        else:
+            self._send_json(200, {"suggestions": suggestions})
 
     def _ack_plants(self) -> None:
         try:
@@ -340,6 +361,9 @@ class ApiRequestHandler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/api/v1/plants/sync":
             self._sync_fleet()
+            return
+        if path == "/api/v1/care/suggest":
+            self._suggest_care()
             return
         if path == "/api/v1/plants/ack":
             self._ack_plants()
