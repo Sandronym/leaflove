@@ -118,4 +118,29 @@ class PlannerTest {
     fun stethoscopePathsAreValid() {
         assertEquals(5, StethoscopeIcon.root.count())
     }
+
+    @Test
+    fun upcomingEntriesSplitAfterTwoWeeks() {
+        fun event(id: Long, start: Long, end: Long = start, kind: String = ReminderKind.CUTTING) =
+            com.leaflover.app.domain.PlannerEvent(id, kind, "x", start, end)
+        val events = listOf(
+            event(1, 95),
+            event(2, 114),
+            event(3, 115),
+            event(4, 90, 99, com.leaflover.app.domain.PLANNER_VACATION),
+            event(5, 99, 101, com.leaflover.app.domain.PLANNER_VACATION),
+        )
+        val (upcoming, later) = com.leaflover.app.domain.splitUpcoming(events, 100)
+        assertEquals(listOf(1L, 2L, 5L), upcoming.map { it.id })
+        assertEquals(listOf(3L), later.map { it.id })
+    }
+
+    @Test
+    fun waterStepsAndPurchaseReminder() {
+        assertEquals(100, com.leaflover.app.domain.roundToWaterStep(120))
+        assertEquals(150, com.leaflover.app.domain.roundToWaterStep(125))
+        assertEquals(50, com.leaflover.app.domain.roundToWaterStep(0))
+        assertEquals(86, com.leaflover.app.domain.purchaseReminderDay(100, 80))
+        assertEquals(95, com.leaflover.app.domain.purchaseReminderDay(100, 95))
+    }
 }

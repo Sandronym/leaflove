@@ -336,6 +336,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             onSnoozeLater = viewModel::snoozeLater,
                             onOpenReminders = { showRemindersDialog = true },
                             onAddVacation = viewModel::addVacation,
+                            onRecordWatering = viewModel::recordWatering,
                             onAddEntry = viewModel::addPlannerEntry,
                             onDeleteEvent = viewModel::deletePlannerEvent,
                             modifier = Modifier.fillMaxSize(),

@@ -524,6 +524,15 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun recordWatering(plantId: Long, epochDay: Long, ml: Int) {
+        viewModelScope.launch {
+            runCatching { fleetMutex.withLock { repository.recordWatering(plantId, epochDay, ml) } }
+                .onSuccess { plant -> plant?.let { eventChannel.trySend("${it.nickname}: Gießen eingetragen. 💧") } }
+                .onFailure { eventChannel.trySend("Gießen konnte nicht eingetragen werden.") }
+            syncFleet()
+        }
+    }
+
     fun addVacation(startEpochDay: Long, endEpochDay: Long) {
         viewModelScope.launch {
             runCatching { repository.addVacation(startEpochDay, endEpochDay) }

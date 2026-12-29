@@ -351,6 +351,22 @@ class LeafLoverRepository(
         return plant
     }
 
+    /** A watering entered in the planner; [ml] becomes the plant's usual amount. */
+    suspend fun recordWatering(plantId: Long, epochDay: Long, ml: Int): PlantEntity? {
+        val plant = plantDao.getById(plantId) ?: return null
+        if (epochDay > todayEpochDay()) return null
+        val newer = plant.lastWateredEpochDay == null || epochDay >= plant.lastWateredEpochDay
+        db.withTransaction {
+            if (ml > 0 && ml != plant.waterAmountMl) plantDao.update(plant.copy(waterAmountMl = ml))
+            if (newer) {
+                val next = nextWateringEpochDay(epochDay, plant.waterIntervalDays)
+                plantDao.markWatered(plant.id, epochDay, next)
+                upsertReminderDue(plant.id, epochMsAt(next, WATERING_HOUR))
+            }
+        }
+        return plant
+    }
+
     /** Schedules the plant's reminder for the next 18:00 (today, or tomorrow if already past). */
     suspend fun snoozeToEvening(plantId: Long): Long? {
         if (plantDao.getById(plantId) == null) return null

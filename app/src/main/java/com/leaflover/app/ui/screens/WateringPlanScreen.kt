@@ -68,9 +68,13 @@ import com.leaflover.app.data.ReminderKind
 import com.leaflover.app.domain.PLANNER_VACATION
 import com.leaflover.app.domain.PlannerEvent
 import com.leaflover.app.ui.components.ForestDatePicker
-import com.leaflover.app.ui.components.PlannerEntryDialog
+import com.leaflover.app.ui.components.FloatingRoundButton
+import com.leaflover.app.ui.components.NewEntryDialog
+import com.leaflover.app.domain.splitUpcoming
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ShoppingCart
 import com.leaflover.app.ui.components.StethoscopeIcon
-import com.leaflover.app.ui.components.VacationDialog
 import com.leaflover.app.ui.components.dateLabel
 import com.leaflover.app.ui.theme.ChipGreenText
 import com.leaflover.app.domain.dayOfMonthLabel
@@ -116,6 +120,7 @@ fun WateringPlanScreen(
     onSnoozeLater: (Long) -> Unit,
     onOpenReminders: () -> Unit,
     onAddVacation: (Long, Long) -> Unit,
+    onRecordWatering: (plantId: Long, epochDay: Long, ml: Int) -> Unit,
     onAddEntry: (plantId: Long, kind: String, note: String, epochDays: List<Long>) -> Unit,
     onDeleteEvent: (PlannerEvent) -> Unit,
     modifier: Modifier = Modifier,
@@ -136,17 +141,12 @@ fun WateringPlanScreen(
             ),
         )
     }
-    // Today lists everything still ahead (and undone dates); other days only their own.
-    val visibleEvents = remember(events, selectedDayEpochDay, todayEpochDay) {
-        events.filter {
-            if (selectedDayEpochDay == todayEpochDay) {
-                it.endEpochDay >= todayEpochDay || !it.isVacation
-            } else {
-                it.coversDay(selectedDayEpochDay)
-            }
-        }
+    // Dates appear on their own day; today also lists what is coming up.
+    val dayEvents = remember(events, selectedDayEpochDay) {
+        events.filter { it.coversDay(selectedDayEpochDay) }
     }
-    var addKind by rememberSaveable { mutableStateOf<String?>(null) }
+    val (upcoming, longTerm) = remember(events, todayEpochDay) { splitUpcoming(events, todayEpochDay) }
+    var addOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -166,11 +166,10 @@ fun WateringPlanScreen(
             onSelectDay = { selectedDayEpochDay = it },
         )
 
+        Box(Modifier.fillMaxSize().weight(1f)) {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 140.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!showingToday) {
@@ -183,8 +182,10 @@ fun WateringPlanScreen(
                 }
             }
 
-            items(visibleEvents, key = { "${it.kind}:${it.id}" }) { event ->
-                PlannerEventCard(event = event, todayEpochDay = todayEpochDay, onDelete = { onDeleteEvent(event) })
+            if (!showingToday) {
+                items(dayEvents, key = { "day:${it.kind}:${it.id}" }) { event ->
+                    PlannerEventCard(event = event, todayEpochDay = todayEpochDay, onDelete = { onDeleteEvent(event) })
+                }
             }
 
             if (plants.isEmpty()) {
@@ -262,65 +263,55 @@ fun WateringPlanScreen(
             }
         }
 
-        PlannerActions(
-            onOpenReminders = onOpenReminders,
-            onAdd = { addKind = it },
-        )
+            if (showingToday) {
+                eventSection("Kommende (bis 14 Tage)", upcoming, todayEpochDay, onDeleteEvent)
+                eventSection("Langzeit", longTerm, todayEpochDay, onDeleteEvent)
+            }
+        }
+        Column(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FloatingRoundButton(
+                icon = Icons.Outlined.Add,
+                contentDescription = "Neuer Eintrag",
+                onClick = { addOpen = true },
+                filled = true,
+            )
+            FloatingRoundButton(
+                icon = Icons.Outlined.CalendarMonth,
+                contentDescription = "Nächste Gießungen",
+                onClick = onOpenReminders,
+            )
+        }
+        }
     }
 
-    val startDay = maxOf(selectedDayEpochDay, todayEpochDay)
-    when (val kind = addKind) {
-        null -> Unit
-        PLANNER_VACATION -> VacationDialog(
+    if (addOpen) {
+        NewEntryDialog(
             plants = plants,
-            startEpochDay = startDay,
-            onDismiss = { addKind = null },
-            onSave = onAddVacation,
-        )
-        else -> PlannerEntryDialog(
-            kind = kind,
-            plants = plants,
-            startEpochDay = startDay,
-            onDismiss = { addKind = null },
-            onSave = { plantId, note, days -> onAddEntry(plantId, kind, note, days) },
+            todayEpochDay = todayEpochDay,
+            startEpochDay = selectedDayEpochDay,
+            onDismiss = { addOpen = false },
+            onWatered = onRecordWatering,
+            onEntry = onAddEntry,
+            onVacation = onAddVacation,
         )
     }
 }
 
-/** Low button row directly above the tabs. */
-@Composable
-private fun PlannerActions(onOpenReminders: () -> Unit, onAdd: (String) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CircleIconButton(
-            icon = Icons.Outlined.CalendarMonth,
-            onClick = onOpenReminders,
-            contentDescription = "Nächste Gießungen",
-            size = 34.dp,
-            iconSize = 18.dp,
-        )
-        listOf(
-            Triple("Urlaub +", PLANNER_VACATION, 0.8f),
-            Triple("Ablegertermin +", ReminderKind.CUTTING, 1.3f),
-            Triple("Behandlung +", ReminderKind.TREATMENT, 1.1f),
-        ).forEach { (label, kind, weight) ->
-            PillButton(
-                text = label,
-                onClick = { onAdd(kind) },
-                modifier = Modifier.weight(weight),
-                filled = false,
-                contentColor = GoldBright,
-                borderColor = Gold.copy(alpha = 0.55f),
-                height = 32.dp,
-                horizontalPadding = 4.dp,
-                fontSize = 12.sp,
-            )
-        }
+private fun LazyListScope.eventSection(
+    title: String,
+    events: List<PlannerEvent>,
+    todayEpochDay: Long,
+    onDelete: (PlannerEvent) -> Unit,
+) {
+    if (events.isEmpty()) return
+    item(key = "section:$title") {
+        SectionLabel(text = title, icon = Icons.Outlined.CalendarMonth, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+    }
+    items(events, key = { "$title:${it.kind}:${it.id}" }) { event ->
+        PlannerEventCard(event = event, todayEpochDay = todayEpochDay, onDelete = { onDelete(event) })
     }
 }
 
@@ -338,6 +329,7 @@ private fun PlannerEventCard(event: PlannerEvent, todayEpochDay: Long, onDelete:
             Icon(
                 imageVector = when (event.kind) {
                     PLANNER_VACATION -> Icons.Outlined.WbSunny
+                    ReminderKind.PURCHASE -> Icons.Outlined.ShoppingCart
                     ReminderKind.TREATMENT -> StethoscopeIcon
                     else -> Icons.Outlined.ContentCut
                 },
@@ -417,16 +409,17 @@ private fun CalendarDayStrip(
         )
     }
 
-    Row(
-        modifier = Modifier
-            .padding(start = 10.dp, top = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = "Datum wählen") { pickDate = true }
-            .padding(horizontal = 6.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(monthLabel, color = GoldBright, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
-        Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = Gold, modifier = Modifier.size(16.dp))
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = "Datum wählen") { pickDate = true }
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(monthLabel, color = GoldBright, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+            Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = Gold, modifier = Modifier.size(16.dp))
+        }
     }
     Box(
         modifier = Modifier
