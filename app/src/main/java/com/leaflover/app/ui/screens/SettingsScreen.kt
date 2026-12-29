@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -68,6 +69,7 @@ import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SettingsRow
 import com.leaflover.app.ui.openExternalUrl
+import com.leaflover.app.ui.theme.AppThemeId
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.Danger
 import com.leaflover.app.ui.theme.DangerBg
@@ -89,6 +91,8 @@ fun SettingsScreen(
     apiConnection: ApiConnectionState,
     plantCount: Int,
     messageCount: Int,
+    hideSensitiveSettings: Boolean,
+    onSelectTheme: (String) -> Unit,
     onAiEnabledChange: (Boolean) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
     onCheckGemini: () -> Unit,
@@ -96,12 +100,11 @@ fun SettingsScreen(
     onQuietHoursChange: (Boolean) -> Unit,
     onSendTestNotification: () -> Unit,
     onRescheduleReminders: () -> Unit,
-    onClearAllData: () -> Unit,
-    onRestoreDemoData: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val activeTheme = remember(settings.themeKey) { AppThemeId.fromKey(settings.themeKey) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -150,15 +153,19 @@ fun SettingsScreen(
                     title = "PlantDoc KI (Gemini)",
                     subtitle = when {
                         !settings.aiEnabled -> "Deaktiviert · lokale Antworten"
-                        !settings.hasGeminiKey -> "Kein API-Key · lokale Antworten aktiv"
-                        apiConnection.checking -> "Prüfe API-Key…"
-                        apiConnection.connected -> "Aktiv · ${apiConnection.model ?: settings.geminiModel}"
-                        else -> apiConnection.message
+                        !settings.hasGeminiKey -> if (hideSensitiveSettings) "Lokale Antworten aktiv" else "Kein API-Key · lokale Antworten aktiv"
+                        apiConnection.checking -> "Prüfe Verbindung…"
+                        apiConnection.connected -> if (hideSensitiveSettings) "Aktiv · verbunden" else "Aktiv · ${apiConnection.model ?: settings.geminiModel}"
+                        else -> if (hideSensitiveSettings) "Aktiv · offline/lokal" else apiConnection.message
                     },
                     onClick = {
-                        apiKeyDraft = settings.geminiApiKey
-                        showAiDialog = true
-                        if (settings.hasGeminiKey && !apiConnection.connected) onCheckGemini()
+                        if (!hideSensitiveSettings) {
+                            apiKeyDraft = settings.geminiApiKey
+                            showAiDialog = true
+                            if (settings.hasGeminiKey && !apiConnection.connected) onCheckGemini()
+                        } else {
+                            onAiEnabledChange(!settings.aiEnabled)
+                        }
                     },
                 ) {
                     GoldSwitch(
@@ -172,8 +179,8 @@ fun SettingsScreen(
                 )
                 SettingsRow(
                     icon = Icons.Outlined.Palette,
-                    title = "Theme: Botanical Forest (Dark)",
-                    subtitle = "Gold & Tannengrün",
+                    title = "Theme: ${activeTheme.title}",
+                    subtitle = activeTheme.subtitle,
                     onClick = { showThemeDialog = true },
                 ) {
                     Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
@@ -203,7 +210,7 @@ fun SettingsScreen(
                 )
                 SettingsRow(
                     icon = Icons.Outlined.Shield,
-                    title = "Datenschutz / Daten löschen",
+                    title = "Datenschutz & Speicher",
                     subtitle = "$plantCount Pflanzen · $messageCount Nachrichten · lokal",
                     onClick = { showPrivacyDialog = true },
                 ) {
@@ -254,7 +261,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
-                    text = "Botanical Forest · Standalone Android-App",
+                    text = "${activeTheme.title} · Standalone Android-App",
                     color = SageDim,
                     fontSize = 11.sp,
                 )
@@ -352,38 +359,78 @@ fun SettingsScreen(
     }
 
     if (showThemeDialog) {
-        ForestDialog(onDismiss = { showThemeDialog = false }, title = "Theme") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ForestSurface)
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Outlined.Palette,
-                    contentDescription = null,
-                    tint = Gold,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Botanical Forest (Dark)", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Dunkles Tannengrün mit Gold-Akzenten", color = Sage, fontSize = 12.sp)
+        ForestDialog(onDismiss = { showThemeDialog = false }, title = "Theme wählen") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppThemeId.entries.forEach { theme ->
+                    val selected = theme == activeTheme
+                    val p = theme.palette
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) ForestBgDeep else ForestSurface)
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) Gold else ForestCardBorder,
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            .clickable { onSelectTheme(theme.key) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // Live swatch trio showing background, surface and primary accent.
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(p.bg, CircleShape)
+                                    .border(1.dp, p.cardBorder, CircleShape),
+                            )
+                            Box(
+                                Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(p.surfaceHigh, CircleShape)
+                                    .border(1.dp, p.cardBorder, CircleShape),
+                            )
+                            Box(
+                                Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(p.gold, CircleShape),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = theme.title + if (theme.isLight) " (Hell)" else "",
+                                color = Cream,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = theme.subtitle,
+                                color = Sage,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                        if (selected) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Outlined.CheckCircle,
+                                contentDescription = "Ausgewählt",
+                                tint = Gold,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
-                Icon(Icons.Outlined.CheckCircle, contentDescription = "Ausgewählt", tint = Gold)
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Weitere Themes folgen in einem Update. LeafLover bleibt vorerst im dunklen Botanical-Forest-Design.",
-                color = Sage,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-            )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             PillButton(
-                text = "Schließen",
+                text = "Fertig",
                 onClick = { showThemeDialog = false },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -480,9 +527,9 @@ fun SettingsScreen(
     }
 
     if (showPrivacyDialog) {
-        ForestDialog(onDismiss = { showPrivacyDialog = false }, title = "Datenschutz / Daten löschen") {
+        ForestDialog(onDismiss = { showPrivacyDialog = false }, title = "Datenschutz & Speicher") {
             Text(
-                text = "Alle Pflanzen, Erinnerungen, Chatverläufe, Fotos und Hausmeister-Notizen liegen ausschließlich lokal auf diesem Gerät. Nur wenn du einen eigenen Gemini API-Key hinterlegst und KI aktivierst, werden Chatnachrichten und angehängte Fotos direkt an Google Gemini gesendet.",
+                text = "Alle Pflanzen, Erinnerungen, Chatverläufe, Fotos und Hausmeister-Notizen liegen ausschließlich lokal auf diesem Gerät. Nur wenn PlantDoc KI aktiviert und verbunden ist, werden Chatnachrichten und angehängte Fotos direkt an Google Gemini gesendet.",
                 color = Sage,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -492,45 +539,29 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(DangerBg)
+                    .background(ForestSurface)
+                    .border(1.dp, ForestCardBorder, RoundedCornerShape(14.dp))
                     .padding(12.dp),
             ) {
                 Text(
-                    text = "Löschen entfernt die komplette Family, alle Erinnerungen, Chatverläufe und Fotos. Dein Gemini API-Key und deine Hausmeister-Notizen bleiben erhalten.",
-                    color = Danger,
+                    text = "Aktuell lokal gespeichert: $plantCount Pflanzen · $messageCount Chatnachrichten.",
+                    color = Cream,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Sensible Verwaltungs- und Löschaktionen sind zum Schutz vor versehentlichem Datenverlust im Service-Bereich geschützt.",
+                    color = Sage,
                     fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    lineHeight = 17.sp,
                 )
             }
             Spacer(Modifier.height(14.dp))
             PillButton(
-                text = "Alle Daten löschen",
-                onClick = {
-                    onClearAllData()
-                    showPrivacyDialog = false
-                },
-                modifier = Modifier.fillMaxWidth(),
-                filled = false,
-                contentColor = Danger,
-                borderColor = Danger.copy(alpha = 0.7f),
-            )
-            Spacer(Modifier.height(10.dp))
-            PillButton(
-                text = "Demo-Daten wiederherstellen",
-                onClick = {
-                    onRestoreDemoData()
-                    showPrivacyDialog = false
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            PillButton(
-                text = "Abbrechen",
+                text = "Schließen",
                 onClick = { showPrivacyDialog = false },
                 modifier = Modifier.fillMaxWidth(),
-                filled = false,
-                contentColor = Sage,
-                borderColor = ForestCardBorder,
             )
         }
     }

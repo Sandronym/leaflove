@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -83,8 +84,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -112,6 +116,7 @@ import com.leaflover.app.ui.components.AppBottomBar
 import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.LocalOpenHausmeister
 import com.leaflover.app.ui.components.LocalOpenSettings
+import com.leaflover.app.ui.components.LocalShowHausmeister
 import com.leaflover.app.ui.components.MainTab
 import com.leaflover.app.ui.components.MarketSearchDialog
 import com.leaflover.app.ui.components.NewEntryDialog
@@ -119,6 +124,8 @@ import com.leaflover.app.ui.components.RemindersDialog
 import com.leaflover.app.ui.components.SharedMainHeader
 import com.leaflover.app.ui.findActivity
 import com.leaflover.app.ui.openExternalUrl
+import com.leaflover.app.ui.screens.BackroomLoginDialog
+import com.leaflover.app.ui.screens.BackroomScreen
 import com.leaflover.app.ui.screens.ChatPhoto
 import com.leaflover.app.ui.screens.DocScreen
 import com.leaflover.app.ui.screens.FleetScreen
@@ -130,6 +137,7 @@ import com.leaflover.app.ui.screens.PlantSearchDialog
 import com.leaflover.app.ui.screens.SettingsScreen
 import com.leaflover.app.ui.screens.ShopScreen
 import com.leaflover.app.ui.screens.WateringPlanScreen
+import com.leaflover.app.ui.theme.AppThemeId
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
 import com.leaflover.app.ui.theme.ForestCardBorder
@@ -137,9 +145,7 @@ import com.leaflover.app.ui.theme.ForestHeader
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
 import com.leaflover.app.ui.theme.Gold
-import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.LeafLoverTheme
-import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
 import kotlinx.coroutines.launch
@@ -158,10 +164,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
         setContent {
-            LeafLoverTheme {
-                val viewModel: LeafLoverViewModel = viewModel()
-                LeafLoverRoot(viewModel = viewModel)
-            }
+            val viewModel: LeafLoverViewModel = viewModel()
+            LeafLoverRoot(viewModel = viewModel)
         }
     }
 }
@@ -173,7 +177,18 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     val pendingPhotoPath by viewModel.pendingPhotoPath.collectAsStateWithLifecycle()
     val apiConnection by viewModel.apiConnection.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
+    val suppliers by viewModel.suppliers.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
     val hausmeisterEntries by viewModel.hausmeisterEntries.collectAsStateWithLifecycle()
+    val backroomConfig by viewModel.backroomConfig.collectAsStateWithLifecycle()
+    val backroomTrainerChat by viewModel.backroomTrainerChat.collectAsStateWithLifecycle()
+    val scraperState by viewModel.scraperState.collectAsStateWithLifecycle()
+    val trainerBusy by viewModel.trainerBusy.collectAsStateWithLifecycle()
+
+    val activeTheme = remember(uiState.settings.themeKey) {
+        AppThemeId.fromKey(uiState.settings.themeKey)
+    }
+
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val pagerScope = rememberCoroutineScope()
@@ -185,6 +200,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     var plantChatOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var hausmeisterOpen by rememberSaveable { mutableStateOf(false) }
+    var backroomOpen by rememberSaveable { mutableStateOf(false) }
     var hausmeisterOrigin by rememberSaveable { mutableStateOf(MainTab.FAMILY.label) }
     var shopCategoryKey by rememberSaveable { mutableStateOf(SHOP_CATEGORIES.first().key) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
@@ -194,493 +210,566 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     var showNewEntry by remember { mutableStateOf(false) }
     var showRemindersDialog by remember { mutableStateOf(false) }
     var showMarketSearch by remember { mutableStateOf(false) }
+    var showBackroomLogin by remember { mutableStateOf(false) }
     var plannerSelectedDay by rememberSaveable { mutableLongStateOf(uiState.todayEpochDay) }
     var docInput by rememberSaveable { mutableStateOf("") }
 
     var overlayRootOrigin by remember { mutableStateOf(Offset.Zero) }
     var anchoredOverlay by remember { mutableStateOf<AnchoredOverlay?>(null) }
 
-    val notificationLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) viewModel.rescheduleReminders()
-    }
-
-    val docPhotoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) viewModel.attachPhoto(uri)
-    }
-
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            uiState.settings.remindersEnabled &&
-            !ReminderNotifications.hasNotificationPermission(context)
-        ) {
-            val prefs = context.getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-            if (!prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false)) {
-                prefs.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, true).apply()
-                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
+    LaunchedEffect(activeTheme.isLight, backroomOpen) {
+        val activity = context.findActivity() as? ComponentActivity ?: return@LaunchedEffect
+        val useLightBars = activeTheme.isLight && !backroomOpen
+        val barStyle = if (useLightBars) {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         }
+        activity.enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
     }
 
-    val pagerState = rememberPagerState(
-        initialPage = selectedTab.ordinal,
-        pageCount = { tabs.size },
-    )
-    val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
-    var wasDragged by remember { mutableStateOf(false) }
-    var programmaticTarget by remember { mutableStateOf<Int?>(null) }
-
-    // Debounced swipe switching: keep the header title fixed while the user drags
-    // and transition only once the finger releases toward the target page.
-    LaunchedEffect(isPagerDragged) {
-        if (wasDragged && !isPagerDragged) {
-            val target = tabs.getOrNull(pagerState.targetPage)
-            if (target != null && target != selectedTab) {
-                selectedTab = target
-            }
+    LeafLoverTheme(themeId = activeTheme) {
+        val notificationLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            if (granted) viewModel.rescheduleReminders()
         }
-        wasDragged = isPagerDragged
-    }
 
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.collect { page ->
-            if (programmaticTarget == page) {
-                programmaticTarget = null
-            } else if (programmaticTarget == null && !isPagerDragged) {
-                val tab = tabs.getOrNull(page)
-                if (tab != null && tab != selectedTab) {
-                    selectedTab = tab
+        val docPhotoPicker = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia(),
+        ) { uri ->
+            if (uri != null) viewModel.attachPhoto(uri)
+        }
+
+        LaunchedEffect(Unit) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                uiState.settings.remindersEnabled &&
+                !ReminderNotifications.hasNotificationPermission(context)
+            ) {
+                val prefs = context.getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
+                if (!prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false)) {
+                    prefs.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, true).apply()
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
         }
-    }
 
-    val selectTabProgrammatically: (MainTab) -> Unit = { tab ->
-        selectedTab = tab
-        programmaticTarget = tab.ordinal
-        pagerScope.launch {
-            if (pagerState.currentPage != tab.ordinal) {
-                pagerState.animateScrollToPage(tab.ordinal)
-            } else {
-                programmaticTarget = null
-            }
-        }
-    }
+        val pagerState = rememberPagerState(
+            initialPage = selectedTab.ordinal,
+            pageCount = { tabs.size },
+        )
+        val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
+        var wasDragged by remember { mutableStateOf(false) }
+        var programmaticTarget by remember { mutableStateOf<Int?>(null) }
 
-    val detailPlant = detailPlantId?.let { id -> uiState.plants.firstOrNull { it.id == id } }
-    val showingMainTabs = !hausmeisterOpen && !settingsOpen && detailPlant == null
-
-    LaunchedEffect(showingMainTabs, selectedTab) {
-        if (showingMainTabs && pagerState.currentPage != selectedTab.ordinal && !isPagerDragged) {
-            programmaticTarget = selectedTab.ordinal
-            pagerState.scrollToPage(selectedTab.ordinal)
-            programmaticTarget = null
-        }
-    }
-
-    val plannerEvents = remember(uiState.plants, uiState.reminders, uiState.vacations) {
-        plannerEvents(uiState.plants, uiState.reminders, uiState.vacations)
-    }
-    val imeVisible = WindowInsets.isImeVisible
-
-    val currentScreenLabel = when {
-        settingsOpen -> "Einstellungen"
-        detailPlant != null && editing -> "Bearbeiten: ${detailPlant.nickname}"
-        detailPlant != null && plantChatOpen -> "Pflanzen-Chat: ${detailPlant.nickname}"
-        detailPlant != null -> "Pflanze: ${detailPlant.nickname}"
-        else -> selectedTab.label
-    }
-
-    LaunchedEffect(Unit) {
-        viewModel.events.collect { message ->
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(
-                message = message,
-                withDismissAction = true,
-                duration = SnackbarDuration.Short,
-            )
-        }
-    }
-
-    LaunchedEffect(uiState.plants) {
-        val id = detailPlantId
-        if (id != null && uiState.plants.none { it.id == id }) {
-            detailPlantId = null
-        }
-    }
-
-    // Editing and chat belong to the opened plant.
-    LaunchedEffect(detailPlantId) {
-        if (detailPlantId == null) {
-            editing = false
-            plantChatOpen = false
-        }
-    }
-
-    // Back leads to the fleet first; only a quick second press closes the app.
-    BackHandler {
-        if (anchoredOverlay != null) {
-            anchoredOverlay = null
-            return@BackHandler
-        }
-        val now = SystemClock.elapsedRealtime()
-        val pressedTwice = now - lastBackPressMs < BACK_EXIT_WINDOW_MS
-        lastBackPressMs = now
-        when {
-            hausmeisterOpen -> hausmeisterOpen = false
-            settingsOpen -> settingsOpen = false
-            editing -> editing = false
-            plantChatOpen -> plantChatOpen = false
-            detailPlantId != null -> detailPlantId = null
-            selectedTab != MainTab.FAMILY -> selectTabProgrammatically(MainTab.FAMILY)
-            pressedTwice -> context.findActivity()?.finish()
-            else -> viewModel.postEvent("Zum Schließen nochmal Zurück drücken.")
-        }
-    }
-
-    val openShopUrl: (String) -> Unit = { url ->
-        openExternalUrl(context, url) {
-            viewModel.postEvent("Kein Browser gefunden, um den Shop zu öffnen.")
-        }
-    }
-
-    val openShopCategory: (String) -> Unit = { key ->
-        shopCategoryKey = (shopCategoryByKey(key) ?: SHOP_CATEGORIES.first()).key
-        detailPlantId = null
-        hausmeisterOpen = false
-        settingsOpen = false
-        selectTabProgrammatically(MainTab.MARKET)
-    }
-
-    val openWillhaben: (String) -> Unit = { query ->
-        openExternalUrl(context, willhabenSearchUrl(query)) {
-            viewModel.postEvent("Kein Browser gefunden, um Willhaben zu öffnen.")
-        }
-    }
-
-    val showBottomBar = showingMainTabs && !(selectedTab == MainTab.DOC && imeVisible)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { overlayRootOrigin = it.positionInRoot() },
-    ) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = ForestBg,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = {
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier.padding(
-                        bottom = if (!showingMainTabs) 84.dp else 0.dp,
-                    ),
-                ) { data ->
-                    Snackbar(
-                        snackbarData = data,
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = ForestSurfaceHigh,
-                        contentColor = Cream,
-                    )
+        // Debounced swipe switching: keep the header title fixed while the user drags
+        // and transition only once the finger releases toward the target page.
+        LaunchedEffect(isPagerDragged) {
+            if (wasDragged && !isPagerDragged) {
+                val target = tabs.getOrNull(pagerState.targetPage)
+                if (target != null && target != selectedTab) {
+                    selectedTab = target
                 }
-            },
-            bottomBar = {
-                if (showBottomBar) {
-                    Column(modifier = Modifier.background(ForestHeader)) {
-                        AppBottomBar(
-                            selected = selectedTab,
-                            onSelect = selectTabProgrammatically,
-                        )
-                        Spacer(Modifier.navigationBarsPadding())
+            }
+            wasDragged = isPagerDragged
+        }
+
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.settledPage }.collect { page ->
+                if (programmaticTarget == page) {
+                    programmaticTarget = null
+                } else if (programmaticTarget == null && !isPagerDragged) {
+                    val tab = tabs.getOrNull(page)
+                    if (tab != null && tab != selectedTab) {
+                        selectedTab = tab
                     }
                 }
-            },
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                CompositionLocalProvider(
-                    LocalOpenSettings provides {
-                        hausmeisterOpen = false
-                        settingsOpen = true
-                    },
-                    LocalOpenHausmeister provides {
-                        hausmeisterOrigin = currentScreenLabel
-                        hausmeisterOpen = true
-                    },
-                ) {
-                    if (hausmeisterOpen) {
-                        HausmeisterScreen(
-                            originScreen = hausmeisterOrigin,
-                            entries = hausmeisterEntries,
-                            onAddNote = viewModel::addHausmeisterNote,
-                            onUpdateNote = viewModel::updateHausmeisterNote,
-                            onDeleteNote = viewModel::deleteHausmeisterNote,
-                            onClearAll = viewModel::clearHausmeisterNotes,
-                            onPrepareExportFile = viewModel::hausmeisterExportFile,
-                            onExportText = viewModel::hausmeisterExportText,
-                            onNotice = viewModel::postEvent,
-                            onBack = { hausmeisterOpen = false },
-                            modifier = Modifier.fillMaxSize(),
+            }
+        }
+
+        val selectTabProgrammatically: (MainTab) -> Unit = { tab ->
+            selectedTab = tab
+            programmaticTarget = tab.ordinal
+            pagerScope.launch {
+                if (pagerState.currentPage != tab.ordinal) {
+                    pagerState.animateScrollToPage(tab.ordinal)
+                } else {
+                    programmaticTarget = null
+                }
+            }
+        }
+
+        val detailPlant = detailPlantId?.let { id -> uiState.plants.firstOrNull { it.id == id } }
+        val showingMainTabs = !backroomOpen && !hausmeisterOpen && !settingsOpen && detailPlant == null
+
+        LaunchedEffect(showingMainTabs, selectedTab) {
+            if (showingMainTabs && pagerState.currentPage != selectedTab.ordinal && !isPagerDragged) {
+                programmaticTarget = selectedTab.ordinal
+                pagerState.scrollToPage(selectedTab.ordinal)
+                programmaticTarget = null
+            }
+        }
+
+        val plannerEvents = remember(uiState.plants, uiState.reminders, uiState.vacations) {
+            plannerEvents(uiState.plants, uiState.reminders, uiState.vacations)
+        }
+        val imeVisible = WindowInsets.isImeVisible
+
+        val currentScreenLabel = when {
+            backroomOpen -> "Backroom"
+            settingsOpen -> "Einstellungen"
+            detailPlant != null && editing -> "Bearbeiten: ${detailPlant.nickname}"
+            detailPlant != null && plantChatOpen -> "Pflanzen-Chat: ${detailPlant.nickname}"
+            detailPlant != null -> "Pflanze: ${detailPlant.nickname}"
+            else -> selectedTab.label
+        }
+
+        LaunchedEffect(Unit) {
+            viewModel.events.collect { message ->
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = message,
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
+
+        LaunchedEffect(uiState.plants) {
+            val id = detailPlantId
+            if (id != null && uiState.plants.none { it.id == id }) {
+                detailPlantId = null
+            }
+        }
+
+        // Editing and chat belong to the opened plant.
+        LaunchedEffect(detailPlantId) {
+            if (detailPlantId == null) {
+                editing = false
+                plantChatOpen = false
+            }
+        }
+
+        // Back leads to the fleet first; only a quick second press closes the app.
+        BackHandler {
+            if (anchoredOverlay != null) {
+                anchoredOverlay = null
+                return@BackHandler
+            }
+            val now = SystemClock.elapsedRealtime()
+            val pressedTwice = now - lastBackPressMs < BACK_EXIT_WINDOW_MS
+            lastBackPressMs = now
+            when {
+                backroomOpen -> backroomOpen = false
+                hausmeisterOpen -> hausmeisterOpen = false
+                settingsOpen -> settingsOpen = false
+                editing -> editing = false
+                plantChatOpen -> plantChatOpen = false
+                detailPlantId != null -> detailPlantId = null
+                selectedTab != MainTab.FAMILY -> selectTabProgrammatically(MainTab.FAMILY)
+                pressedTwice -> context.findActivity()?.finish()
+                else -> viewModel.postEvent("Zum Schließen nochmal Zurück drücken.")
+            }
+        }
+
+        val openShopUrl: (String) -> Unit = { url ->
+            openExternalUrl(context, url) {
+                viewModel.postEvent("Kein Browser gefunden, um den Shop zu öffnen.")
+            }
+        }
+
+        val openShopCategory: (String) -> Unit = { key ->
+            shopCategoryKey = (shopCategoryByKey(key, categories) ?: categories.firstOrNull() ?: SHOP_CATEGORIES.first()).key
+            detailPlantId = null
+            hausmeisterOpen = false
+            settingsOpen = false
+            backroomOpen = false
+            selectTabProgrammatically(MainTab.MARKET)
+        }
+
+        val openWillhaben: (String) -> Unit = { query ->
+            openExternalUrl(context, willhabenSearchUrl(query)) {
+                viewModel.postEvent("Kein Browser gefunden, um Willhaben zu öffnen.")
+            }
+        }
+
+        val showBottomBar = showingMainTabs && !(selectedTab == MainTab.DOC && imeVisible)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { overlayRootOrigin = it.positionInRoot() },
+        ) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = ForestBg,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = {
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(
+                            bottom = if (!showingMainTabs && !backroomOpen) 84.dp else 12.dp,
+                        ),
+                    ) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = ForestSurfaceHigh,
+                            contentColor = Cream,
                         )
-                    } else if (settingsOpen) {
-                        SettingsScreen(
-                            settings = uiState.settings,
-                            apiConnection = apiConnection,
-                            plantCount = uiState.plants.size,
-                            messageCount = uiState.messages.size,
-                            onAiEnabledChange = viewModel::setAiEnabled,
-                            onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
-                            onCheckGemini = { viewModel.checkGeminiConnection(silent = false) },
-                            onRemindersChange = viewModel::setRemindersEnabled,
-                            onQuietHoursChange = viewModel::setQuietHoursEnabled,
-                            onSendTestNotification = viewModel::sendTestNotification,
-                            onRescheduleReminders = viewModel::rescheduleReminders,
-                            onClearAllData = viewModel::clearAllData,
-                            onRestoreDemoData = viewModel::restoreDemoData,
-                            onBack = { settingsOpen = false },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else if (detailPlant != null && editing) {
-                        PlantEditScreen(
-                            plant = detailPlant,
-                            otherNames = uiState.plants.filter { it.id != detailPlant.id }
-                                .map { it.nickname.lowercase() }.toSet(),
-                            onBack = { editing = false },
-                            onSave = {
-                                viewModel.savePlant(detailPlant.id, it)
-                                editing = false
-                            },
-                            onDelete = {
-                                viewModel.deletePlant(detailPlant.id)
-                                detailPlantId = null
-                            },
-                            onImportPhoto = viewModel::importPlantPhoto,
-                            onSuggestCare = viewModel::suggestCare,
-                            onNotice = viewModel::postEvent,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else if (detailPlant != null && plantChatOpen) {
-                        PlantChatScreen(
-                            plant = detailPlant,
-                            messages = uiState.messages,
-                            pendingPhotoPath = pendingPhotoPath,
-                            onBack = { plantChatOpen = false },
-                            onSendMessage = { viewModel.sendMessage(it, detailPlant.id) },
-                            onAttachPhoto = viewModel::attachPhoto,
-                            onClearPendingPhoto = viewModel::clearPendingPhoto,
-                            onOpenProduct = openShopCategory,
-                            onOpenUrl = openShopUrl,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else if (detailPlant != null) {
-                        PlantDetailScreen(
-                            plant = detailPlant,
-                            todayEpochDay = uiState.todayEpochDay,
-                            onBack = { detailPlantId = null },
-                            onOpenChat = { plantChatOpen = true },
-                            onOpenWaterPicker = { plant, bounds ->
-                                anchoredOverlay = AnchoredOverlay.WaterAmount(
-                                    plant = plant,
-                                    anchorBounds = bounds,
-                                    isCircularButton = true,
-                                )
-                            },
-                            onNotice = { viewModel.postEvent(it) },
-                            onEdit = { editing = true },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(ForestBg),
-                        ) {
-                            SharedMainHeader(
-                                selectedTab = selectedTab,
-                                modifier = Modifier.statusBarsPadding(),
+                    }
+                },
+                bottomBar = {
+                    if (showBottomBar) {
+                        Column(modifier = Modifier.background(ForestHeader)) {
+                            AppBottomBar(
+                                selected = selectedTab,
+                                onSelect = selectTabProgrammatically,
                             )
-                            Box(
+                            Spacer(Modifier.navigationBarsPadding())
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
+                    CompositionLocalProvider(
+                        LocalOpenSettings provides {
+                            hausmeisterOpen = false
+                            settingsOpen = true
+                        },
+                        LocalOpenHausmeister provides {
+                            hausmeisterOrigin = currentScreenLabel
+                            hausmeisterOpen = true
+                        },
+                        LocalShowHausmeister provides backroomConfig.showHausmeisterButton,
+                    ) {
+                        if (backroomOpen) {
+                            BackroomScreen(
+                                products = products,
+                                suppliers = suppliers,
+                                categories = categories,
+                                config = backroomConfig,
+                                trainerChat = backroomTrainerChat,
+                                scraperState = scraperState,
+                                trainerBusy = trainerBusy,
+                                settings = uiState.settings,
+                                apiConnection = apiConnection,
+                                plantCount = uiState.plants.size,
+                                messageCount = uiState.messages.size,
+                                onAddProduct = viewModel::addProduct,
+                                onUpdateProduct = viewModel::updateProduct,
+                                onDeleteProduct = viewModel::deleteProduct,
+                                onImportProductImage = viewModel::importProductImage,
+                                onResetCatalog = viewModel::resetCatalogToBundled,
+                                onTriggerScraper = viewModel::triggerLiveScraper,
+                                onAddSupplier = viewModel::addSupplier,
+                                onDeleteSupplier = viewModel::deleteSupplier,
+                                onAddCategory = viewModel::addCategory,
+                                onDeleteCategory = viewModel::deleteCategory,
+                                onUpdateConfig = viewModel::updateBackroomConfig,
+                                onAddSkill = viewModel::addLearnedSkill,
+                                onToggleSkill = viewModel::toggleLearnedSkill,
+                                onDeleteSkill = viewModel::deleteLearnedSkill,
+                                onSendTrainerMessage = viewModel::sendBackroomTrainerMessage,
+                                onClearTrainerChat = viewModel::clearBackroomTrainerChat,
+                                onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
+                                onCheckGemini = { viewModel.checkGeminiConnection(silent = false) },
+                                onSetGeminiModel = viewModel::setGeminiModelOverride,
+                                onClearImageCache = viewModel::clearProductImageCache,
+                                onUpdatePassword = viewModel::updateBackroomPassword,
+                                onRestoreDemoData = viewModel::restoreDemoData,
+                                onClearAllData = viewModel::clearAllData,
+                                onOpenUrl = openShopUrl,
+                                onClose = { backroomOpen = false },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (hausmeisterOpen) {
+                            HausmeisterScreen(
+                                originScreen = hausmeisterOrigin,
+                                entries = hausmeisterEntries,
+                                onAddNote = viewModel::addHausmeisterNote,
+                                onUpdateNote = viewModel::updateHausmeisterNote,
+                                onDeleteNote = viewModel::deleteHausmeisterNote,
+                                onClearAll = viewModel::clearHausmeisterNotes,
+                                onPrepareExportFile = viewModel::hausmeisterExportFile,
+                                onExportText = viewModel::hausmeisterExportText,
+                                onNotice = viewModel::postEvent,
+                                onBack = { hausmeisterOpen = false },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (settingsOpen) {
+                            SettingsScreen(
+                                settings = uiState.settings,
+                                apiConnection = apiConnection,
+                                plantCount = uiState.plants.size,
+                                messageCount = uiState.messages.size,
+                                hideSensitiveSettings = backroomConfig.hideApiKeyInUserSettings,
+                                onSelectTheme = viewModel::setThemeKey,
+                                onAiEnabledChange = viewModel::setAiEnabled,
+                                onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
+                                onCheckGemini = { viewModel.checkGeminiConnection(silent = false) },
+                                onRemindersChange = viewModel::setRemindersEnabled,
+                                onQuietHoursChange = viewModel::setQuietHoursEnabled,
+                                onSendTestNotification = viewModel::sendTestNotification,
+                                onRescheduleReminders = viewModel::rescheduleReminders,
+                                onBack = { settingsOpen = false },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (detailPlant != null && editing) {
+                            PlantEditScreen(
+                                plant = detailPlant,
+                                otherNames = uiState.plants.filter { it.id != detailPlant.id }
+                                    .map { it.nickname.lowercase() }.toSet(),
+                                onBack = { editing = false },
+                                onSave = {
+                                    viewModel.savePlant(detailPlant.id, it)
+                                    editing = false
+                                },
+                                onDelete = {
+                                    viewModel.deletePlant(detailPlant.id)
+                                    detailPlantId = null
+                                },
+                                onImportPhoto = viewModel::importPlantPhoto,
+                                onSuggestCare = viewModel::suggestCare,
+                                onNotice = viewModel::postEvent,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (detailPlant != null && plantChatOpen) {
+                            PlantChatScreen(
+                                plant = detailPlant,
+                                messages = uiState.messages,
+                                pendingPhotoPath = pendingPhotoPath,
+                                onBack = { plantChatOpen = false },
+                                onSendMessage = { viewModel.sendMessage(it, detailPlant.id) },
+                                onAttachPhoto = viewModel::attachPhoto,
+                                onClearPendingPhoto = viewModel::clearPendingPhoto,
+                                onOpenProduct = openShopCategory,
+                                onOpenUrl = openShopUrl,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else if (detailPlant != null) {
+                            PlantDetailScreen(
+                                plant = detailPlant,
+                                todayEpochDay = uiState.todayEpochDay,
+                                onBack = { detailPlantId = null },
+                                onOpenChat = { plantChatOpen = true },
+                                onOpenWaterPicker = { plant, bounds ->
+                                    anchoredOverlay = AnchoredOverlay.WaterAmount(
+                                        plant = plant,
+                                        anchorBounds = bounds,
+                                        isCircularButton = true,
+                                    )
+                                },
+                                onNotice = { viewModel.postEvent(it) },
+                                onEdit = { editing = true },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
+                                    .fillMaxSize()
+                                    .background(ForestBg),
                             ) {
-                                HorizontalPager(
-                                    state = pagerState,
-                                    modifier = Modifier.fillMaxSize(),
-                                    key = { tabs[it].name },
-                                ) { page ->
-                                    when (tabs[page]) {
-                                        MainTab.FAMILY -> FleetScreen(
-                                            plants = uiState.plants,
-                                            todayEpochDay = uiState.todayEpochDay,
-                                            onPlantClick = { detailPlantId = it },
-                                            onWatered = viewModel::markWatered,
-                                            onSnoozeEvening = viewModel::snoozeToEvening,
-                                            onRestoreDemo = viewModel::restoreDemoData,
-                                            onOpenAddPlant = { showAddPlant = true },
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-
-                                        MainTab.PLANNER -> WateringPlanScreen(
-                                            plants = uiState.plants,
-                                            reminders = uiState.reminders,
-                                            events = plannerEvents,
-                                            todayEpochDay = uiState.todayEpochDay,
-                                            selectedDayEpochDay = plannerSelectedDay,
-                                            onSelectDay = { plannerSelectedDay = it },
-                                            onPlantClick = { detailPlantId = it },
-                                            onOpenWaterPicker = { plant, bounds ->
-                                                anchoredOverlay = AnchoredOverlay.WaterAmount(
-                                                    plant = plant,
-                                                    anchorBounds = bounds,
-                                                    isCircularButton = true,
-                                                )
-                                            },
-                                            onOpenRemindPicker = { plant, currentDueMs, bounds ->
-                                                anchoredOverlay = AnchoredOverlay.RemindDateTime(
-                                                    plant = plant,
-                                                    currentDueAtEpochMs = currentDueMs,
-                                                    anchorBounds = bounds,
-                                                )
-                                            },
-                                            onDeleteEvent = viewModel::deletePlannerEvent,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-
-                                        MainTab.DOC -> DocScreen(
-                                            plants = uiState.plants,
-                                            messages = uiState.messages,
-                                            onPickPrompt = { docInput = it },
-                                            onOpenProduct = openShopCategory,
-                                            onOpenUrl = openShopUrl,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-
-                                        MainTab.MARKET -> ShopScreen(
-                                            products = products,
-                                            categoryKey = shopCategoryKey,
-                                            onSelectCategory = { shopCategoryKey = it },
-                                            selectedShopKey = uiState.settings.preferredShopKey,
-                                            onSelectShop = viewModel::setPreferredShopKey,
-                                            onOpenUrl = openShopUrl,
-                                            onOpenWillhaben = openWillhaben,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                }
-
-                                // Shared stationary floating buttons + Doc floating input bar.
-                                MainTabFloatingOverlay(
+                                SharedMainHeader(
                                     selectedTab = selectedTab,
-                                    docInput = docInput,
-                                    onDocInputChange = { docInput = it },
-                                    pendingPhotoPath = pendingPhotoPath,
-                                    onPickDocPhoto = {
-                                        docPhotoPicker.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
-                                    },
-                                    onClearPendingPhoto = viewModel::clearPendingPhoto,
-                                    onSendDoc = {
-                                        if (docInput.isNotBlank() || pendingPhotoPath != null) {
-                                            viewModel.sendMessage(docInput)
-                                            docInput = ""
-                                        }
-                                    },
-                                    onOpenAddPlant = { showAddPlant = true },
-                                    onOpenPlantSearch = { showPlantSearch = true },
-                                    onOpenNewEntry = { showNewEntry = true },
-                                    onOpenReminders = { showRemindersDialog = true },
-                                    onOpenMarketSearch = { showMarketSearch = true },
+                                    onLogoLongPress = { showBackroomLogin = true },
+                                    modifier = Modifier.statusBarsPadding(),
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                ) {
+                                    HorizontalPager(
+                                        state = pagerState,
+                                        modifier = Modifier.fillMaxSize(),
+                                        key = { tabs[it].name },
+                                    ) { page ->
+                                        when (tabs[page]) {
+                                            MainTab.FAMILY -> FleetScreen(
+                                                plants = uiState.plants,
+                                                todayEpochDay = uiState.todayEpochDay,
+                                                onPlantClick = { detailPlantId = it },
+                                                onWatered = viewModel::markWatered,
+                                                onSnoozeEvening = viewModel::snoozeToEvening,
+                                                onRestoreDemo = viewModel::restoreDemoData,
+                                                onOpenAddPlant = { showAddPlant = true },
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+
+                                            MainTab.PLANNER -> WateringPlanScreen(
+                                                plants = uiState.plants,
+                                                reminders = uiState.reminders,
+                                                events = plannerEvents,
+                                                todayEpochDay = uiState.todayEpochDay,
+                                                selectedDayEpochDay = plannerSelectedDay,
+                                                onSelectDay = { plannerSelectedDay = it },
+                                                onPlantClick = { detailPlantId = it },
+                                                onOpenWaterPicker = { plant, bounds ->
+                                                    anchoredOverlay = AnchoredOverlay.WaterAmount(
+                                                        plant = plant,
+                                                        anchorBounds = bounds,
+                                                        isCircularButton = true,
+                                                    )
+                                                },
+                                                onOpenRemindPicker = { plant, currentDueMs, bounds ->
+                                                    anchoredOverlay = AnchoredOverlay.RemindDateTime(
+                                                        plant = plant,
+                                                        currentDueAtEpochMs = currentDueMs,
+                                                        anchorBounds = bounds,
+                                                    )
+                                                },
+                                                onDeleteEvent = viewModel::deletePlannerEvent,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+
+                                            MainTab.DOC -> DocScreen(
+                                                plants = uiState.plants,
+                                                messages = uiState.messages,
+                                                onPickPrompt = { docInput = it },
+                                                onOpenProduct = openShopCategory,
+                                                onOpenUrl = openShopUrl,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+
+                                            MainTab.MARKET -> ShopScreen(
+                                                products = products,
+                                                categoryKey = shopCategoryKey,
+                                                onSelectCategory = { shopCategoryKey = it },
+                                                selectedShopKey = uiState.settings.preferredShopKey,
+                                                onSelectShop = viewModel::setPreferredShopKey,
+                                                onOpenUrl = openShopUrl,
+                                                onOpenWillhaben = openWillhaben,
+                                                categories = categories,
+                                                shops = suppliers,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                    }
+
+                                    // Shared stationary floating buttons + Doc floating input bar.
+                                    MainTabFloatingOverlay(
+                                        selectedTab = selectedTab,
+                                        docInput = docInput,
+                                        onDocInputChange = { docInput = it },
+                                        pendingPhotoPath = pendingPhotoPath,
+                                        onPickDocPhoto = {
+                                            docPhotoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                            )
+                                        },
+                                        onClearPendingPhoto = viewModel::clearPendingPhoto,
+                                        onSendDoc = {
+                                            if (docInput.isNotBlank() || pendingPhotoPath != null) {
+                                                viewModel.sendMessage(docInput)
+                                                docInput = ""
+                                            }
+                                        },
+                                        onOpenAddPlant = { showAddPlant = true },
+                                        onOpenPlantSearch = { showPlantSearch = true },
+                                        onOpenNewEntry = { showNewEntry = true },
+                                        onOpenReminders = { showRemindersDialog = true },
+                                        onOpenMarketSearch = { showMarketSearch = true },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+
+            // Top-level anchored wheels sharing the exact window coordinate space.
+            AnchoredOverlayHost(
+                overlay = anchoredOverlay,
+                overlayRootOrigin = overlayRootOrigin,
+                todayEpochDay = uiState.todayEpochDay,
+                onConfirmWater = { plantId, ml ->
+                    viewModel.recordWatering(plantId, uiState.todayEpochDay, ml)
+                },
+                onConfirmRemind = { plantId, targetEpochMs ->
+                    viewModel.snoozeUntil(plantId, targetEpochMs)
+                },
+                onDismiss = { anchoredOverlay = null },
+            )
         }
 
-        // Top-level anchored wheels sharing the exact window coordinate space.
-        AnchoredOverlayHost(
-            overlay = anchoredOverlay,
-            overlayRootOrigin = overlayRootOrigin,
-            todayEpochDay = uiState.todayEpochDay,
-            onConfirmWater = { plantId, ml ->
-                viewModel.recordWatering(plantId, uiState.todayEpochDay, ml)
-            },
-            onConfirmRemind = { plantId, targetEpochMs ->
-                viewModel.snoozeUntil(plantId, targetEpochMs)
-            },
-            onDismiss = { anchoredOverlay = null },
-        )
-    }
+        if (showBackroomLogin) {
+            BackroomLoginDialog(
+                onVerify = viewModel::verifyBackroomLogin,
+                onAuthenticated = {
+                    showBackroomLogin = false
+                    backroomOpen = true
+                },
+                onDismiss = { showBackroomLogin = false },
+            )
+        }
 
-    if (showPlantSearch) {
-        PlantSearchDialog(
-            plants = uiState.plants,
-            onDismiss = { showPlantSearch = false },
-            onOpen = {
-                showPlantSearch = false
-                detailPlantId = it
-            },
-        )
-    }
+        if (showPlantSearch) {
+            PlantSearchDialog(
+                plants = uiState.plants,
+                onDismiss = { showPlantSearch = false },
+                onOpen = {
+                    showPlantSearch = false
+                    detailPlantId = it
+                },
+            )
+        }
 
-    if (showAddPlant) {
-        AddPlantDialog(
-            onDismiss = { showAddPlant = false },
-            onAdd = {
-                viewModel.addPlant(it)
-                showAddPlant = false
-            },
-        )
-    }
+        if (showAddPlant) {
+            AddPlantDialog(
+                onDismiss = { showAddPlant = false },
+                onAdd = {
+                    viewModel.addPlant(it)
+                    showAddPlant = false
+                },
+            )
+        }
 
-    if (showNewEntry) {
-        NewEntryDialog(
-            plants = uiState.plants,
-            todayEpochDay = uiState.todayEpochDay,
-            startEpochDay = plannerSelectedDay,
-            onDismiss = { showNewEntry = false },
-            onWatered = viewModel::recordWatering,
-            onEntry = viewModel::addPlannerEntry,
-            onVacation = viewModel::addVacation,
-        )
-    }
+        if (showNewEntry) {
+            NewEntryDialog(
+                plants = uiState.plants,
+                todayEpochDay = uiState.todayEpochDay,
+                startEpochDay = plannerSelectedDay,
+                onDismiss = { showNewEntry = false },
+                onWatered = viewModel::recordWatering,
+                onEntry = viewModel::addPlannerEntry,
+                onVacation = viewModel::addVacation,
+            )
+        }
 
-    if (showRemindersDialog) {
-        RemindersDialog(
-            reminders = uiState.reminders,
-            events = plannerEvents,
-            plants = uiState.plants,
-            todayEpochDay = uiState.todayEpochDay,
-            onDeleteEvent = viewModel::deletePlannerEvent,
-            onDismiss = { showRemindersDialog = false },
-        )
-    }
+        if (showRemindersDialog) {
+            RemindersDialog(
+                reminders = uiState.reminders,
+                events = plannerEvents,
+                plants = uiState.plants,
+                todayEpochDay = uiState.todayEpochDay,
+                onDeleteEvent = viewModel::deletePlannerEvent,
+                onDismiss = { showRemindersDialog = false },
+            )
+        }
 
-    if (showMarketSearch) {
-        MarketSearchDialog(
-            products = products,
-            aiAvailable = uiState.settings.aiEnabled && uiState.settings.hasGeminiKey,
-            onAiSearch = viewModel::searchMarketWithAi,
-            onOpenUrl = openShopUrl,
-            onDismiss = { showMarketSearch = false },
-        )
+        if (showMarketSearch) {
+            MarketSearchDialog(
+                products = products,
+                aiAvailable = uiState.settings.aiEnabled && uiState.settings.hasGeminiKey,
+                onAiSearch = viewModel::searchMarketWithAi,
+                onOpenUrl = openShopUrl,
+                onDismiss = { showMarketSearch = false },
+            )
+        }
     }
 }
 
 /**
  * Shared bottom-right floating action cluster across all 4 main tabs plus the floating Doc
  * input pill. The bottom circular button stays anchored in place across swipes and morphs
- * its icon per tab, while the "+" button smoothly slides in above it (from behind) on
- * Family and Planer.
+ * its icon per tab (keeping the exact same dark/gold outline color scheme as the search button),
+ * while the Doc input field slides horizontally out from behind the Send button and sits above
+ * a soft bottom-up green-to-transparent gradient carrying the AI disclaimer.
  */
 @Composable
 private fun MainTabFloatingOverlay(
@@ -721,20 +810,62 @@ private fun MainTabFloatingOverlay(
             .fillMaxSize()
             .imePadding(),
     ) {
-        // Floating Doc input field (with subtle in-field photo icon) aligned cleanly next to Send.
+        // Bottom-up theme-green gradient rising halfway up the Doc message box, with AI disclaimer underneath.
         AnimatedVisibility(
             visible = selectedTab == MainTab.DOC,
-            enter = fadeIn(tween(180)) + slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 5 },
-            exit = fadeOut(tween(140)) + slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it / 5 },
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(150)),
             modifier = Modifier
-                .align(Alignment.BottomStart)
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth(),
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.44f to ForestBg.copy(alpha = 0.88f),
+                            1.0f to ForestBg,
+                        ),
+                    ),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Text(
+                    text = AI_DISCLAIMER,
+                    color = SageDim,
+                    fontSize = 9.5.sp,
+                    lineHeight = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+        }
+
+        // Doc input pill clipped at the horizontal centerline of the stationary Send button
+        // so it slides smoothly OUT from behind the Send button and back INTO it.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 40.dp, bottom = 22.dp)
+                .clipToBounds(),
+        ) {
+            AnimatedVisibility(
+                visible = selectedTab == MainTab.DOC,
+                enter = slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(170)),
+                exit = slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 74.dp, bottom = 16.dp),
+                        .padding(end = 34.dp),
                 ) {
                     if (pendingPhotoPath != null) {
                         Box(
@@ -821,28 +952,14 @@ private fun MainTabFloatingOverlay(
                         }
                     }
                 }
-
-                Text(
-                    text = AI_DISCLAIMER,
-                    color = SageDim,
-                    fontSize = 9.5.sp,
-                    lineHeight = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 78.dp, bottom = 2.dp),
-                )
             }
         }
 
-        // Stationary bottom-right button cluster: "+" sits behind bottom button in z-order.
+        // Stationary bottom-right button cluster: sits on top in z-order so both "+" and Doc input emerge from behind it.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp),
+                .padding(end = 16.dp, bottom = 22.dp),
             contentAlignment = Alignment.Center,
         ) {
             FloatingRoundButton(
@@ -866,20 +983,12 @@ private fun MainTabFloatingOverlay(
                     },
             )
 
-            // Stationary morphing bottom button (always on top so "+" slides cleanly behind it).
-            val bottomFilled = selectedTab == MainTab.DOC && docCanSend
+            // Stationary morphing bottom button using the same refined dark/gold-border scheme across all tabs (including Send).
             val bottomEnabled = selectedTab != MainTab.DOC || docCanSend
-            val bottomBg = if (bottomFilled) Gold else ForestSurfaceHigh
-            val bottomBorder = when {
-                bottomFilled -> GoldBright
-                bottomEnabled -> Gold.copy(alpha = 0.6f)
-                else -> ForestCardBorder
-            }
-            val bottomTint = when {
-                bottomFilled -> OnGold
-                bottomEnabled -> Gold
-                else -> SageDim
-            }
+            val bottomBg = ForestSurfaceHigh
+            val bottomBorder = if (bottomEnabled) Gold.copy(alpha = 0.6f) else ForestCardBorder
+            val bottomTint = if (bottomEnabled) Gold else SageDim
+
             Box(
                 modifier = Modifier
                     .shadow(6.dp, CircleShape)

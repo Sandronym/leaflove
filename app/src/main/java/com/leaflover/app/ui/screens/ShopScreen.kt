@@ -42,8 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leaflover.app.domain.ALL_SHOPS_KEY
 import com.leaflover.app.domain.GARDEN_SHOPS
+import com.leaflover.app.domain.GardenShop
 import com.leaflover.app.domain.PLANT_CATEGORY
 import com.leaflover.app.domain.SHOP_CATEGORIES
+import com.leaflover.app.domain.ShopCategory
 import com.leaflover.app.domain.WILLHABEN_KEY
 import com.leaflover.app.domain.showsWillhaben
 import com.leaflover.app.domain.ShopProduct
@@ -73,11 +75,15 @@ fun ShopScreen(
     onOpenUrl: (String) -> Unit,
     onOpenWillhaben: (String) -> Unit,
     modifier: Modifier = Modifier,
+    categories: List<ShopCategory> = listOf(PLANT_CATEGORY) + SHOP_CATEGORIES,
+    shops: List<GardenShop> = GARDEN_SHOPS,
 ) {
-    val category = shopCategoryByKey(categoryKey) ?: SHOP_CATEGORIES.first()
+    val activeCategories = categories.ifEmpty { listOf(PLANT_CATEGORY) + SHOP_CATEGORIES }
+    val activeShops = shops.ifEmpty { GARDEN_SHOPS }
+    val category = shopCategoryByKey(categoryKey, activeCategories) ?: activeCategories.first()
     val isPlants = category.key == PLANT_CATEGORY.key
-    val showWillhaben = showsWillhaben(category.key, selectedShopKey)
-    val selectedShop = GARDEN_SHOPS.firstOrNull { it.key == selectedShopKey }
+    val showWillhaben = showsWillhaben(category.key, selectedShopKey, activeShops)
+    val selectedShop = activeShops.firstOrNull { it.key == selectedShopKey }
     val visibleProducts = remember(products, category, selectedShop, selectedShopKey) {
         // Willhaben on its own shows only the search, the shops show their plants.
         if (selectedShopKey == WILLHABEN_KEY) emptyList() else filterProducts(products, category.key, selectedShop)
@@ -88,121 +94,121 @@ fun ShopScreen(
         modifier = modifier
             .fillMaxSize()
             .background(ForestBg),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 88.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-            item(key = "filters") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf(PLANT_CATEGORY) + SHOP_CATEGORIES, key = { it.key }) { item ->
-                            FilterPill(
-                                text = "${item.emoji} ${item.name}",
-                                selected = item.key == category.key,
-                                onClick = { onSelectCategory(item.key) },
-                            )
-                        }
-                    }
-                    SectionLabel(
-                        text = "Händler",
-                        icon = Icons.Outlined.Storefront,
-                        modifier = Modifier.padding(start = 2.dp),
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item(key = ALL_SHOPS_KEY) {
-                            FilterPill(
-                                text = "Alle",
-                                selected = selectedShop == null &&
-                                    !(isPlants && selectedShopKey == WILLHABEN_KEY),
-                                onClick = { onSelectShop(ALL_SHOPS_KEY) },
-                            )
-                        }
-                        if (isPlants) {
-                            item(key = WILLHABEN_KEY) {
-                                FilterPill(
-                                    text = "Willhaben",
-                                    selected = selectedShopKey == WILLHABEN_KEY,
-                                    onClick = { onSelectShop(WILLHABEN_KEY) },
-                                )
-                            }
-                        }
-                        items(GARDEN_SHOPS, key = { it.key }) { shop ->
-                            FilterPill(
-                                text = shop.name,
-                                selected = shop.key == selectedShop?.key,
-                                onClick = { onSelectShop(shop.key) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (showWillhaben) {
-                item(key = "willhaben") {
-                    WillhabenCard(
-                        query = plantQuery,
-                        onQueryChange = { plantQuery = it },
-                        onSearch = { onOpenWillhaben(plantQuery) },
-                    )
-                }
-            }
-
-            items(visibleProducts, key = { it.url }) { product ->
-                ProductCard(product = product, onOpen = onOpenUrl)
-            }
-
-            if (visibleProducts.isEmpty() && !showWillhaben) {
-                item(key = "no-products") {
-                    val searchShop = selectedShop ?: GARDEN_SHOPS.first()
-                    ForestCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(16.dp),
-                    ) {
-                        Text(
-                            text = when {
-                                products.isEmpty() && !isPlants ->
-                                    "Aktuell sind keine Produkte geladen. Du kannst direkt beim Händler suchen."
-                                selectedShop != null ->
-                                    "Bei ${selectedShop.name} ist gerade nichts zu ${category.name} gelistet."
-                                else -> "Zu ${category.name} ist gerade nichts gelistet."
-                            },
-                            color = Sage,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
+        item(key = "filters") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(activeCategories, key = { it.key }) { item ->
+                        FilterPill(
+                            text = "${item.emoji} ${item.name}",
+                            selected = item.key == category.key,
+                            onClick = { onSelectCategory(item.key) },
                         )
-                        Spacer(Modifier.height(10.dp))
-                        PillButton(
-                            text = "Bei ${searchShop.name} suchen",
-                            onClick = { onOpenUrl(searchShop.searchUrl(category.searchQuery)) },
-                            icon = Icons.Outlined.Search,
-                            fontSize = 13.sp,
+                    }
+                }
+                SectionLabel(
+                    text = "Händler",
+                    icon = Icons.Outlined.Storefront,
+                    modifier = Modifier.padding(start = 2.dp),
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item(key = ALL_SHOPS_KEY) {
+                        FilterPill(
+                            text = "Alle",
+                            selected = selectedShop == null &&
+                                !(isPlants && selectedShopKey == WILLHABEN_KEY),
+                            onClick = { onSelectShop(ALL_SHOPS_KEY) },
+                        )
+                    }
+                    if (isPlants) {
+                        item(key = WILLHABEN_KEY) {
+                            FilterPill(
+                                text = "Willhaben",
+                                selected = selectedShopKey == WILLHABEN_KEY,
+                                onClick = { onSelectShop(WILLHABEN_KEY) },
+                            )
+                        }
+                    }
+                    items(activeShops, key = { it.key }) { shop ->
+                        FilterPill(
+                            text = shop.name,
+                            selected = shop.key == selectedShop?.key,
+                            onClick = { onSelectShop(shop.key) },
                         )
                     }
                 }
             }
+        }
 
-            item(key = "shop-info") {
+        if (showWillhaben) {
+            item(key = "willhaben") {
+                WillhabenCard(
+                    query = plantQuery,
+                    onQueryChange = { plantQuery = it },
+                    onSearch = { onOpenWillhaben(plantQuery) },
+                )
+            }
+        }
+
+        items(visibleProducts, key = { it.url }) { product ->
+            ProductCard(product = product, onOpen = onOpenUrl)
+        }
+
+        if (visibleProducts.isEmpty() && !showWillhaben) {
+            item(key = "no-products") {
+                val searchShop = selectedShop ?: activeShops.first()
                 ForestCard(
                     modifier = Modifier.fillMaxWidth(),
-                    backgroundColor = ForestSurface,
                     contentPadding = PaddingValues(16.dp),
                 ) {
                     Text(
-                        text = "Warum diese Händler?",
-                        color = GoldBright,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Alle vier sind österreichische Betriebe mit regionalem oder biologischem Schwerpunkt. Die Auswahl ist direkt in der App hinterlegt – verbindlich ist der aktuelle Preis im Shop.",
+                        text = when {
+                            products.isEmpty() && !isPlants ->
+                                "Aktuell sind keine Produkte geladen. Du kannst direkt beim Händler suchen."
+                            selectedShop != null ->
+                                "Bei ${selectedShop.name} ist gerade nichts zu ${category.name} gelistet."
+                            else -> "Zu ${category.name} ist gerade nichts gelistet."
+                        },
                         color = Sage,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                     )
+                    Spacer(Modifier.height(10.dp))
+                    PillButton(
+                        text = "Bei ${searchShop.name} suchen",
+                        onClick = { onOpenUrl(searchShop.searchUrl(category.searchQuery)) },
+                        icon = Icons.Outlined.Search,
+                        fontSize = 13.sp,
+                    )
                 }
             }
         }
+
+        item(key = "shop-info") {
+            ForestCard(
+                modifier = Modifier.fillMaxWidth(),
+                backgroundColor = ForestSurface,
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                Text(
+                    text = "Warum diese Händler?",
+                    color = GoldBright,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Kuratierte Betriebe mit regionalem oder biologischem Schwerpunkt. Die Auswahl ist direkt in der App hinterlegt – verbindlich ist der aktuelle Preis im Shop.",
+                    color = Sage,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                )
+            }
+        }
     }
+}
 
 /** Looks like a product, but searches Willhaben for the typed plant. */
 @Composable

@@ -65,6 +65,20 @@ data class MarketAiSearchResult(
     val usedModel: String? = null,
 )
 
+data class BackroomTrainerSkillProposal(
+    val title: String,
+    val target: AiSkillTarget,
+    val instruction: String,
+)
+
+data class BackroomTrainerResult(
+    val reply: String? = null,
+    val addedSkills: List<BackroomTrainerSkillProposal> = emptyList(),
+    val capabilityUpdates: Map<String, Boolean> = emptyMap(),
+    val error: String? = null,
+    val usedModel: String? = null,
+)
+
 /**
  * Direct client for Google's Gemini REST API (generativelanguage.googleapis.com).
  * No intermediate server or Telegram bot is required; each user brings their own API key.
@@ -133,13 +147,15 @@ class GeminiApiClient(
         history: List<MessageEntity>,
         todayEpochDay: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        backroomConfig: BackroomConfig = BackroomConfig(),
     ): GeminiChatResult = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isBlank()) {
             return@withContext GeminiChatResult(error = "Kein Gemini API-Key hinterlegt.")
         }
         val todayIso = LocalDate.ofEpochDay(todayEpochDay).toString()
-        val systemPrompt = buildPlantDocSystemPrompt(plants, events, todayEpochDay, todayIso, zoneId)
+        val systemPrompt = buildPlantDocSystemPrompt(plants, events, todayEpochDay, todayIso, zoneId) +
+            buildBackroomPromptAddendum(backroomConfig, forPlantChat = false)
         val contents = buildConversationContents(history, userText, photoPath, maxHistory = 8)
         val response = generateJsonContent(
             apiKey = cleanKey,
@@ -165,13 +181,15 @@ class GeminiApiClient(
         history: List<MessageEntity>,
         todayEpochDay: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        backroomConfig: BackroomConfig = BackroomConfig(),
     ): GeminiChatResult = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isBlank()) {
             return@withContext GeminiChatResult(error = "Kein Gemini API-Key hinterlegt.")
         }
         val todayIso = LocalDate.ofEpochDay(todayEpochDay).toString()
-        val systemPrompt = buildPlantChatSystemPrompt(plant, events, todayEpochDay, todayIso, zoneId)
+        val systemPrompt = buildPlantChatSystemPrompt(plant, events, todayEpochDay, todayIso, zoneId) +
+            buildBackroomPromptAddendum(backroomConfig, forPlantChat = true)
         val contents = buildConversationContents(history, userText, photoPath, maxHistory = 8)
         val response = generateJsonContent(
             apiKey = cleanKey,
@@ -295,6 +313,91 @@ class GeminiApiClient(
             return@withContext MarketAiSearchResult(error = response.error)
         }
         parseMarketSearchJson(response.text, products, limit).copy(usedModel = response.usedModel)
+    }
+
+    /** Backroom AI trainer chat: teaches new rules/skills to PlantDoc & Plants and toggles capabilities. */
+    suspend fun askBackroomTrainer(
+        apiKey: String,
+        model: String,
+        adminMessage: String,
+        config: BackroomConfig,
+        history: List<BackroomChatEntry>,
+    ): BackroomTrainerResult = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isBlank()) {
+            return@withContext BackroomTrainerResult(error = "Kein Gemini API-Key hinterlegt.")
+        }
+        val skillsSummary = if (config.skills.isEmpty()) {
+            "(noch keine angelernten Regeln)"
+        } else {
+            config.skills.joinToString("\n") {
+                "- [${it.target.wire} | aktiv=${it.enabled}] ${it.title}: ${it.instruction}"
+            }
+        }
+        val capsJson = JSONObject()
+            .put("doc_create_reminders", config.capabilities.docCreateReminders)
+            .put("doc_product_recommendations", config.capabilities.docProductRecommendations)
+            .put("doc_photo_diagnosis", config.capabilities.docPhotoDiagnosis)
+            .put("plant_create_reminders", config.capabilities.plantCreateReminders)
+            .put("plant_proactive_tips", config.capabilities.plantProactiveTips)
+            .put("extended_botany_depth", config.capabilities.extendedBotanyDepth)
+
+        val systemPrompt = """
+            Du bist der technische KI-Trainer im LeafLover Service-Backroom.
+            Du hilfst dem Admin dabei, dem Plant Doc und den sprechenden Pflanzen neue Fähigkeiten beizubringen, Berechtigungen zu schalten oder das Verhalten direkt zu testen.
+            Antworte immer auf Deutsch, technisch klar, präzise und ohne Markdown-Sterne.
+
+            Aktuelle Berechtigungen:
+            $capsJson
+
+            Aktuell angelernte Fähigkeiten:
+            $skillsSummary
+
+            Antworte ausschließlich als JSON-Objekt:
+            {
+              "reply": "Kurze klare Bestätigung oder Simulation/Antwort an den Admin.",
+              "add_skills": [
+                {
+                  "title": "Kurzer Titel der Fähigkeit (max 42 Zeichen)",
+                  "target": "doc|plants|both",
+                  "instruction": "Klare Verhaltensregel, die ab sofort in den System-Prompt injiziert wird."
+                }
+              ],
+              "capabilities": {
+                "doc_create_reminders": true/false (nur setzen wenn explizit geändert werden soll)
+              }
+            }
+            Regeln:
+            - Wenn der Admin dem Doc oder den Pflanzen etwas Neues beibringt oder erlaubt, lege einen präzisen Eintrag in "add_skills" an.
+            - Wenn der Admin eine Berechtigung ein-/ausschalten will (Termine, Produktempfehlungen, Foto-Diagnose, proaktive Tipps, tiefere Botanik), setze den passenden Key in "capabilities".
+            - Wenn der Admin nur etwas fragt oder testet, lasse "add_skills": [] und "capabilities": {}.
+        """.trimIndent()
+
+        val contents = JSONArray()
+        history.takeLast(6).forEach { msg ->
+            contents.put(
+                JSONObject()
+                    .put("role", if (msg.fromAdmin) "user" else "model")
+                    .put("parts", JSONArray().put(JSONObject().put("text", msg.text))),
+            )
+        }
+        contents.put(
+            JSONObject()
+                .put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", adminMessage))),
+        )
+        val response = generateJsonContent(
+            apiKey = cleanKey,
+            preferredModel = model,
+            systemPrompt = systemPrompt,
+            contents = contents,
+            maxOutputTokens = 600,
+            temperature = 0.35,
+        )
+        if (response.error != null || response.text.isNullOrBlank()) {
+            return@withContext BackroomTrainerResult(error = response.error ?: "Keine Antwort von Gemini.")
+        }
+        parseBackroomTrainerJson(response.text).copy(usedModel = response.usedModel)
     }
 
     private data class RawGeneration(
@@ -810,4 +913,53 @@ fun parseMarketSearchJson(
         }
     }
     return MarketAiSearchResult(matches = matches, summary = summary)
+}
+
+fun parseBackroomTrainerJson(rawText: String): BackroomTrainerResult {
+    val cleaned = stripJsonCodeFence(rawText)
+    val root = runCatching { JSONObject(cleaned) }.getOrNull()
+        ?: return BackroomTrainerResult(reply = rawText.trim().ifBlank { null })
+    val reply = root.optString("reply").trim().ifBlank { null }
+    val skillsArr = root.optJSONArray("add_skills")
+    val skills = buildList {
+        if (skillsArr != null) {
+            for (i in 0 until skillsArr.length()) {
+                val obj = skillsArr.optJSONObject(i) ?: continue
+                val instruction = obj.optString("instruction").trim()
+                if (instruction.isEmpty()) continue
+                val title = obj.optString("title").trim().ifBlank { instruction.take(42) }
+                add(
+                    BackroomTrainerSkillProposal(
+                        title = title.take(50),
+                        target = AiSkillTarget.fromWire(obj.optString("target")),
+                        instruction = instruction.take(320),
+                    ),
+                )
+            }
+        }
+    }
+    val allowedCaps = setOf(
+        "doc_create_reminders",
+        "doc_product_recommendations",
+        "doc_photo_diagnosis",
+        "plant_create_reminders",
+        "plant_proactive_tips",
+        "extended_botany_depth",
+    )
+    val capsObj = root.optJSONObject("capabilities")
+    val capUpdates = buildMap {
+        if (capsObj != null) {
+            for (key in allowedCaps) {
+                if (capsObj.has(key) && !capsObj.isNull(key)) {
+                    val v = capsObj.opt(key)
+                    if (v is Boolean) put(key, v)
+                }
+            }
+        }
+    }
+    return BackroomTrainerResult(
+        reply = reply,
+        addedSkills = skills,
+        capabilityUpdates = capUpdates,
+    )
 }

@@ -73,6 +73,7 @@ import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.LocalOpenHausmeister
 import com.leaflover.app.ui.components.LocalOpenSettings
+import com.leaflover.app.ui.components.LocalShowHausmeister
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantAvatar
 import com.leaflover.app.ui.components.WateringCanIcon
@@ -225,14 +226,16 @@ fun PlantDetailScreen(
                 borderColor = ForestCardBorder.copy(alpha = 0.5f),
             )
             Spacer(Modifier.weight(1f))
-            CircleIconButton(
-                icon = Icons.Outlined.Handyman,
-                onClick = LocalOpenHausmeister.current,
-                contentDescription = "Hausmeister",
-                backgroundColor = ForestBg.copy(alpha = 0.78f),
-                borderColor = ForestCardBorder.copy(alpha = 0.5f),
-            )
-            Spacer(Modifier.width(8.dp))
+            if (LocalShowHausmeister.current) {
+                CircleIconButton(
+                    icon = Icons.Outlined.Handyman,
+                    onClick = LocalOpenHausmeister.current,
+                    contentDescription = "Hausmeister",
+                    backgroundColor = ForestBg.copy(alpha = 0.78f),
+                    borderColor = ForestCardBorder.copy(alpha = 0.5f),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             CircleIconButton(
                 icon = Icons.Outlined.Settings,
                 onClick = LocalOpenSettings.current,

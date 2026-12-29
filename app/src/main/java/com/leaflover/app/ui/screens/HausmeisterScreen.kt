@@ -126,8 +126,9 @@ fun HausmeisterScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
             val content = onExportText()
-            context.contentResolver.openOutputStream(uri)?.use { out ->
+            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
                 out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
             } ?: error("Ziel konnte nicht geöffnet werden.")
         }.onSuccess {
             onNotice("Notizen als Textdatei gespeichert.")

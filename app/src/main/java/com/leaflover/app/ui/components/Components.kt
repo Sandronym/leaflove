@@ -1,6 +1,7 @@
 package com.leaflover.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -8,10 +9,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +52,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,13 +71,19 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -103,6 +119,8 @@ import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 enum class MainTab(val label: String, val headerTitle: String, val icon: ImageVector) {
@@ -117,6 +135,9 @@ val LocalOpenSettings = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** Opens the Hausmeister feedback notes chat; shown directly left of the settings gear. */
 val LocalOpenHausmeister = staticCompositionLocalOf<() -> Unit> { {} }
+
+/** Controls whether the Hausmeister button is visible in screen headers (configurable in Backroom). */
+val LocalShowHausmeister = staticCompositionLocalOf { true }
 
 enum class StatusTone { GREEN, AMBER }
 
@@ -139,13 +160,186 @@ fun rememberPlantPainter(imageRes: String): Painter {
     return painterResource(resId)
 }
 
+/**
+ * Animated LeafLover mascot matching `logo_gold.png`.
+ * - Gently blinks on its own every ~16s
+ * - On tap: closes both eyes into happy curved arcs and happily wiggles the top leaves
+ * - On long-press (when provided): triggers haptic feedback and opens the Backroom login
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LogoMark(modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(R.drawable.logo_gold),
-        contentDescription = "LeafLover",
-        modifier = modifier,
-    )
+fun LogoMark(
+    modifier: Modifier = Modifier,
+    interactive: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
+) {
+    val accent = Gold
+    val fillSheen = Gold.copy(alpha = 0.08f)
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val eyeClose = remember { Animatable(0f) } // 0 = open oval eyes, 1 = happy closed arcs
+    val leafWiggle = remember { Animatable(0f) } // degrees around stem base
+    val bounceScale = remember { Animatable(1f) }
+    var reactionNonce by remember { mutableIntStateOf(0) }
+
+    // Subtle spontaneous blink so the mascot feels gently alive.
+    LaunchedEffect(interactive) {
+        if (!interactive) return@LaunchedEffect
+        while (true) {
+            delay(17_500L)
+            if (eyeClose.value < 0.05f) {
+                eyeClose.animateTo(1f, tween(95))
+                delay(80L)
+                eyeClose.animateTo(0f, tween(130))
+            }
+        }
+    }
+
+    // Happy reaction on tap: both eyes close with satisfied arcs & leaves wiggle joyfully.
+    LaunchedEffect(reactionNonce) {
+        if (reactionNonce == 0) return@LaunchedEffect
+        launch {
+            eyeClose.snapTo(0f)
+            eyeClose.animateTo(1f, tween(105, easing = FastOutSlowInEasing))
+            delay(380L)
+            eyeClose.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+        }
+        launch {
+            bounceScale.animateTo(1.07f, tween(110, easing = FastOutSlowInEasing))
+            bounceScale.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+        }
+        launch {
+            leafWiggle.animateTo(-15f, tween(85, easing = FastOutSlowInEasing))
+            leafWiggle.animateTo(15f, tween(100, easing = FastOutSlowInEasing))
+            leafWiggle.animateTo(-10f, tween(90, easing = FastOutSlowInEasing))
+            leafWiggle.animateTo(8f, tween(85, easing = FastOutSlowInEasing))
+            leafWiggle.animateTo(-4f, tween(70, easing = FastOutSlowInEasing))
+            leafWiggle.animateTo(0f, tween(80, easing = FastOutSlowInEasing))
+        }
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val gestureMod = if (interactive || onLongPress != null) {
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = {
+                reactionNonce++
+            },
+            onLongClick = onLongPress?.let { open ->
+                {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    scope.launch {
+                        leafWiggle.animateTo(10f, tween(60))
+                        leafWiggle.animateTo(0f, tween(80))
+                    }
+                    open()
+                }
+            },
+        )
+    } else {
+        Modifier
+    }
+
+    Canvas(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = bounceScale.value
+                scaleY = bounceScale.value
+            }
+            .then(gestureMod),
+    ) {
+        val w = size.width
+        val h = size.height
+        val strokePx = (w * 0.048f).coerceAtLeast(1.8f)
+        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        // Sprouting stem + two leaves at the top (pivoted around stem base so they wiggle happily).
+        rotate(degrees = leafWiggle.value, pivot = Offset(w * 0.50f, h * 0.37f)) {
+            // Stem curve
+            val stemPath = Path().apply {
+                moveTo(w * 0.51f, h * 0.39f)
+                quadraticTo(w * 0.50f, h * 0.33f, w * 0.495f, h * 0.31f)
+            }
+            drawPath(stemPath, color = accent, style = stroke)
+
+            // Left larger leaf
+            val leftLeaf = Path().apply {
+                moveTo(w * 0.495f, h * 0.31f)
+                cubicTo(w * 0.32f, h * 0.31f, w * 0.24f, h * 0.19f, w * 0.255f, h * 0.06f)
+                cubicTo(w * 0.40f, h * 0.06f, w * 0.505f, h * 0.16f, w * 0.495f, h * 0.31f)
+                close()
+            }
+            drawPath(leftLeaf, color = fillSheen)
+            drawPath(leftLeaf, color = accent, style = stroke)
+
+            // Left leaf vein
+            val vein = Path().apply {
+                moveTo(w * 0.49f, h * 0.30f)
+                quadraticTo(w * 0.43f, h * 0.22f, w * 0.365f, h * 0.165f)
+            }
+            drawPath(vein, color = accent, style = stroke)
+
+            // Right smaller leaf
+            val rightLeaf = Path().apply {
+                moveTo(w * 0.505f, h * 0.31f)
+                cubicTo(w * 0.51f, h * 0.19f, w * 0.59f, h * 0.12f, w * 0.705f, h * 0.13f)
+                cubicTo(w * 0.705f, h * 0.25f, w * 0.625f, h * 0.315f, w * 0.505f, h * 0.31f)
+                close()
+            }
+            drawPath(rightLeaf, color = fillSheen)
+            drawPath(rightLeaf, color = accent, style = stroke)
+        }
+
+        // Speech-bubble head outline (open slightly around stem top just like logo_gold.png).
+        val headPath = Path().apply {
+            moveTo(w * 0.35f, h * 0.355f)
+            cubicTo(w * 0.18f, h * 0.38f, w * 0.12f, h * 0.52f, w * 0.135f, h * 0.66f)
+            cubicTo(w * 0.145f, h * 0.755f, w * 0.21f, h * 0.815f, w * 0.28f, h * 0.835f)
+            lineTo(w * 0.28f, h * 0.94f)
+            lineTo(w * 0.415f, h * 0.855f)
+            lineTo(w * 0.63f, h * 0.855f)
+            cubicTo(w * 0.795f, h * 0.855f, w * 0.875f, h * 0.74f, w * 0.875f, h * 0.60f)
+            cubicTo(w * 0.875f, h * 0.455f, w * 0.785f, h * 0.365f, w * 0.645f, h * 0.355f)
+        }
+        drawPath(headPath, color = accent, style = stroke)
+
+        // Eyes: morph smoothly from cute ovals (eyeClose=0) to satisfied happy closed arcs (eyeClose=1).
+        val close = eyeClose.value.coerceIn(0f, 1f)
+        val eyeCenters = listOf(Offset(w * 0.375f, h * 0.57f), Offset(w * 0.625f, h * 0.57f))
+        if (close < 0.62f) {
+            val openRatio = (1f - close / 0.62f).coerceIn(0.15f, 1f)
+            val rx = w * 0.036f
+            val ry = h * 0.044f * openRatio
+            eyeCenters.forEach { c ->
+                drawOval(
+                    color = accent,
+                    topLeft = Offset(c.x - rx, c.y - ry),
+                    size = Size(rx * 2f, ry * 2f),
+                )
+            }
+        } else {
+            // Happy closed-eye upward smile arcs (⌒ ⌒)
+            val arcLift = h * 0.032f * ((close - 0.62f) / 0.38f).coerceIn(0.35f, 1f)
+            val halfSpan = w * 0.052f
+            val eyeStroke = Stroke(width = strokePx * 0.92f, cap = StrokeCap.Round)
+            eyeCenters.forEach { c ->
+                val arcPath = Path().apply {
+                    moveTo(c.x - halfSpan, c.y + arcLift * 0.35f)
+                    quadraticTo(c.x, c.y - arcLift * 1.15f, c.x + halfSpan, c.y + arcLift * 0.35f)
+                }
+                drawPath(arcPath, color = accent, style = eyeStroke)
+            }
+        }
+
+        // Warm smile (widens slightly when eyes are happily closed!)
+        val smileExtra = close * w * 0.014f
+        val smilePath = Path().apply {
+            moveTo(w * 0.415f - smileExtra, h * 0.665f)
+            quadraticTo(w * 0.50f, h * (0.735f + close * 0.015f), w * 0.585f + smileExtra, h * 0.665f)
+        }
+        drawPath(smilePath, color = accent, style = stroke)
+    }
 }
 
 @Composable
@@ -367,8 +561,10 @@ fun FloatingRoundButton(
 @Composable
 fun SharedMainHeader(
     selectedTab: MainTab,
+    onLogoLongPress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val showHausmeister = LocalShowHausmeister.current
     Column(modifier = modifier.fillMaxWidth().background(ForestBg)) {
         Row(
             modifier = Modifier
@@ -376,7 +572,11 @@ fun SharedMainHeader(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LogoMark(Modifier.size(42.dp))
+            LogoMark(
+                modifier = Modifier.size(42.dp),
+                interactive = true,
+                onLongPress = onLogoLongPress,
+            )
             Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
@@ -420,12 +620,14 @@ fun SharedMainHeader(
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            CircleIconButton(
-                icon = Icons.Outlined.Handyman,
-                onClick = LocalOpenHausmeister.current,
-                contentDescription = "Hausmeister",
-            )
+            if (showHausmeister) {
+                Spacer(Modifier.width(8.dp))
+                CircleIconButton(
+                    icon = Icons.Outlined.Handyman,
+                    onClick = LocalOpenHausmeister.current,
+                    contentDescription = "Hausmeister",
+                )
+            }
             Spacer(Modifier.width(8.dp))
             CircleIconButton(
                 icon = Icons.Outlined.Settings,
@@ -492,7 +694,7 @@ fun ScreenHeader(
                 modifier = Modifier.weight(1f),
             )
             actions()
-            if (showHausmeister) {
+            if (showHausmeister && LocalShowHausmeister.current) {
                 Spacer(Modifier.width(8.dp))
                 CircleIconButton(
                     icon = Icons.Outlined.Handyman,

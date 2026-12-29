@@ -27,10 +27,27 @@ object ProductImageCache {
 
     fun peek(url: String): Bitmap? = memoryCache.get(url)
 
+    fun clearCache(context: Context) {
+        memoryCache.evictAll()
+        runCatching {
+            File(context.applicationContext.cacheDir, DIR_NAME).deleteRecursively()
+        }
+    }
+
     suspend fun load(context: Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
         val cleanUrl = url.trim()
-        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) return@withContext null
         memoryCache.get(cleanUrl)?.let { return@withContext it }
+
+        if (cleanUrl.startsWith("/")) {
+            val localFile = File(cleanUrl)
+            if (!localFile.exists() || !localFile.isFile) return@withContext null
+            val bytes = runCatching { localFile.readBytes() }.getOrNull() ?: return@withContext null
+            val bitmap = decodeDownsampled(bytes, MAX_THUMB_PX) ?: return@withContext null
+            memoryCache.put(cleanUrl, bitmap)
+            return@withContext bitmap
+        }
+
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) return@withContext null
 
         val cacheDir = File(context.applicationContext.cacheDir, DIR_NAME).apply { mkdirs() }
         val diskFile = File(cacheDir, sha256Hex(cleanUrl) + ".img")

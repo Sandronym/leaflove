@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -13,27 +14,53 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val BotanicalColors = darkColorScheme(
-    primary = Gold,
-    onPrimary = OnGold,
-    primaryContainer = ForestSurfaceHigh,
-    onPrimaryContainer = GoldBright,
-    secondary = LeafGreen,
-    onSecondary = ForestBg,
-    tertiary = GoldBright,
-    onTertiary = OnGold,
-    background = ForestBg,
-    onBackground = Cream,
-    surface = ForestSurface,
-    onSurface = Cream,
-    surfaceVariant = ForestCard,
-    onSurfaceVariant = Sage,
-    outline = ForestCardBorder,
-    outlineVariant = ForestDivider,
-    error = Danger,
-    onError = ForestBg,
-    scrim = Color(0xCC000000),
-)
+private fun colorSchemeFor(themeId: AppThemeId) = with(themeId.palette) {
+    if (themeId.isLight) {
+        lightColorScheme(
+            primary = gold,
+            onPrimary = onGold,
+            primaryContainer = surfaceHigh,
+            onPrimaryContainer = goldBright,
+            secondary = leafGreen,
+            onSecondary = onGold,
+            tertiary = goldBright,
+            onTertiary = onGold,
+            background = bg,
+            onBackground = cream,
+            surface = surface,
+            onSurface = cream,
+            surfaceVariant = card,
+            onSurfaceVariant = sage,
+            outline = cardBorder,
+            outlineVariant = divider,
+            error = danger,
+            onError = onGold,
+            scrim = Color(0x99000000),
+        )
+    } else {
+        darkColorScheme(
+            primary = gold,
+            onPrimary = onGold,
+            primaryContainer = surfaceHigh,
+            onPrimaryContainer = goldBright,
+            secondary = leafGreen,
+            onSecondary = bg,
+            tertiary = goldBright,
+            onTertiary = onGold,
+            background = bg,
+            onBackground = cream,
+            surface = surface,
+            onSurface = cream,
+            surfaceVariant = card,
+            onSurfaceVariant = sage,
+            outline = cardBorder,
+            outlineVariant = divider,
+            error = danger,
+            onError = bg,
+            scrim = Color(0xCC000000),
+        )
+    }
+}
 
 private val BotanicalTypography = Typography(
     displaySmall = TextStyle(
@@ -119,9 +146,13 @@ private val BotanicalShapes = Shapes(
 )
 
 @Composable
-fun LeafLoverTheme(content: @Composable () -> Unit) {
+fun LeafLoverTheme(
+    themeId: AppThemeId = AppThemeId.BOTANICAL_FOREST,
+    content: @Composable () -> Unit,
+) {
+    ActivePalette = themeId.palette
     MaterialTheme(
-        colorScheme = BotanicalColors,
+        colorScheme = colorSchemeFor(themeId),
         typography = BotanicalTypography,
         shapes = BotanicalShapes,
         content = content,

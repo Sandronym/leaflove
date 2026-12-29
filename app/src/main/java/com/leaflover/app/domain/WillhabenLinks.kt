@@ -74,13 +74,22 @@ data class GardenShop(
 }
 
 /** Older chat messages still carry the former key "aroid_mix". */
-fun shopCategoryByKey(key: String?): ShopCategory? {
+fun shopCategoryByKey(
+    key: String?,
+    categories: List<ShopCategory> = SHOP_CATEGORIES + PLANT_CATEGORY,
+): ShopCategory? {
     val current = if (key == "aroid_mix") "substrat" else key
-    return (SHOP_CATEGORIES + PLANT_CATEGORY).firstOrNull { it.key == current }
+    return categories.firstOrNull { it.key == current }
+        ?: (SHOP_CATEGORIES + PLANT_CATEGORY).firstOrNull { it.key == current }
 }
 
-fun gardenShopByKey(key: String?): GardenShop? =
-    GARDEN_SHOPS.firstOrNull { it.key == key } ?: GARDEN_SHOPS.firstOrNull()
+fun gardenShopByKey(
+    key: String?,
+    shops: List<GardenShop> = GARDEN_SHOPS,
+): GardenShop? = shops.firstOrNull { it.key == key }
+    ?: GARDEN_SHOPS.firstOrNull { it.key == key }
+    ?: shops.firstOrNull()
+    ?: GARDEN_SHOPS.firstOrNull()
 
 /** Product search link in the selected Austrian shop (never Willhaben). */
 fun shopProductUrl(productKey: String?, shopKey: String?): String {
@@ -90,8 +99,11 @@ fun shopProductUrl(productKey: String?, shopKey: String?): String {
 }
 
 /** Willhaben leads the plant results unless one particular garden shop is chosen. */
-fun showsWillhaben(categoryKey: String, shopKey: String): Boolean =
-    categoryKey == PLANT_CATEGORY.key && GARDEN_SHOPS.none { it.key == shopKey }
+fun showsWillhaben(
+    categoryKey: String,
+    shopKey: String,
+    shops: List<GardenShop> = GARDEN_SHOPS,
+): Boolean = categoryKey == PLANT_CATEGORY.key && shops.none { it.key == shopKey }
 
 /** Willhaben is used exclusively for searching plants and plant cuttings. */
 fun willhabenSearchUrl(query: String): String {

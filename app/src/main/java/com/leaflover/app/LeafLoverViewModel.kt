@@ -8,12 +8,19 @@ import android.media.ExifInterface
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.leaflover.app.data.AiLearnedSkill
+import com.leaflover.app.data.AiSkillTarget
 import com.leaflover.app.data.AppSettings
+import com.leaflover.app.data.BackroomAuth
+import com.leaflover.app.data.BackroomChatEntry
+import com.leaflover.app.data.BackroomConfig
+import com.leaflover.app.data.BackroomStore
 import com.leaflover.app.data.GeminiApiClient
 import com.leaflover.app.data.GeminiHealth
 import com.leaflover.app.data.HausmeisterEntry
 import com.leaflover.app.data.HausmeisterStore
 import com.leaflover.app.data.LeafLoverRepository
+import com.leaflover.app.data.LiveShopScraper
 import com.leaflover.app.data.MarketAiSearchResult
 import com.leaflover.app.data.MessageEntity
 import com.leaflover.app.data.NameTakenException
@@ -29,16 +36,20 @@ import com.leaflover.app.data.docMessages
 import com.leaflover.app.data.plantChatMessages
 import com.leaflover.app.data.plantPhotoDir
 import com.leaflover.app.data.recommendedProductsForCategory
+import com.leaflover.app.data.slugifyKey
 import com.leaflover.app.data.toEntity
 import com.leaflover.app.domain.CareFacts
 import com.leaflover.app.domain.CareField
 import com.leaflover.app.domain.CareSuggestion
 import com.leaflover.app.domain.ChatMode
+import com.leaflover.app.domain.GARDEN_SHOPS
+import com.leaflover.app.domain.GardenShop
 import com.leaflover.app.domain.MessageKind
 import com.leaflover.app.domain.MessageScopes
 import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.PlantCareContext
 import com.leaflover.app.domain.PlannerEvent
+import com.leaflover.app.domain.ShopCategory
 import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.apiPlantChatReplyFor
 import com.leaflover.app.domain.geminiPlantDocReplyFor
@@ -49,6 +60,7 @@ import com.leaflover.app.domain.plantChatReplyFor
 import com.leaflover.app.domain.plantDocReplyFor
 import com.leaflover.app.domain.plannerEvents
 import com.leaflover.app.notifications.ReminderNotifications
+import com.leaflover.app.ui.components.ProductImageCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -73,6 +85,12 @@ data class ApiConnectionState(
     val message: String = "Noch nicht geprüft",
 )
 
+data class ScraperUiState(
+    val running: Boolean = false,
+    val status: String = "Bereit",
+    val lastLogs: List<String> = emptyList(),
+)
+
 data class LeafLoverUiState(
     val plants: List<PlantEntity> = emptyList(),
     val reminders: List<ReminderEntity> = emptyList(),
@@ -88,11 +106,27 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private val geminiClient = GeminiApiClient()
     private val productStore = ProductStore(application)
     private val hausmeisterStore = HausmeisterStore(application)
+    private val backroomStore = BackroomStore(application)
+    private val liveShopScraper = LiveShopScraper()
 
     private val _products = MutableStateFlow<List<ShopProduct>>(emptyList())
     val products: StateFlow<List<ShopProduct>> = _products.asStateFlow()
 
+    private val _suppliers = MutableStateFlow<List<GardenShop>>(GARDEN_SHOPS)
+    val suppliers: StateFlow<List<GardenShop>> = _suppliers.asStateFlow()
+
+    private val _categories = MutableStateFlow<List<ShopCategory>>(ProductStore.defaultShopCategories())
+    val categories: StateFlow<List<ShopCategory>> = _categories.asStateFlow()
+
     val hausmeisterEntries: StateFlow<List<HausmeisterEntry>> = hausmeisterStore.entries
+    val backroomConfig: StateFlow<BackroomConfig> = backroomStore.config
+    val backroomTrainerChat: StateFlow<List<BackroomChatEntry>> = backroomStore.trainerChat
+
+    private val _scraperState = MutableStateFlow(ScraperUiState())
+    val scraperState: StateFlow<ScraperUiState> = _scraperState.asStateFlow()
+
+    private val _trainerBusy = MutableStateFlow(false)
+    val trainerBusy: StateFlow<Boolean> = _trainerBusy.asStateFlow()
 
     private val _pendingPhotoPath = MutableStateFlow<String?>(null)
     val pendingPhotoPath: StateFlow<String?> = _pendingPhotoPath.asStateFlow()
@@ -133,8 +167,10 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         viewModelScope.launch {
-            val bundled = runCatching { productStore.load() }.getOrDefault(emptyList())
-            _products.value = bundled
+            _products.value = runCatching { productStore.load() }.getOrDefault(emptyList())
+            _suppliers.value = runCatching { productStore.loadSuppliers() }.getOrDefault(GARDEN_SHOPS)
+            _categories.value = runCatching { productStore.loadCategories() }
+                .getOrDefault(ProductStore.defaultShopCategories())
         }
     }
 
@@ -158,6 +194,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         val plant = plantId?.let { id -> snapshot.plants.firstOrNull { it.id == id } }
         val isPlantChat = plant != null
         val settings = settingsStore.settings.value
+        val brConfig = backroomStore.config.value
+        val caps = brConfig.capabilities
         val priorHistory = if (plant != null) {
             plantChatMessages(snapshot.messages, plant)
         } else {
@@ -180,7 +218,6 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     createdAtEpochMs = System.currentTimeMillis(),
                     healthRelevant = healthRelevant,
                     chatMode = chatMode.wire,
-                    // Hidden marker: persisted for ordering/context, never shown in the UI.
                     priority = hiddenPriorityFor(effectiveText, healthRelevant),
                     kind = if (hasPhoto) MessageKind.PHOTO_QUESTION else MessageKind.TEXT,
                     photoKey = photoPath,
@@ -203,6 +240,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                             events = currentEvents,
                             history = priorHistory,
                             todayEpochDay = todayEpochDay,
+                            backroomConfig = brConfig,
                         )
                     } else {
                         geminiClient.askPlantDoc(
@@ -214,6 +252,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                             events = currentEvents,
                             history = priorHistory,
                             todayEpochDay = todayEpochDay,
+                            backroomConfig = brConfig,
                         )
                     }
                 } else {
@@ -240,8 +279,9 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     eventChannel.trySend("${geminiResult.error} (lokale Antwort aktiv)")
                 }
 
-                val geminiReminders = geminiResult?.reminders.orEmpty()
-                val localSeasonal = if (isPlantChat && geminiReminders.isEmpty()) {
+                val canCreateReminders = if (isPlantChat) caps.plantCreateReminders else caps.docCreateReminders
+                val geminiReminders = if (canCreateReminders) geminiResult?.reminders.orEmpty() else emptyList()
+                val localSeasonal = if (isPlantChat && canCreateReminders && geminiReminders.isEmpty()) {
                     parseSeasonalReminder(effectiveText)
                 } else {
                     null
@@ -277,6 +317,9 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 if (remindersChanged) rescheduleReminders()
 
                 val remoteText = geminiResult?.text?.takeIf { it.isNotBlank() }
+                val allowedHealthCard = if (caps.docPhotoDiagnosis) geminiResult?.healthCard else null
+                val allowedProductCat = if (caps.docProductRecommendations) geminiResult?.productCategory else null
+
                 val reply = when {
                     remoteText != null && isPlantChat -> apiPlantChatReplyFor(
                         input = effectiveText,
@@ -286,10 +329,10 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     remoteText != null -> geminiPlantDocReplyFor(
                         input = effectiveText,
                         replyText = remoteText,
-                        diagnosisTitle = geminiResult.healthCard?.title,
-                        diagnosisBody = geminiResult.healthCard?.body,
-                        treatmentTip = geminiResult.healthCard?.tip,
-                        productCategory = geminiResult.productCategory,
+                        diagnosisTitle = allowedHealthCard?.title,
+                        diagnosisBody = allowedHealthCard?.body,
+                        treatmentTip = allowedHealthCard?.tip,
+                        productCategory = allowedProductCat,
                         hasPhoto = hasPhoto,
                     )
                     plant != null -> {
@@ -310,13 +353,15 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
 
-                val attachedProducts = if (!isPlantChat) {
-                    val category = geminiResult?.productCategory ?: reply.productKey
+                val attachedProducts = if (!isPlantChat && caps.docProductRecommendations) {
+                    val category = allowedProductCat ?: reply.productKey
                     recommendedProductsForCategory(
                         products = _products.value,
                         categoryKey = category,
                         preferredShopKey = settings.preferredShopKey,
                         limit = 2,
+                        categories = _categories.value,
+                        shops = _suppliers.value,
                     )
                 } else {
                     emptyList()
@@ -423,7 +468,6 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             BitmapFactory.decodeStream(it, null, options)
         } ?: return null
 
-        // Cameras store the rotation separately; without this, photos lie on their side.
         val orientation = runCatching {
             resolver.openInputStream(uri)?.use {
                 ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
@@ -510,6 +554,298 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
         return result
     }
+
+    // --- Backroom: Auth, Config, Catalog, Scraper & AI Trainer ---
+
+    fun verifyBackroomLogin(username: String, password: String): Boolean =
+        BackroomAuth.verify(username, password, backroomStore.config.value.adminCredentialHash)
+
+    fun updateBackroomPassword(newPassword: String) {
+        val clean = newPassword.trim()
+        if (clean.length < 4) {
+            postEvent("Passwort muss mindestens 4 Zeichen haben.")
+            return
+        }
+        viewModelScope.launch {
+            val hash = BackroomAuth.hashCredentials("admin", clean)
+            backroomStore.updateConfig { it.copy(adminCredentialHash = hash) }
+            postEvent("Backroom-Passwort aktualisiert.")
+        }
+    }
+
+    fun updateBackroomConfig(transform: (BackroomConfig) -> BackroomConfig) {
+        viewModelScope.launch {
+            runCatching { backroomStore.updateConfig(transform) }
+        }
+    }
+
+    fun addProduct(product: ShopProduct) {
+        if (product.title.isBlank() || !product.url.startsWith("http")) {
+            postEvent("Titel und gültiger Link (https://…) erforderlich.")
+            return
+        }
+        viewModelScope.launch {
+            val updated = listOf(product) + _products.value.filterNot { it.url == product.url }
+            _products.value = productStore.saveProducts(updated)
+            postEvent("Produkt „${product.title}“ angelegt.")
+        }
+    }
+
+    fun updateProduct(originalUrl: String, updatedProduct: ShopProduct) {
+        if (updatedProduct.title.isBlank() || !updatedProduct.url.startsWith("http")) {
+            postEvent("Titel und gültiger Link erforderlich.")
+            return
+        }
+        viewModelScope.launch {
+            val next = _products.value.map { if (it.url == originalUrl) updatedProduct else it }
+            _products.value = productStore.saveProducts(next)
+            postEvent("Produkt „${updatedProduct.title}“ aktualisiert.")
+        }
+    }
+
+    fun deleteProduct(url: String) {
+        viewModelScope.launch {
+            val next = _products.value.filterNot { it.url == url }
+            _products.value = productStore.saveProducts(next)
+            postEvent("Produkt entfernt.")
+        }
+    }
+
+    suspend fun importProductImage(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(getApplication<Application>().filesDir, "product_images")
+            savePickedPhoto(uri, dir, "prod", 640)
+        }.getOrNull()
+    }
+
+    fun resetCatalogToBundled() {
+        viewModelScope.launch {
+            _products.value = productStore.resetProductsToBundled()
+            _suppliers.value = productStore.saveSuppliers(GARDEN_SHOPS)
+            _categories.value = productStore.saveCategories(ProductStore.defaultShopCategories())
+            postEvent("Standard-Katalog (${_products.value.size} Produkte) wiederhergestellt.")
+        }
+    }
+
+    fun triggerLiveScraper(targetShop: GardenShop? = null, targetCategory: ShopCategory? = null) {
+        if (_scraperState.value.running) return
+        viewModelScope.launch {
+            _scraperState.value = ScraperUiState(running = true, status = "Starte Live-Scraper…")
+            val result = runCatching {
+                liveShopScraper.scrapeIntoCatalog(
+                    existing = _products.value,
+                    shops = _suppliers.value,
+                    categories = _categories.value,
+                    targetShop = targetShop,
+                    targetCategory = targetCategory,
+                    onStatus = { status ->
+                        _scraperState.value = _scraperState.value.copy(status = status)
+                    },
+                )
+            }
+            result.onSuccess { res ->
+                if (res.addedCount > 0 || res.updatedCount > 0) {
+                    _products.value = productStore.saveProducts(res.mergedProducts)
+                }
+                val summary = "Fertig: +${res.addedCount} neu · ${res.updatedCount} aktualisiert (${res.fetchedCount} geprüft)"
+                _scraperState.value = ScraperUiState(
+                    running = false,
+                    status = summary,
+                    lastLogs = res.logs,
+                )
+                postEvent(summary)
+            }.onFailure { err ->
+                val msg = "Scraper-Fehler: ${err.localizedMessage ?: "keine Verbindung"}"
+                _scraperState.value = ScraperUiState(running = false, status = msg)
+                postEvent(msg)
+            }
+        }
+    }
+
+    fun addSupplier(name: String, domain: String, tagline: String, searchUrlTemplate: String) {
+        val cleanName = name.trim()
+        val cleanDomain = domain.trim().removePrefix("https://").removePrefix("http://").removePrefix("www.").substringBefore("/")
+        val cleanTpl = searchUrlTemplate.trim().ifBlank { "https://www.$cleanDomain/search?q={q}" }
+        if (cleanName.isBlank() || cleanDomain.isBlank() || !cleanTpl.startsWith("http")) {
+            postEvent("Name, Domain und gültige Such-URL erforderlich.")
+            return
+        }
+        val key = slugifyKey(cleanName).ifBlank { "shop_${System.currentTimeMillis() % 10000}" }
+        viewModelScope.launch {
+            val shop = GardenShop(
+                key = key,
+                domain = cleanDomain,
+                name = cleanName,
+                tagline = tagline.trim().ifBlank { "Benutzerdefinierter Lieferant" },
+                searchUrlTemplate = if (cleanTpl.contains("{q}")) cleanTpl else "$cleanTpl{q}",
+            )
+            val next = _suppliers.value.filterNot { it.key == key } + shop
+            _suppliers.value = productStore.saveSuppliers(next)
+            postEvent("Lieferant „$cleanName“ hinzugefügt.")
+        }
+    }
+
+    fun deleteSupplier(key: String) {
+        viewModelScope.launch {
+            val next = _suppliers.value.filterNot { it.key == key }
+            if (next.isEmpty()) {
+                postEvent("Mindestens ein Lieferant muss bleiben.")
+                return@launch
+            }
+            _suppliers.value = productStore.saveSuppliers(next)
+            postEvent("Lieferant entfernt.")
+        }
+    }
+
+    fun addCategory(name: String, emoji: String, searchQuery: String) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            postEvent("Kategoriename erforderlich.")
+            return
+        }
+        val key = slugifyKey(cleanName).ifBlank { "cat_${System.currentTimeMillis() % 10000}" }
+        viewModelScope.launch {
+            val cat = ShopCategory(
+                key = key,
+                name = cleanName,
+                emoji = emoji.trim().ifBlank { "🌿" },
+                searchQuery = searchQuery.trim().ifBlank { cleanName },
+            )
+            val next = _categories.value.filterNot { it.key == key } + cat
+            _categories.value = productStore.saveCategories(next)
+            postEvent("Kategorie „$cleanName“ angelegt.")
+        }
+    }
+
+    fun deleteCategory(key: String) {
+        viewModelScope.launch {
+            val next = _categories.value.filterNot { it.key == key }
+            if (next.isEmpty()) {
+                postEvent("Mindestens eine Kategorie muss bleiben.")
+                return@launch
+            }
+            _categories.value = productStore.saveCategories(next)
+            postEvent("Kategorie entfernt.")
+        }
+    }
+
+    fun addLearnedSkill(title: String, target: AiSkillTarget, instruction: String) {
+        viewModelScope.launch {
+            val created = backroomStore.addSkill(title, target, instruction)
+            if (created != null) postEvent("Fähigkeit „${created.title}“ aktiviert.")
+        }
+    }
+
+    fun toggleLearnedSkill(id: Long, enabled: Boolean) {
+        viewModelScope.launch { backroomStore.toggleSkill(id, enabled) }
+    }
+
+    fun deleteLearnedSkill(id: Long) {
+        viewModelScope.launch { backroomStore.deleteSkill(id) }
+    }
+
+    fun sendBackroomTrainerMessage(rawText: String) {
+        val text = rawText.trim()
+        if (text.isEmpty() || _trainerBusy.value) return
+        viewModelScope.launch {
+            _trainerBusy.value = true
+            try {
+                val history = backroomStore.trainerChat.value
+                backroomStore.appendChat(fromAdmin = true, text = text)
+                val settings = settingsStore.settings.value
+                val currentCfg = backroomStore.config.value
+
+                if (settings.aiEnabled && settings.hasGeminiKey) {
+                    val res = geminiClient.askBackroomTrainer(
+                        apiKey = settings.geminiApiKey,
+                        model = settings.geminiModel,
+                        adminMessage = text,
+                        config = currentCfg,
+                        history = history,
+                    )
+                    if (res.error != null) {
+                        val learned = applyOfflineTrainerFallback(text)
+                        backroomStore.appendChat(
+                            fromAdmin = false,
+                            text = "${res.error}\nOffline gespeichert: $learned",
+                            badge = "OFFLINE-REGEL",
+                        )
+                    } else {
+                        val badges = mutableListOf<String>()
+                        res.addedSkills.forEach { proposal ->
+                            backroomStore.addSkill(proposal.title, proposal.target, proposal.instruction)
+                            badges += "+Skill: ${proposal.title}"
+                        }
+                        if (res.capabilityUpdates.isNotEmpty()) {
+                            backroomStore.updateConfig { cfg ->
+                                var c = cfg.capabilities
+                                res.capabilityUpdates.forEach { (k, v) ->
+                                    c = when (k) {
+                                        "doc_create_reminders" -> c.copy(docCreateReminders = v)
+                                        "doc_product_recommendations" -> c.copy(docProductRecommendations = v)
+                                        "doc_photo_diagnosis" -> c.copy(docPhotoDiagnosis = v)
+                                        "plant_create_reminders" -> c.copy(plantCreateReminders = v)
+                                        "plant_proactive_tips" -> c.copy(plantProactiveTips = v)
+                                        "extended_botany_depth" -> c.copy(extendedBotanyDepth = v)
+                                        else -> c
+                                    }
+                                }
+                                cfg.copy(capabilities = c)
+                            }
+                            badges += "${res.capabilityUpdates.size} Flag(s) geändert"
+                        }
+                        backroomStore.appendChat(
+                            fromAdmin = false,
+                            text = res.reply ?: "Änderungen übernommen.",
+                            badge = badges.takeIf { it.isNotEmpty() }?.joinToString(" · "),
+                        )
+                    }
+                } else {
+                    val learned = applyOfflineTrainerFallback(text)
+                    backroomStore.appendChat(
+                        fromAdmin = false,
+                        text = "Als aktive Regel übernommen: $learned\n(Sobald ein Gemini API-Key hinterlegt ist, wird sie direkt in jeden Doc-/Pflanzen-Prompt injiziert.)",
+                        badge = "REGEL GESPEICHERT",
+                    )
+                }
+            } finally {
+                _trainerBusy.value = false
+            }
+        }
+    }
+
+    private suspend fun applyOfflineTrainerFallback(rawText: String): String {
+        val lower = rawText.lowercase()
+        val target = when {
+            lower.contains("pflanze") && !lower.contains("doc") -> AiSkillTarget.PLANTS
+            lower.contains("doc") && !lower.contains("pflanze") -> AiSkillTarget.DOC
+            else -> AiSkillTarget.BOTH
+        }
+        val created = backroomStore.addSkill(
+            title = rawText.take(38),
+            target = target,
+            instruction = rawText,
+        )
+        return created?.let { "„${it.title}“ (${it.target.label})" } ?: rawText
+    }
+
+    fun clearBackroomTrainerChat() {
+        viewModelScope.launch { backroomStore.clearTrainerChat() }
+    }
+
+    fun clearProductImageCache() {
+        ProductImageCache.clearCache(getApplication())
+        postEvent("Produktbild-Cache geleert.")
+    }
+
+    fun setGeminiModelOverride(model: String) {
+        val clean = model.trim()
+        if (clean.isBlank()) return
+        settingsStore.setGeminiModel(clean)
+        postEvent("Gemini-Modell gesetzt: $clean")
+    }
+
+    // --- Existing Plant / Planner / Hausmeister / Settings methods ---
 
     fun savePlant(plantId: Long, edit: PlantEdit) {
         viewModelScope.launch {
@@ -695,6 +1031,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setPreferredShopKey(value: String) = settingsStore.setPreferredShopKey(value)
+
+    fun setThemeKey(value: String) = settingsStore.setThemeKey(value)
 
     fun rescheduleReminders() {
         ReminderNotifications.scheduleNextAsync(getApplication())
