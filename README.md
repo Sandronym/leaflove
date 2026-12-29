@@ -17,38 +17,27 @@ erhalten.
 
 ### Funktionen
 
-Fünf Tabs in der Bottom-Bar, zwischen denen per Wischgeste nach links/rechts
-gewechselt wird (ausgenommen der horizontal scrollbare Kalenderstreifen im
-Gießplan):
+Vier Tabs in der Bottom-Bar, zwischen denen per Wischgeste gewechselt wird. Die
+Einstellungen liegen hinter dem Logo links oben (kleines Zahnrad).
 
-1. **Flotte** – Übersicht aller Pflanzen mit Foto, Standort, Gießstatus,
-   „Gegossen“-Aktion, Snooze (heute 18:00 / morgen 09:00), Sortierung nach
-   Fälligkeit, Urlaubs-Check, Erinnerungsübersicht und „Pflanze hinzufügen“.
-   Ist die App leer (z. B. nach „Alle Daten löschen“), können Demo-Daten
-   wiederhergestellt oder eine eigene Pflanze angelegt werden.
-   Die Art wird beim Anlegen (und später in der Detailansicht) über die freie
-   Botanik-Datenbank **GBIF** gesucht, ergänzt um eine kleine Liste deutscher
-   Zimmerpflanzennamen. Von PlantDoc angelegte Pflanzen holt die App über
-   `GET /api/v1/plants/pending` ab und bestätigt sie mit `POST /api/v1/plants/ack`.
-2. **Gießplan** – horizontal scrollbarer Kalender (7 Tage zurück bis 13 Tage
-   voraus). Der heutige Tag bleibt gold markiert; andere Tage sind antippbar und
-   zeigen mit breiterem Goldrahmen, welche Pflanzen an diesem Tag gegossen werden
-   müssen. Sobald „Heute“ weggescrollt ist, erscheint seitlich ein schmaler
-   „Heute“-Knopf zum Zurückspringen. Darunter: Urlaubs-Check, Gießmengen und
-   direktes Abhaken.
-3. **Chat** – kompakte Header-/Footer-UI mit lokalem Benutzerprofil, getrennten
-   Channel-Chips pro Pflanze und Allgemein-Chat sowie Modus-Umschalter
-   „Chat“ / „PlantDoc AI“:
-   - **Pflanzentchat:** Im Modus „Chat“ antwortet die gewählte Pflanze selbst in
-     der Ich-Perspektive (z. B. Brian) – nicht PlantDoc. Nachrichten der Pflanze,
-     der Gattung und des lokalen Benutzers tragen kleine Scope-Badges
-     (z. B. „Gattung Monstera“, „Allgemein“).
-   - **PlantDoc-Modus:** eigener Chat-Verlauf getrennt vom normalen Chat, auch
-     im Allgemein-Kanal (`doc:general`). Jede gesendete Frage und jede
-     PlantDoc-Antwort bleibt dort sichtbar – nicht nur gesundheitsrelevante
-     Einträge; Gesundheitsdiagnosen erscheinen als Health-Card mit „ohne
-     Gewähr“-Hinweis. PlantDoc-Fotos werden über den Android Photo Picker
-     gewählt und als komprimiertes JPEG in `filesDir/chat_photos` gespeichert.
+1. **Family** – Übersicht aller Pflanzen mit Foto, Standort, Gießstatus,
+   „Gegossen“, Snooze, Urlaubs-Check und „Pflanze hinzufügen“. Der Stift neben dem
+   Namen in der Detailansicht öffnet das Bearbeiten: Name, Foto, Art, Raum, Topf,
+   Blätter und Pflege. Neben jedem Pflegewert schlägt der Doc einen Wert vor
+   (`POST /api/v1/care/suggest`), sobald Art und beim Gießen die Topfgröße bekannt
+   sind; ein Tipp übernimmt ihn. Unten in der Detailansicht öffnet das Chat-Symbol
+   das Gespräch mit der Pflanze, die in der Ich-Perspektive antwortet.
+   Die Art wird über die freie Botanik-Datenbank **GBIF** gesucht, ergänzt um
+   eine kleine Liste deutscher Zimmerpflanzennamen.
+   App und Bot gleichen sich über `POST /api/v1/plants/sync` ab (`app_sync.py`):
+   Pflegedaten kommen aus der App, bei Gießungen gewinnt die spätere, Änderungen
+   des Bots warten in `app_changes`, bis die App sie bestätigt.
+2. **Planer** – kompakter Kalenderstreifen mit Monat und Jahr; ein Tipp darauf
+   öffnet die Datumsauswahl für weite Sprünge. Über den Tabs liegen „Urlaub +“,
+   „Ablegertermin +“, „Behandlung +“ und die Liste der nächsten Gießungen.
+3. **Doc** – ein gemeinsamer PlantDoc-Verlauf für alle Pflanzen. Diagnosen
+   erscheinen als Health-Card mit „ohne Gewähr“-Hinweis. Fotos kommen aus dem
+   Android Photo Picker und liegen komprimiert in `filesDir/chat_photos`.
    - **Telegram-/Gemini-API:** Ist der Telegram-Switch aktiv und der lokale
      PlantBuddy-Server erreichbar, fragt die App PlantDoc per HTTP-API
      (`api_server.py`). Die API-Adresse ist standardmäßig
@@ -60,25 +49,26 @@ Gießplan):
      bleiben; der Server entfernt den Marker vor Gemini und hängt ihn an die
      Antwort. Bei Fehler oder offline antwortet die lokale PlantDoc-Logik.
    - Gesundheitsdiagnosen erscheinen als Health-Card mit „ohne Gewähr“-Hinweis
-     und Produkt-CTA, der die passende Kategorie im Shop-Tab öffnet.
+     und Produkt-CTA, der die passende Kategorie im Market-Tab öffnet.
    - **Produktempfehlungen:** PlantDoc sucht mit dem Werkzeug `find_products` im
      gespeicherten Produktkatalog (keine Online-Suche). Treffer erscheinen als
      Produktkarten unter der Antwort, in Telegram als Liste mit Links.
-4. **Shop** – vom Server gescrapte Produkte österreichischer Händler
+4. **Market** – vom Server gescrapte Produkte österreichischer Händler
    (**Bellaflora**, **biohelp Garten & Bienen**, **Samen Maier**, **Gartenwelt
    Trapp**) mit Preis und Direktlink, filterbar nach Kategorie und Händler. Die
-   letzte Liste bleibt offline verfügbar. Willhaben wird ausschließlich für die
-   Suche nach Pflanzen, Stecklingen und Ablegern genutzt.
+   letzte Liste bleibt offline verfügbar. Bei der
+   Kategorie „Pflanzen“ steht Willhaben als Händler mit Suchfeld an erster Stelle.
 
-   Die Zurück-Taste führt aus jedem Tab zur Flotte; erst zweimal kurz
+   Die Zurück-Taste führt aus jedem Tab zu Family; erst zweimal kurz
    hintereinander schließt sie die App.
-5. **Einstellungen** – Telegram-/PlantDoc-API-Dialog (Status, API-Adresse,
+
+   **Einstellungen** – Telegram-/PlantDoc-API-Dialog (Status, API-Adresse,
    Telegram-Bot-Name, „Speichern & prüfen“, Bot-öffnen-Link), Theme-Anzeige,
    Erinnerungen/Ruhezeit, „Alle Daten löschen“ und „Demo-Daten wiederherstellen“.
 
 ### Datenmodell & Logik
 
-Room-Datenbank mit Tabellen `plants`, `reminders` und `messages`:
+Room-Datenbank mit Tabellen `plants`, `reminders`, `messages` und `vacations`:
 
 - **`reminders`** (`plantId` als FK, `kind = "water"`, `dueAtEpochMs`) speichert
   Gieß-Erinnerungen getrennt vom Chat. Eine Gieß-Erinnerung wird **nie** als
@@ -193,7 +183,8 @@ Der ursprüngliche Telegram-Bot bleibt im Repo:
   Gesprächs-Turns Historie, Fotos werden auf 1024 px Kante verkleinert.
 - **Limits in SQLite:** Tabellen `users` und `usage_logs`; im Free-Tier
   5 Pflanzen, 2 Foto-Diagnosen/Monat, 30 KI-Chats/Monat, max. 5 KI-Nachrichten
-  pro Minute pro Chat und max. 500 Zeichen pro Nutzernachricht. Monatszählung
+  pro Minute pro Chat und max. 500 Zeichen pro Nutzernachricht. App und
+  Besitzer-Chats (`TELEGRAM_OWNER_CHAT_ID`) haben kein Monats- und Pflanzenlimit. Monatszählung
   in UTC; Limits sind per `.env` konfigurierbar. Bei Erreichen des Limits
   antwortet der Bot freundlich ohne Gemini-Aufruf.
 - **Guardrails & Domain-Lock:** Off-Topic-/Injection-/Code-Anfragen werden
