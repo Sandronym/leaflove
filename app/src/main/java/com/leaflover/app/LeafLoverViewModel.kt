@@ -1,54 +1,53 @@
 package com.leaflover.app
 
-import com.leaflover.app.domain.CareFacts
-import com.leaflover.app.domain.CareField
-import com.leaflover.app.domain.CareSuggestion
-import com.leaflover.app.domain.PlannerEvent
-import com.leaflover.app.data.NameTakenException
-import com.leaflover.app.data.PlantEdit
-import com.leaflover.app.data.VacationEntity
-import com.leaflover.app.data.plantPhotoDir
-import android.graphics.Matrix
-import android.media.ExifInterface
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.leaflover.app.data.ProductStore
-import com.leaflover.app.domain.ShopProduct
-import com.leaflover.app.data.ApiHealth
 import com.leaflover.app.data.AppSettings
-import com.leaflover.app.data.ChatChannel
-import com.leaflover.app.data.ChatScopeMarkers
+import com.leaflover.app.data.GeminiApiClient
+import com.leaflover.app.data.GeminiHealth
+import com.leaflover.app.data.HausmeisterEntry
+import com.leaflover.app.data.HausmeisterStore
 import com.leaflover.app.data.LeafLoverRepository
 import com.leaflover.app.data.MessageEntity
+import com.leaflover.app.data.NameTakenException
 import com.leaflover.app.data.NewPlantDraft
-import com.leaflover.app.data.PlantBuddyApiClient
+import com.leaflover.app.data.PlantEdit
 import com.leaflover.app.data.PlantEntity
+import com.leaflover.app.data.ProductStore
 import com.leaflover.app.data.ReminderEntity
 import com.leaflover.app.data.ReminderKind
 import com.leaflover.app.data.SettingsStore
-import com.leaflover.app.data.toChatChannel
+import com.leaflover.app.data.VacationEntity
+import com.leaflover.app.data.docMessages
+import com.leaflover.app.data.plantChatMessages
+import com.leaflover.app.data.plantPhotoDir
+import com.leaflover.app.data.recommendedProductsForCategory
 import com.leaflover.app.data.toEntity
+import com.leaflover.app.domain.CareFacts
+import com.leaflover.app.domain.CareField
+import com.leaflover.app.domain.CareSuggestion
 import com.leaflover.app.domain.ChatMode
 import com.leaflover.app.domain.MessageKind
 import com.leaflover.app.domain.MessageScopes
 import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.PlantCareContext
+import com.leaflover.app.domain.PlannerEvent
+import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.apiPlantChatReplyFor
-import com.leaflover.app.domain.apiPlantDocReplyFor
-import com.leaflover.app.domain.parseSeasonalReminder
-import com.leaflover.app.domain.plantChatReplyFor
+import com.leaflover.app.domain.geminiPlantDocReplyFor
 import com.leaflover.app.domain.hiddenPriorityFor
 import com.leaflover.app.domain.isHealthRelevant
+import com.leaflover.app.domain.parseSeasonalReminder
+import com.leaflover.app.domain.plantChatReplyFor
 import com.leaflover.app.domain.plantDocReplyFor
-import java.io.File
-import java.io.FileOutputStream
-import java.time.LocalDate
+import com.leaflover.app.domain.plannerEvents
+import com.leaflover.app.notifications.ReminderNotifications
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -62,12 +61,14 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.time.LocalDate
 
 data class ApiConnectionState(
     val checking: Boolean = false,
     val connected: Boolean = false,
     val model: String? = null,
-    val botUsername: String? = null,
     val message: String = "Noch nicht geprüft",
 )
 
@@ -83,20 +84,21 @@ data class LeafLoverUiState(
 class LeafLoverViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = LeafLoverRepository(application)
     private val settingsStore = SettingsStore(application)
-    private val apiClient = PlantBuddyApiClient()
+    private val geminiClient = GeminiApiClient()
     private val productStore = ProductStore(application)
-    private val fleetMutex = Mutex()
+    private val hausmeisterStore = HausmeisterStore(application)
 
     private val _products = MutableStateFlow<List<ShopProduct>>(emptyList())
     val products: StateFlow<List<ShopProduct>> = _products.asStateFlow()
 
+    val hausmeisterEntries: StateFlow<List<HausmeisterEntry>> = hausmeisterStore.entries
+
     private val _pendingPhotoPath = MutableStateFlow<String?>(null)
     val pendingPhotoPath: StateFlow<String?> = _pendingPhotoPath.asStateFlow()
 
-    private val _apiConnection = MutableStateFlow(ApiConnectionState())
+    private val _apiConnection = MutableStateFlow(initialConnectionState(settingsStore.settings.value))
     val apiConnection: StateFlow<ApiConnectionState> = _apiConnection.asStateFlow()
     private var apiCheckJob: Job? = null
-    private var appVisible = false
 
     private val eventChannel = Channel<String>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -123,20 +125,22 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             runCatching { repository.ensureSeedData() }
                 .onFailure { postEvent("Daten konnten nicht geladen werden.") }
             runCatching { repository.deleteUnusedPhotos() }
-            // Only after seeding, or a fresh install would sync a half-filled fleet.
-            checkApiConnection()
-            while (true) {
-                delay(API_RETRY_INTERVAL_MS)
-                if (!appVisible) continue
-                if (!_apiConnection.value.connected || !syncFleet()) {
-                    checkApiConnection(silent = true)
-                }
+            runCatching { ReminderNotifications.scheduleNext(getApplication()) }
+            val currentSettings = settingsStore.settings.value
+            if (currentSettings.aiEnabled && currentSettings.hasGeminiKey) {
+                checkGeminiConnection(silent = true)
             }
         }
         viewModelScope.launch {
-            val cached = runCatching { productStore.load() }.getOrDefault(emptyList())
-            if (_products.value.isEmpty()) _products.value = cached
+            val bundled = runCatching { productStore.load() }.getOrDefault(emptyList())
+            _products.value = bundled
         }
+    }
+
+    private fun initialConnectionState(settings: AppSettings): ApiConnectionState = when {
+        !settings.aiEnabled -> ApiConnectionState(connected = false, message = "KI deaktiviert – lokale Antworten aktiv")
+        !settings.hasGeminiKey -> ApiConnectionState(connected = false, message = "Kein API-Key – lokale Antworten aktiv")
+        else -> ApiConnectionState(connected = false, model = settings.geminiModel, message = "Noch nicht geprüft")
     }
 
     fun postEvent(message: String) {
@@ -149,18 +153,24 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         val photoPath = _pendingPhotoPath.value
         if (text.isEmpty() && photoPath == null) return
 
-        val plant = plantId?.let { id -> uiState.value.plants.firstOrNull { it.id == id } }
-        val channel = plant?.toChatChannel() ?: ChatChannel.General
-        val plantDocMode = plant == null
+        val snapshot = uiState.value
+        val plant = plantId?.let { id -> snapshot.plants.firstOrNull { it.id == id } }
+        val isPlantChat = plant != null
         val settings = settingsStore.settings.value
+        val priorHistory = if (plant != null) {
+            plantChatMessages(snapshot.messages, plant)
+        } else {
+            docMessages(snapshot.messages)
+        }
+
         viewModelScope.launch {
             runCatching {
                 val hasPhoto = photoPath != null
                 val effectiveText = text.ifBlank { "Was hat meine Pflanze? 🔍" }
                 val healthRelevant = hasPhoto || isHealthRelevant(effectiveText)
                 val scope = plant?.let { MessageScopes.plant(it.id) } ?: MessageScopes.user()
+                val chatMode = if (isPlantChat) ChatMode.CHAT else ChatMode.PLANTDOC
 
-                val chatMode = if (plantDocMode) ChatMode.PLANTDOC else ChatMode.CHAT
                 val userMessage = MessageEntity(
                     scopeType = scope.type.wire,
                     scopeKey = scope.key,
@@ -177,74 +187,112 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.insertMessage(userMessage)
                 _pendingPhotoPath.value = null
 
-                val allPlants = uiState.value.plants
-                val isPlantChat = plant != null
-                syncFleet()
-                val remoteResponse = if (settings.telegramConnected && settings.apiBaseUrl.isNotBlank()) {
-                    val chatScope = ChatScopeMarkers.scopeFor(channel, plantDocMode)
-                    val wireMessage = ChatScopeMarkers.encodeMessage(effectiveText, chatScope)
-                    apiClient.sendMessage(
-                        baseUrl = settings.apiBaseUrl,
-                        messageWithMarker = wireMessage,
-                        expectedScope = chatScope,
-                        mode = if (isPlantChat) PlantBuddyApiClient.MODE_CHAT else PlantBuddyApiClient.MODE_PLANTDOC,
-                        plantName = plant?.nickname,
-                        plantSpecies = plant?.scientificName,
-                        plants = allPlants,
-                    )
+                val allPlants = repository.allPlants()
+                val currentEvents = plannerEvents(allPlants, snapshot.reminders, snapshot.vacations)
+                val todayEpochDay = repository.todayEpochDay()
+
+                val geminiResult = if (settings.aiEnabled && settings.hasGeminiKey) {
+                    if (plant != null) {
+                        geminiClient.askPlantChat(
+                            apiKey = settings.geminiApiKey,
+                            model = settings.geminiModel,
+                            plant = plant,
+                            userText = effectiveText,
+                            photoPath = photoPath,
+                            events = currentEvents,
+                            history = priorHistory,
+                            todayEpochDay = todayEpochDay,
+                        )
+                    } else {
+                        geminiClient.askPlantDoc(
+                            apiKey = settings.geminiApiKey,
+                            model = settings.geminiModel,
+                            userText = effectiveText,
+                            photoPath = photoPath,
+                            plants = allPlants,
+                            events = currentEvents,
+                            history = priorHistory,
+                            todayEpochDay = todayEpochDay,
+                        )
+                    }
                 } else {
                     null
                 }
-                // PlantDoc may just have created or watered a plant.
-                if (remoteResponse?.text != null) syncFleet()
-                val knownPlants = repository.allPlants()
-                val remoteReply = remoteResponse?.text
-                val remoteReminders = remoteResponse?.reminders.orEmpty()
-                val localSeasonal = if (isPlantChat && remoteReminders.isEmpty()) {
+
+                if (geminiResult?.usedModel != null) {
+                    if (geminiResult.usedModel != settings.geminiModel) {
+                        settingsStore.setGeminiModel(geminiResult.usedModel)
+                    }
+                    _apiConnection.value = ApiConnectionState(
+                        checking = false,
+                        connected = true,
+                        model = geminiResult.usedModel,
+                        message = "Verbunden · ${geminiResult.usedModel}",
+                    )
+                } else if (geminiResult?.error != null) {
+                    _apiConnection.value = ApiConnectionState(
+                        checking = false,
+                        connected = false,
+                        model = settings.geminiModel,
+                        message = geminiResult.error,
+                    )
+                    eventChannel.trySend("${geminiResult.error} (lokale Antwort aktiv)")
+                }
+
+                val geminiReminders = geminiResult?.reminders.orEmpty()
+                val localSeasonal = if (isPlantChat && geminiReminders.isEmpty()) {
                     parseSeasonalReminder(effectiveText)
                 } else {
                     null
                 }
 
-                if (remoteReminders.isNotEmpty()) {
-                    remoteReminders.forEach { apiReminder ->
-                        val targetPlant = knownPlants.firstOrNull {
-                            apiReminder.plantName.isNotBlank() &&
-                                it.nickname.equals(apiReminder.plantName, ignoreCase = true)
-                        } ?: plant
+                var remindersChanged = false
+                if (geminiReminders.isNotEmpty()) {
+                    geminiReminders.forEach { rem ->
+                        val targetPlant = allPlants.firstOrNull {
+                            rem.plantName.isNotBlank() && it.nickname.equals(rem.plantName, ignoreCase = true)
+                        } ?: plant ?: allPlants.firstOrNull()
                         if (targetPlant != null) {
                             repository.addCustomReminder(
                                 plantId = targetPlant.id,
-                                kind = apiReminder.kind.ifBlank { ReminderKind.SEASONAL },
-                                dueAtEpochMs = apiReminder.dueAtEpochMs,
-                                note = apiReminder.note,
+                                kind = rem.kind.ifBlank { ReminderKind.SEASONAL },
+                                dueAtEpochMs = rem.dueAtEpochMs,
+                                note = rem.note,
                             )
-                            eventChannel.trySend("Erinnerung „${apiReminder.note}“ für ${targetPlant.nickname} gespeichert. 📅")
+                            remindersChanged = true
+                            eventChannel.trySend("Erinnerung „${rem.note}“ für ${targetPlant.nickname} gespeichert. 📅")
                         }
                     }
-                } else if (isPlantChat && localSeasonal != null && plant != null) {
+                } else if (plant != null && localSeasonal != null) {
                     repository.addCustomReminder(
                         plantId = plant.id,
                         kind = ReminderKind.SEASONAL,
                         dueAtEpochMs = localSeasonal.dueAtEpochMs,
                         note = localSeasonal.note,
                     )
+                    remindersChanged = true
                     eventChannel.trySend("Erinnerung „${localSeasonal.note}“ gespeichert. 📅")
                 }
+                if (remindersChanged) rescheduleReminders()
 
+                val remoteText = geminiResult?.text?.takeIf { it.isNotBlank() }
                 val reply = when {
-                    !remoteReply.isNullOrBlank() && isPlantChat -> apiPlantChatReplyFor(
+                    remoteText != null && isPlantChat -> apiPlantChatReplyFor(
                         input = effectiveText,
-                        replyText = remoteReply,
+                        replyText = remoteText,
                         hasPhoto = hasPhoto,
                     )
-                    !remoteReply.isNullOrBlank() -> apiPlantDocReplyFor(
+                    remoteText != null -> geminiPlantDocReplyFor(
                         input = effectiveText,
-                        replyText = remoteReply,
+                        replyText = remoteText,
+                        diagnosisTitle = geminiResult.healthCard?.title,
+                        diagnosisBody = geminiResult.healthCard?.body,
+                        treatmentTip = geminiResult.healthCard?.tip,
+                        productCategory = geminiResult.productCategory,
                         hasPhoto = hasPhoto,
                     )
                     plant != null -> {
-                        if (remoteReply == null) delay(200)
+                        delay(180)
                         plantChatReplyFor(
                             input = effectiveText,
                             context = plant.toCareContext(),
@@ -252,7 +300,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                     else -> {
-                        if (remoteReply == null) delay(200)
+                        delay(180)
                         plantDocReplyFor(
                             input = effectiveText,
                             context = null,
@@ -260,12 +308,25 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                 }
+
+                val attachedProducts = if (!isPlantChat) {
+                    val category = geminiResult?.productCategory ?: reply.productKey
+                    recommendedProductsForCategory(
+                        products = _products.value,
+                        categoryKey = category,
+                        preferredShopKey = settings.preferredShopKey,
+                        limit = 2,
+                    )
+                } else {
+                    emptyList()
+                }
+
                 repository.insertMessage(
                     reply.toEntity(
                         scope = scope,
                         createdAt = System.currentTimeMillis(),
                         chatMode = chatMode.wire,
-                        products = remoteResponse?.products.orEmpty(),
+                        products = attachedProducts,
                     ),
                 )
             }.onFailure {
@@ -274,26 +335,19 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** Loads the server's scraped products; keeps the cached list on failure. */
-    fun refreshProducts() {
-        val baseUrl = settingsStore.settings.value.apiBaseUrl
-        if (baseUrl.isBlank()) return
-        viewModelScope.launch {
-            val fresh = apiClient.products(baseUrl)
-            if (fresh.isNullOrEmpty()) return@launch
-            _products.value = fresh
-            runCatching { productStore.save(fresh) }
-        }
-    }
-
-    fun checkApiConnection() = checkApiConnection(silent = false)
-
-    private fun checkApiConnection(silent: Boolean) {
-        val baseUrl = settingsStore.settings.value.apiBaseUrl
-        if (baseUrl.isBlank()) {
+    fun checkGeminiConnection(silent: Boolean = false) {
+        val settings = settingsStore.settings.value
+        if (!settings.aiEnabled) {
             _apiConnection.value = ApiConnectionState(
                 connected = false,
-                message = "Keine API-Adresse eingetragen",
+                message = "KI deaktiviert – lokale Antworten aktiv",
+            )
+            return
+        }
+        if (!settings.hasGeminiKey) {
+            _apiConnection.value = ApiConnectionState(
+                connected = false,
+                message = "Kein API-Key – lokale Antworten aktiv",
             )
             return
         }
@@ -303,34 +357,25 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             if (!silent) {
                 _apiConnection.value = _apiConnection.value.copy(
                     checking = true,
-                    message = "Prüfe Verbindung…",
+                    message = "Prüfe API-Key bei Google Gemini…",
                 )
             }
-            val health = apiClient.health(baseUrl)
+            val health = geminiClient.verifyApiKey(settings.geminiApiKey, settings.geminiModel)
             _apiConnection.value = health.toState()
-            if (health.ok) {
-                refreshProducts()
-                syncFleet()
-                val learnedBot = health.botUsername
-                    ?.trim()
-                    ?.removePrefix("@")
-                    .orEmpty()
-                if (
-                    learnedBot.isNotBlank() &&
-                    learnedBot != settingsStore.settings.value.telegramBotUsername
-                ) {
-                    settingsStore.setTelegramBotUsername(learnedBot)
-                }
+            if (health.ok && !health.model.isNullOrBlank()) {
+                settingsStore.setGeminiModel(health.model)
+                if (!silent) eventChannel.trySend("Gemini verbunden (${health.model}). ✨")
+            } else if (!silent && !health.error.isNullOrBlank()) {
+                eventChannel.trySend(health.error)
             }
         }
     }
 
-    private fun ApiHealth.toState(): ApiConnectionState = if (ok) {
+    private fun GeminiHealth.toState(): ApiConnectionState = if (ok) {
         ApiConnectionState(
             checking = false,
             connected = true,
             model = model,
-            botUsername = botUsername,
             message = buildString {
                 append("Verbunden")
                 if (!model.isNullOrBlank()) append(" · $model")
@@ -340,15 +385,17 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         ApiConnectionState(
             checking = false,
             connected = false,
-            message = "Nicht erreichbar – lokale Antworten aktiv",
+            message = error ?: "Nicht verbunden – lokale Antworten aktiv",
         )
     }
 
     fun attachPhoto(uri: Uri) {
         viewModelScope.launch {
-            val path = runCatching { withContext(Dispatchers.IO) {
+            val path = runCatching {
+                withContext(Dispatchers.IO) {
                     savePickedPhoto(uri, File(getApplication<Application>().filesDir, "chat_photos"), "chat", 1400)
-                } }.getOrNull()
+                }
+            }.getOrNull()
             if (path != null) {
                 _pendingPhotoPath.value = path
             } else {
@@ -406,7 +453,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val plant = runCatching { repository.markWatered(plantId) }.getOrNull()
             if (plant != null) {
                 eventChannel.trySend("${plant.nickname} wurde gegossen. 💧")
-                syncFleet()
+                rescheduleReminders()
             }
         }
     }
@@ -417,7 +464,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val target = runCatching { repository.snoozeToEvening(plantId) }.getOrNull()
             if (plant != null && target != null) {
                 eventChannel.trySend("Erinnerung für ${plant.nickname} auf 18:00 verschoben.")
-                syncFleet()
+                rescheduleReminders()
             }
         }
     }
@@ -428,81 +475,41 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val target = runCatching { repository.snoozeLater(plantId) }.getOrNull()
             if (plant != null && target != null) {
                 eventChannel.trySend("Erinnerung für ${plant.nickname} auf morgen 09:00 verschoben.")
-                syncFleet()
+                rescheduleReminders()
             }
         }
     }
 
-    /**
-     * Exchanges the fleet with the server so app and Telegram bot know the same
-     * plants and waterings. Returns false if the server did not answer.
-     */
-    private suspend fun syncFleet(): Boolean = fleetMutex.withLock {
-        val settings = settingsStore.settings.value
-        if (!settings.telegramConnected || settings.apiBaseUrl.isBlank()) return@withLock true
-        val ops = repository.pendingOps()
-        val confirmed = repository.changesToConfirm()
-        val result = apiClient.syncFleet(
-            baseUrl = settings.apiBaseUrl,
-            plants = repository.allPlants(),
-            ops = ops,
-            confirmedChanges = confirmed,
-            planner = repository.currentPlannerEvents(),
-        ) ?: return@withLock false
-        if (ops.isNotEmpty()) repository.forgetOps(ops.size)
-        if (confirmed.isNotEmpty()) repository.forgetConfirmed(confirmed)
-        // Waterings still use the names the app sent, so they come before renames.
-        for (watering in result.waterings) {
-            runCatching { repository.applyWatering(watering.nickname, watering.epochDay) }
-        }
-        for (change in result.changes) {
-            runCatching { repository.applyServerChange(change) }
-        }
-        for (item in result.newPlants) {
-            val name = item.draft.nickname
-            if (repository.allPlants().any { it.nickname.equals(name, ignoreCase = true) }) continue
-            if (runCatching { repository.addPlant(item.draft) }.isFailure) continue
-            item.lastWateredEpochDay?.let { runCatching { repository.applyWatering(name, it) } }
-            eventChannel.trySend("$name gehört jetzt zur Family. 🌿")
-        }
-        true
-    }
-
-    private fun syncSoon() {
-        viewModelScope.launch { syncFleet() }
-    }
-
-    fun setAppVisible(visible: Boolean) {
-        appVisible = visible
-        if (visible && _apiConnection.value.connected) syncSoon()
-    }
-
     fun savePlant(plantId: Long, edit: PlantEdit) {
         viewModelScope.launch {
-            runCatching { fleetMutex.withLock { repository.editPlant(plantId, edit) } }
-                .onSuccess { eventChannel.trySend("${edit.nickname.trim()} gespeichert.") }
+            runCatching { repository.editPlant(plantId, edit) }
+                .onSuccess {
+                    eventChannel.trySend("${edit.nickname.trim()} gespeichert.")
+                    rescheduleReminders()
+                }
                 .onFailure {
                     eventChannel.trySend(
                         if (it is NameTakenException) it.message.orEmpty() else "Änderungen konnten nicht gespeichert werden.",
                     )
                 }
-            syncFleet()
         }
     }
 
     fun deletePlant(plantId: Long) {
         viewModelScope.launch {
-            runCatching { fleetMutex.withLock { repository.deletePlant(plantId) } }
-                .onSuccess { plant -> plant?.let { eventChannel.trySend("${it.nickname} wurde gelöscht.") } }
+            runCatching { repository.deletePlant(plantId) }
+                .onSuccess { plant ->
+                    plant?.let { eventChannel.trySend("${it.nickname} wurde gelöscht.") }
+                    rescheduleReminders()
+                }
                 .onFailure { eventChannel.trySend("Pflanze konnte nicht gelöscht werden.") }
-            syncFleet()
         }
     }
 
     suspend fun suggestCare(facts: CareFacts): Map<CareField, CareSuggestion>? {
         val settings = settingsStore.settings.value
-        if (!settings.telegramConnected || settings.apiBaseUrl.isBlank()) return null
-        return apiClient.suggestCare(settings.apiBaseUrl, facts)
+        if (!settings.aiEnabled || !settings.hasGeminiKey) return null
+        return geminiClient.suggestCare(settings.geminiApiKey, settings.geminiModel, facts)
     }
 
     /** Stores a small and a large copy; returns their paths or null. */
@@ -518,18 +525,22 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     fun addPlannerEntry(plantId: Long, kind: String, note: String, epochDays: List<Long>) {
         viewModelScope.launch {
             runCatching { epochDays.forEach { repository.addPlannerEntry(plantId, kind, note, it) } }
-                .onSuccess { eventChannel.trySend("Termin gespeichert. 📅") }
+                .onSuccess {
+                    eventChannel.trySend("Termin gespeichert. 📅")
+                    rescheduleReminders()
+                }
                 .onFailure { eventChannel.trySend("Termin konnte nicht gespeichert werden.") }
-            syncFleet()
         }
     }
 
     fun recordWatering(plantId: Long, epochDay: Long, ml: Int) {
         viewModelScope.launch {
-            runCatching { fleetMutex.withLock { repository.recordWatering(plantId, epochDay, ml) } }
-                .onSuccess { plant -> plant?.let { eventChannel.trySend("${it.nickname}: Gießen eingetragen. 💧") } }
+            runCatching { repository.recordWatering(plantId, epochDay, ml) }
+                .onSuccess { plant ->
+                    plant?.let { eventChannel.trySend("${it.nickname}: Gießen eingetragen. 💧") }
+                    rescheduleReminders()
+                }
                 .onFailure { eventChannel.trySend("Gießen konnte nicht eingetragen werden.") }
-            syncFleet()
         }
     }
 
@@ -538,7 +549,6 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             runCatching { repository.addVacation(startEpochDay, endEpochDay) }
                 .onSuccess { eventChannel.trySend("Urlaub eingetragen. ☀️") }
                 .onFailure { eventChannel.trySend("Urlaub konnte nicht gespeichert werden.") }
-            syncFleet()
         }
     }
 
@@ -546,8 +556,9 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             runCatching {
                 if (event.isVacation) repository.deleteVacation(event.id) else repository.deleteReminder(event.id)
+            }.onSuccess {
+                if (!event.isVacation) rescheduleReminders()
             }.onFailure { eventChannel.trySend("Termin konnte nicht entfernt werden.") }
-            syncFleet()
         }
     }
 
@@ -556,7 +567,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val result = runCatching { repository.addPlant(draft) }
             if (result.isSuccess) {
                 eventChannel.trySend("${draft.nickname.trim()} gehört jetzt zur Family. 🌿")
-                syncFleet()
+                rescheduleReminders()
             } else {
                 val error = result.exceptionOrNull()
                 eventChannel.trySend(
@@ -568,41 +579,96 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearAllData() {
         viewModelScope.launch {
-            runCatching { fleetMutex.withLock { repository.clearAllData() } }
+            runCatching { repository.clearAllData() }
                 .onSuccess {
                     _pendingPhotoPath.value = null
                     eventChannel.trySend("Alle Daten wurden gelöscht.")
+                    rescheduleReminders()
                 }
                 .onFailure { eventChannel.trySend("Daten konnten nicht gelöscht werden.") }
-            syncFleet()
         }
     }
 
     fun restoreDemoData() {
         viewModelScope.launch {
-            runCatching { fleetMutex.withLock { repository.restoreDemoData() } }
+            runCatching { repository.restoreDemoData() }
                 .onSuccess {
                     eventChannel.trySend("Demo-Daten wurden wiederhergestellt.")
+                    rescheduleReminders()
                 }
                 .onFailure { eventChannel.trySend("Demo-Daten konnten nicht geladen werden.") }
-            syncFleet()
         }
     }
 
-    fun setTelegramConnected(value: Boolean) = settingsStore.setTelegramConnected(value)
+    fun addHausmeisterNote(screen: String, text: String) {
+        viewModelScope.launch {
+            runCatching { hausmeisterStore.addEntry(screen, text) }
+                .onFailure { eventChannel.trySend("Notiz konnte nicht gespeichert werden.") }
+        }
+    }
 
-    fun setRemindersEnabled(value: Boolean) = settingsStore.setRemindersEnabled(value)
+    fun deleteHausmeisterNote(id: Long) {
+        viewModelScope.launch {
+            runCatching { hausmeisterStore.deleteEntry(id) }
+        }
+    }
 
-    fun setQuietHoursEnabled(value: Boolean) = settingsStore.setQuietHoursEnabled(value)
+    fun clearHausmeisterNotes() {
+        viewModelScope.launch {
+            runCatching { hausmeisterStore.clearAll() }
+                .onSuccess { eventChannel.trySend("Hausmeister-Notizen geleert.") }
+        }
+    }
+
+    fun hausmeisterExportFile(): File = hausmeisterStore.exportFile()
+
+    fun hausmeisterExportText(): String = hausmeisterStore.exportText()
+
+    fun setAiEnabled(value: Boolean) {
+        settingsStore.setAiEnabled(value)
+        if (value && settingsStore.settings.value.hasGeminiKey) {
+            checkGeminiConnection(silent = true)
+        } else {
+            _apiConnection.value = initialConnectionState(settingsStore.settings.value)
+        }
+    }
+
+    fun saveGeminiApiKey(value: String) {
+        val cleaned = value.trim()
+        settingsStore.setGeminiApiKey(cleaned)
+        if (cleaned.isNotEmpty()) {
+            settingsStore.setAiEnabled(true)
+            checkGeminiConnection(silent = false)
+        } else {
+            _apiConnection.value = initialConnectionState(settingsStore.settings.value)
+            eventChannel.trySend("API-Key entfernt – lokale Antworten aktiv.")
+        }
+    }
+
+    fun setRemindersEnabled(value: Boolean) {
+        settingsStore.setRemindersEnabled(value)
+        rescheduleReminders()
+    }
+
+    fun setQuietHoursEnabled(value: Boolean) {
+        settingsStore.setQuietHoursEnabled(value)
+        rescheduleReminders()
+    }
 
     fun setPreferredShopKey(value: String) = settingsStore.setPreferredShopKey(value)
 
-    fun setApiBaseUrl(value: String) {
-        settingsStore.setApiBaseUrl(value)
-        checkApiConnection()
+    fun rescheduleReminders() {
+        ReminderNotifications.scheduleNextAsync(getApplication())
     }
 
-    fun setTelegramBotUsername(value: String) = settingsStore.setTelegramBotUsername(value)
+    fun sendTestNotification() {
+        val sent = ReminderNotifications.sendTestNotification(getApplication())
+        if (sent) {
+            eventChannel.trySend("Test-Benachrichtigung gesendet. 🔔")
+        } else {
+            eventChannel.trySend("Bitte Benachrichtigungen in Android erlauben.")
+        }
+    }
 
     private fun PlantEntity.toCareContext(): PlantCareContext = PlantCareContext(
         nickname = nickname,
@@ -613,8 +679,4 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         substrate = substrate,
         fertilizeDays = fertilizeDays,
     )
-
-    companion object {
-        private const val API_RETRY_INTERVAL_MS = 10_000L
-    }
 }

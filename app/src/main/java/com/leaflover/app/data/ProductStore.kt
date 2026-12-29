@@ -1,24 +1,77 @@
 package com.leaflover.app.data
 
 import android.content.Context
+import com.leaflover.app.domain.ALL_SHOPS_KEY
 import com.leaflover.app.domain.ShopProduct
+import com.leaflover.app.domain.gardenShopByKey
+import com.leaflover.app.domain.shopCategoryByKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
-/** Keeps the last product list on the device so the shop also works offline. */
+/** Loads the curated Austrian market products bundled inside the APK assets. */
 class ProductStore(context: Context) {
-    private val file = File(context.filesDir, "shop_products.json")
+    private val appContext = context.applicationContext
+    @Volatile
+    private var cached: List<ShopProduct>? = null
 
     suspend fun load(): List<ShopProduct> = withContext(Dispatchers.IO) {
-        if (file.exists()) decodeProducts(file.readText()) else emptyList()
+        cached?.let { return@withContext it }
+        val loaded = runCatching {
+            appContext.assets.open(BUNDLED_ASSET_NAME)
+                .bufferedReader(Charsets.UTF_8)
+                .use { decodeProducts(it.readText()) }
+        }.getOrDefault(emptyList())
+        cached = loaded
+        loaded
     }
 
-    suspend fun save(products: List<ShopProduct>) = withContext(Dispatchers.IO) {
-        file.writeText(encodeProducts(products))
+    companion object {
+        const val BUNDLED_ASSET_NAME = "products.json"
     }
+}
+
+/** Picks up to [limit] bundled products matching a PlantDoc category suggestion. */
+fun recommendedProductsForCategory(
+    products: List<ShopProduct>,
+    categoryKey: String?,
+    preferredShopKey: String = ALL_SHOPS_KEY,
+    limit: Int = 2,
+): List<ShopProduct> {
+    if (categoryKey.isNullOrBlank() || products.isEmpty() || limit <= 0) return emptyList()
+    val canonicalCategory = shopCategoryByKey(categoryKey)?.key ?: return emptyList()
+    val inCategory = products.filter { it.category == canonicalCategory }
+    if (inCategory.isEmpty()) return emptyList()
+
+    val preferredDomain = if (preferredShopKey != ALL_SHOPS_KEY) {
+        gardenShopByKey(preferredShopKey)?.domain
+    } else {
+        null
+    }
+    val preferred = preferredDomain?.let { domain -> inCategory.filter { it.shopName == domain } }.orEmpty()
+    val pool = if (preferred.isNotEmpty()) preferred else inCategory
+
+    val sorted = pool.sortedWith(
+        compareBy<ShopProduct>(
+            { it.priceEur == null },
+            { it.priceEur ?: Double.MAX_VALUE },
+        ),
+    )
+    // Prefer distinct shops when showing multiple cards.
+    val picked = mutableListOf<ShopProduct>()
+    val seenShops = mutableSetOf<String>()
+    for (item in sorted) {
+        if (picked.size >= limit) break
+        if (seenShops.add(item.shopName)) picked.add(item)
+    }
+    if (picked.size < limit) {
+        for (item in sorted) {
+            if (picked.size >= limit) break
+            if (item !in picked) picked.add(item)
+        }
+    }
+    return picked
 }
 
 fun encodeProducts(products: List<ShopProduct>): String {

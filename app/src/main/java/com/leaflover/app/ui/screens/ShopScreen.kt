@@ -172,7 +172,7 @@ fun ShopScreen(
                         Text(
                             text = when {
                                 products.isEmpty() && !isPlants ->
-                                    "Noch keine Produkte geladen. Sie erscheinen, sobald der PlantBuddy-Server erreichbar ist."
+                                    "Aktuell sind keine Produkte geladen. Du kannst direkt beim Händler suchen."
                                 selectedShop != null ->
                                     "Bei ${selectedShop.name} ist gerade nichts zu ${category.name} gelistet."
                                 else -> "Zu ${category.name} ist gerade nichts gelistet."
@@ -206,7 +206,7 @@ fun ShopScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Alle vier sind österreichische Betriebe mit regionalem oder biologischem Schwerpunkt. Die Preise werden einmal täglich abgeglichen – verbindlich ist der Preis im Shop.",
+                        text = "Alle vier sind österreichische Betriebe mit regionalem oder biologischem Schwerpunkt. Die Auswahl ist direkt in der App hinterlegt – verbindlich ist der aktuelle Preis im Shop.",
                         color = Sage,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,

@@ -234,6 +234,42 @@ fun apiPlantDocReplyFor(
     )
 }
 
+/** Converts a structured Gemini PlantDoc response into a message or health card. */
+fun geminiPlantDocReplyFor(
+    input: String,
+    replyText: String,
+    diagnosisTitle: String?,
+    diagnosisBody: String?,
+    treatmentTip: String?,
+    productCategory: String?,
+    hasPhoto: Boolean = false,
+): PlantDocReply {
+    if (!diagnosisTitle.isNullOrBlank() && !diagnosisBody.isNullOrBlank()) {
+        val summary = buildString {
+            append(diagnosisTitle)
+            append(" – ")
+            append(diagnosisBody)
+            if (!treatmentTip.isNullOrBlank()) append(" Tipp: $treatmentTip")
+        }
+        return PlantDocReply(
+            kind = MessageKind.HEALTH_CARD,
+            text = replyText.trim().ifBlank { summary },
+            healthRelevant = true,
+            priority = hiddenPriorityFor(input, healthRelevant = true),
+            diagnosisTitle = diagnosisTitle,
+            diagnosisBody = diagnosisBody,
+            treatmentTip = treatmentTip?.ifBlank { null },
+            productKey = productCategory ?: suggestedProductKeyFor(input) ?: "duenger",
+        )
+    }
+    val base = apiPlantDocReplyFor(input = input, replyText = replyText, hasPhoto = hasPhoto)
+    return if (productCategory != null && base.kind == MessageKind.HEALTH_CARD) {
+        base.copy(productKey = productCategory)
+    } else {
+        base
+    }
+}
+
 fun plantDocReplyFor(
     input: String,
     context: PlantCareContext?,

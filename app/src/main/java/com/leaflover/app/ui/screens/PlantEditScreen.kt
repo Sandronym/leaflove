@@ -287,7 +287,7 @@ fun PlantEditScreen(
                 SectionLabel(text = "Pflege", icon = StethoscopeIcon)
                 Text(
                     text = when (docState) {
-                        DocState.OFFLINE -> "Der Doc ist gerade nicht erreichbar."
+                        DocState.OFFLINE -> "Für Doc-Vorschläge bitte Gemini API-Key in den Einstellungen hinterlegen."
                         DocState.IDLE -> "Wähle die Art, dann macht der Doc Vorschläge."
                         else -> "Tippe auf einen Vorschlag vom Doc, um ihn zu übernehmen. KI-Einschätzung ohne Gewähr."
                     },
@@ -414,7 +414,7 @@ fun PlantEditScreen(
     if (confirmDelete) {
         ForestDialog(onDismiss = { confirmDelete = false }, title = "${plant.nickname} löschen?") {
             Text(
-                "Die Pflanze, ihre Termine und ihr Chat verschwinden aus der App. Auch der Telegram-Bot kennt sie dann nicht mehr.",
+                "Die Pflanze, ihre Termine und ihr Chat werden lokal aus der App entfernt.",
                 color = Sage,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,

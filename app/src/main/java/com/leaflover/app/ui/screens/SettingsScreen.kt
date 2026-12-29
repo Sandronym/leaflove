@@ -1,7 +1,12 @@
 package com.leaflover.app.ui.screens
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,14 +24,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -43,12 +52,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.leaflover.app.BuildConfig
 import com.leaflover.app.ApiConnectionState
+import com.leaflover.app.BuildConfig
 import com.leaflover.app.data.AppSettings
+import com.leaflover.app.notifications.ReminderNotifications
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.GoldSwitch
@@ -56,20 +67,21 @@ import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SettingsRow
+import com.leaflover.app.ui.openExternalUrl
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.Danger
 import com.leaflover.app.ui.theme.DangerBg
 import com.leaflover.app.ui.theme.ForestBg
+import com.leaflover.app.ui.theme.ForestBgDeep
 import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.ForestDivider
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
-import com.leaflover.app.ui.theme.ForestBgDeep
-import com.leaflover.app.ui.theme.ForestSurfaceHigh
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
-import com.leaflover.app.ui.openExternalUrl
+
+private const val GOOGLE_AI_STUDIO_URL = "https://aistudio.google.com/apikey"
 
 @Composable
 fun SettingsScreen(
@@ -77,12 +89,13 @@ fun SettingsScreen(
     apiConnection: ApiConnectionState,
     plantCount: Int,
     messageCount: Int,
-    onTelegramChange: (Boolean) -> Unit,
+    onAiEnabledChange: (Boolean) -> Unit,
+    onSaveGeminiApiKey: (String) -> Unit,
+    onCheckGemini: () -> Unit,
     onRemindersChange: (Boolean) -> Unit,
     onQuietHoursChange: (Boolean) -> Unit,
-    onApiBaseUrlChange: (String) -> Unit,
-    onTelegramBotUsernameChange: (String) -> Unit,
-    onCheckApi: () -> Unit,
+    onSendTestNotification: () -> Unit,
+    onRescheduleReminders: () -> Unit,
     onClearAllData: () -> Unit,
     onRestoreDemoData: () -> Unit,
     onBack: () -> Unit,
@@ -92,13 +105,18 @@ fun SettingsScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
-    var showApiDialog by remember { mutableStateOf(false) }
-    var apiUrlDraft by remember(settings.apiBaseUrl) { mutableStateOf(settings.apiBaseUrl) }
-    var botUsernameDraft by remember(settings.telegramBotUsername, apiConnection.botUsername) {
-        mutableStateOf(
-            apiConnection.botUsername?.takeIf { it.isNotBlank() }
-                ?: settings.telegramBotUsername,
-        )
+    var showAiDialog by remember { mutableStateOf(false) }
+    var apiKeyDraft by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
+    var hasNotifPermission by remember {
+        mutableStateOf(ReminderNotifications.hasNotificationPermission(context))
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasNotifPermission = granted && ReminderNotifications.hasNotificationPermission(context)
+        if (hasNotifPermission) onRescheduleReminders()
     }
 
     Column(
@@ -128,22 +146,24 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(0.dp),
             ) {
                 SettingsRow(
-                    icon = Icons.AutoMirrored.Outlined.Send,
-                    title = "Telegram & PlantDoc API",
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "PlantDoc KI (Gemini)",
                     subtitle = when {
-                        !settings.telegramConnected -> "Deaktiviert · lokale Antworten"
-                        apiConnection.checking -> "Prüfe Verbindung…"
-                        apiConnection.connected -> "Verbunden · ${apiConnection.model ?: "Gemini"}"
-                        else -> "Lokal · ${apiConnection.message}"
+                        !settings.aiEnabled -> "Deaktiviert · lokale Antworten"
+                        !settings.hasGeminiKey -> "Kein API-Key · lokale Antworten aktiv"
+                        apiConnection.checking -> "Prüfe API-Key…"
+                        apiConnection.connected -> "Aktiv · ${apiConnection.model ?: settings.geminiModel}"
+                        else -> apiConnection.message
                     },
                     onClick = {
-                        showApiDialog = true
-                        onCheckApi()
+                        apiKeyDraft = settings.geminiApiKey
+                        showAiDialog = true
+                        if (settings.hasGeminiKey && !apiConnection.connected) onCheckGemini()
                     },
                 ) {
                     GoldSwitch(
-                        checked = settings.telegramConnected,
-                        onCheckedChange = onTelegramChange,
+                        checked = settings.aiEnabled,
+                        onCheckedChange = onAiEnabledChange,
                     )
                 }
                 HorizontalDivider(
@@ -170,7 +190,10 @@ fun SettingsScreen(
                     } else {
                         "Deaktiviert"
                     },
-                    onClick = { showReminderDialog = true },
+                    onClick = {
+                        hasNotifPermission = ReminderNotifications.hasNotificationPermission(context)
+                        showReminderDialog = true
+                    },
                 ) {
                     Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
                 }
@@ -202,17 +225,17 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 KnowledgeRow(
                     icon = Icons.Outlined.CheckCircle,
-                    text = "Nachrichten werden einer Pflanze, ihrer Gattung oder dir als Nutzer zugeordnet.",
+                    text = "PlantDoc und Pflanzen-Chats sprechen direkt mit Google Gemini, sobald dein eigener API-Key hinterlegt ist.",
                 )
                 Spacer(Modifier.height(8.dp))
                 KnowledgeRow(
                     icon = Icons.Outlined.NotificationsActive,
-                    text = "Gieß-Erinnerungen werden separat als Reminder gespeichert – nie als Chatnachricht.",
+                    text = "Gieß- und Planer-Erinnerungen laufen lokal über Android-Benachrichtigungen – ganz ohne Server oder Telegram.",
                 )
                 Spacer(Modifier.height(8.dp))
                 KnowledgeRow(
                     icon = Icons.Outlined.Shield,
-                    text = "Alle Daten bleiben auf diesem Gerät. PlantDoc-Einschätzungen sind ohne Gewähr.",
+                    text = "Alle Pflanzendaten und Hausmeister-Notizen bleiben auf diesem Gerät. KI-Einschätzungen sind ohne Gewähr.",
                 )
             }
 
@@ -231,7 +254,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
-                    text = "Botanical Forest · Lokale Datenhaltung",
+                    text = "Botanical Forest · Standalone Android-App",
                     color = SageDim,
                     fontSize = 11.sp,
                 )
@@ -239,12 +262,10 @@ fun SettingsScreen(
         }
     }
 
-    if (showApiDialog) {
-        val botUsername = apiConnection.botUsername?.takeIf { it.isNotBlank() }
-            ?: settings.telegramBotUsername
-        ForestDialog(onDismiss = { showApiDialog = false }, title = "Telegram & PlantDoc API") {
+    if (showAiDialog) {
+        ForestDialog(onDismiss = { showAiDialog = false }, title = "PlantDoc KI (Gemini)") {
             Text(
-                text = "Die App spricht mit dem lokalen PlantBuddy-Server (Gemini). Jede Nachricht trägt eine versteckte Chat-ID: eine für den Doc und je eine pro Pflanze. API-Adresse und Telegram-Bot-Name werden automatisch erkannt; ist der Server nicht erreichbar, antwortet PlantDoc lokal.",
+                text = "Die App spricht direkt mit Google Gemini – für den Plant Doc, Foto-Diagnosen, Pflegevorschläge und den Chat mit deinen Pflanzen. Ohne API-Key antworten Doc und Pflanzen lokal.",
                 color = Sage,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
@@ -258,7 +279,12 @@ fun SettingsScreen(
                     .padding(12.dp),
             ) {
                 Text(
-                    text = if (apiConnection.connected) "Server verbunden" else "Server nicht erreichbar",
+                    text = when {
+                        apiConnection.checking -> "Prüfe API-Key…"
+                        apiConnection.connected -> "Gemini bereit"
+                        settings.hasGeminiKey -> "Nicht verbunden"
+                        else -> "Noch kein API-Key hinterlegt"
+                    },
                     color = if (apiConnection.connected) GoldBright else Sage,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -269,72 +295,53 @@ fun SettingsScreen(
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                 )
-                apiConnection.botUsername?.takeIf { it.isNotBlank() }?.let { username ->
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Telegram-Bot: @$username",
-                        color = Gold,
-                        fontSize = 12.sp,
-                    )
-                }
             }
             Spacer(Modifier.height(12.dp))
-            SettingsField(
-                label = "API-Adresse",
-                value = apiUrlDraft,
-                placeholder = AppSettings.DEFAULT_API_BASE_URL,
-                onValueChange = { apiUrlDraft = it },
-            )
-            Spacer(Modifier.height(10.dp))
-            SettingsField(
-                label = "Telegram-Bot (optional, ohne @)",
-                value = botUsernameDraft,
-                placeholder = "wird automatisch vom Server erkannt",
-                keyboardType = KeyboardType.Uri,
-                onValueChange = { botUsernameDraft = it },
+            ApiKeyField(
+                label = "Gemini API-Key",
+                value = apiKeyDraft,
+                placeholder = "AIza…",
+                visible = showApiKey,
+                onToggleVisible = { showApiKey = !showApiKey },
+                onValueChange = { apiKeyDraft = it },
             )
             Spacer(Modifier.height(12.dp))
             PillButton(
                 text = "Speichern & prüfen",
-                onClick = {
-                    onApiBaseUrlChange(apiUrlDraft)
-                    onTelegramBotUsernameChange(botUsernameDraft)
-                },
+                onClick = { onSaveGeminiApiKey(apiKeyDraft) },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
-            if (botUsername.isNotBlank()) {
-                PillButton(
-                    text = "Telegram-Bot öffnen (@$botUsername)",
-                    onClick = {
-                        openExternalUrl(context, "https://t.me/${botUsername.removePrefix("@")}")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    filled = false,
-                    contentColor = GoldBright,
-                    borderColor = Gold.copy(alpha = 0.55f),
-                )
-                Spacer(Modifier.height(8.dp))
-            }
+            PillButton(
+                text = "Kostenlosen API-Key erstellen",
+                onClick = { openExternalUrl(context, GOOGLE_AI_STUDIO_URL) },
+                icon = Icons.Outlined.OpenInNew,
+                modifier = Modifier.fillMaxWidth(),
+                filled = false,
+                contentColor = GoldBright,
+                borderColor = Gold.copy(alpha = 0.55f),
+            )
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PillButton(
-                    text = "Prüfen",
-                    onClick = {
-                        onApiBaseUrlChange(apiUrlDraft)
-                        onTelegramBotUsernameChange(botUsernameDraft)
-                        onCheckApi()
-                    },
-                    modifier = Modifier.weight(1f),
-                    filled = false,
-                    contentColor = GoldBright,
-                    borderColor = Gold.copy(alpha = 0.55f),
-                )
+                if (settings.hasGeminiKey || apiKeyDraft.isNotBlank()) {
+                    PillButton(
+                        text = "Key löschen",
+                        onClick = {
+                            apiKeyDraft = ""
+                            onSaveGeminiApiKey("")
+                        },
+                        modifier = Modifier.weight(1f),
+                        filled = false,
+                        contentColor = Danger,
+                        borderColor = Danger.copy(alpha = 0.6f),
+                    )
+                }
                 PillButton(
                     text = "Schließen",
-                    onClick = { showApiDialog = false },
+                    onClick = { showAiDialog = false },
                     modifier = Modifier.weight(1f),
                     filled = false,
                     contentColor = Sage,
@@ -390,8 +397,8 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Gieß-Erinnerungen", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Fällige Pflanzen im Planer vormerken", color = Sage, fontSize = 12.sp)
+                    Text("Android-Benachrichtigungen", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Gieß- & Planer-Erinnerungen direkt aufs Handy", color = Sage, fontSize = 12.sp)
                 }
                 GoldSwitch(
                     checked = settings.remindersEnabled,
@@ -421,20 +428,49 @@ fun SettingsScreen(
                     .padding(12.dp),
             ) {
                 Text(
-                    text = "Erinnerungen werden nur als Reminder gespeichert – nie als Chatnachricht.",
-                    color = GoldBright,
+                    text = if (hasNotifPermission) {
+                        "Benachrichtigungen sind erlaubt ✓"
+                    } else {
+                        "Benachrichtigungen sind noch nicht erlaubt"
+                    },
+                    color = if (hasNotifPermission) GoldBright else Danger,
                     fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Hinweis: In dieser Version zeigt dir der Planer fällige Erinnerungen. Geplante Android-Benachrichtigungen folgen in einem Update.",
+                    text = "LeafLover erinnert dich direkt per Android-Benachrichtigung an fällige Pflanzen und Planer-Termine – mit „Gegossen“-Knopf direkt in der Meldung.",
                     color = Sage,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Spacer(Modifier.height(10.dp))
+                PillButton(
+                    text = "Benachrichtigungen erlauben",
+                    onClick = {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            PillButton(
+                text = "Test-Benachrichtigung senden",
+                onClick = {
+                    if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        onSendTestNotification()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                filled = false,
+                contentColor = GoldBright,
+                borderColor = Gold.copy(alpha = 0.55f),
+            )
+            Spacer(Modifier.height(10.dp))
             PillButton(
                 text = "Fertig",
                 onClick = { showReminderDialog = false },
@@ -446,7 +482,7 @@ fun SettingsScreen(
     if (showPrivacyDialog) {
         ForestDialog(onDismiss = { showPrivacyDialog = false }, title = "Datenschutz / Daten löschen") {
             Text(
-                text = "Alle Pflanzen, Erinnerungen, Chatnachrichten und angehängten Fotos liegen lokal auf diesem Gerät. Pflanzendaten, Gießtermine und deine Nachrichten gehen an die eingetragene API, mit der auch dein Telegram-Bot arbeitet; er nutzt für Antworten Gemini.",
+                text = "Alle Pflanzen, Erinnerungen, Chatverläufe, Fotos und Hausmeister-Notizen liegen ausschließlich lokal auf diesem Gerät. Nur wenn du einen eigenen Gemini API-Key hinterlegst und KI aktivierst, werden Chatnachrichten und angehängte Fotos direkt an Google Gemini gesendet.",
                 color = Sage,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -460,7 +496,7 @@ fun SettingsScreen(
                     .padding(12.dp),
             ) {
                 Text(
-                    text = "Löschen entfernt die komplette Family, alle Erinnerungen, Chatverläufe und Fotos. Auch der Telegram-Bot kennt diese Pflanzen danach nicht mehr. Das lässt sich nur über die Demo-Daten oder eigene Pflanzen wieder aufbauen.",
+                    text = "Löschen entfernt die komplette Family, alle Erinnerungen, Chatverläufe und Fotos. Dein Gemini API-Key und deine Hausmeister-Notizen bleiben erhalten.",
                     color = Danger,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
@@ -501,38 +537,54 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsField(
+private fun ApiKeyField(
     label: String,
     value: String,
     placeholder: String,
+    visible: Boolean,
+    onToggleVisible: () -> Unit,
     onValueChange: (String) -> Unit,
-    keyboardType: KeyboardType = KeyboardType.Uri,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(text = label, color = Sage, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .background(ForestBgDeep, shape)
                 .border(1.dp, ForestCardBorder, shape)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            textStyle = TextStyle(color = Cream, fontSize = 14.sp),
-            cursorBrush = SolidColor(Gold),
-            singleLine = true,
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = keyboardType),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) {
-                        Text(text = placeholder, color = SageDim, fontSize = 13.sp, maxLines = 1)
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                modifier = Modifier.weight(1f),
+                textStyle = TextStyle(color = Cream, fontSize = 14.sp),
+                cursorBrush = SolidColor(Gold),
+                singleLine = true,
+                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) {
+                            Text(text = placeholder, color = SageDim, fontSize = 13.sp, maxLines = 1)
+                        }
+                        inner()
                     }
-                    inner()
-                }
-            },
-        )
+                },
+            )
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                contentDescription = if (visible) "Key verbergen" else "Key anzeigen",
+                tint = Sage,
+                modifier = Modifier
+                    .size(20.dp)
+                    .clickable(onClick = onToggleVisible),
+            )
+        }
     }
 }
 

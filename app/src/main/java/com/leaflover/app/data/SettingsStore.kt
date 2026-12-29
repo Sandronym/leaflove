@@ -1,22 +1,25 @@
 package com.leaflover.app.data
 
-import com.leaflover.app.domain.ALL_SHOPS_KEY
 import android.content.Context
 import android.content.SharedPreferences
+import com.leaflover.app.domain.ALL_SHOPS_KEY
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class AppSettings(
-    val telegramConnected: Boolean = true,
+    val aiEnabled: Boolean = true,
+    val geminiApiKey: String = "",
+    val geminiModel: String = DEFAULT_GEMINI_MODEL,
     val remindersEnabled: Boolean = true,
     val quietHoursEnabled: Boolean = true,
     val preferredShopKey: String = ALL_SHOPS_KEY,
-    val apiBaseUrl: String = DEFAULT_API_BASE_URL,
-    val telegramBotUsername: String = "",
 ) {
+    val hasGeminiKey: Boolean
+        get() = geminiApiKey.isNotBlank()
+
     companion object {
-        const val DEFAULT_API_BASE_URL = "http://127.0.0.1:8787"
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
     }
 }
 
@@ -28,18 +31,35 @@ class SettingsStore(context: Context) {
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     private fun read(): AppSettings = AppSettings(
-        telegramConnected = prefs.getBoolean(KEY_TELEGRAM, true),
+        aiEnabled = if (prefs.contains(KEY_AI_ENABLED)) {
+            prefs.getBoolean(KEY_AI_ENABLED, true)
+        } else {
+            prefs.getBoolean(LEGACY_KEY_TELEGRAM, true)
+        },
+        geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, "") ?: "",
+        geminiModel = prefs.getString(KEY_GEMINI_MODEL, AppSettings.DEFAULT_GEMINI_MODEL)
+            .orEmpty()
+            .ifBlank { AppSettings.DEFAULT_GEMINI_MODEL },
         remindersEnabled = prefs.getBoolean(KEY_REMINDERS, true),
         quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS, true),
         preferredShopKey = prefs.getString(KEY_PREFERRED_SHOP, ALL_SHOPS_KEY) ?: ALL_SHOPS_KEY,
-        apiBaseUrl = prefs.getString(KEY_API_BASE_URL, AppSettings.DEFAULT_API_BASE_URL)
-            ?: AppSettings.DEFAULT_API_BASE_URL,
-        telegramBotUsername = prefs.getString(KEY_TELEGRAM_BOT_USERNAME, "") ?: "",
     )
 
-    fun setTelegramConnected(value: Boolean) {
-        prefs.edit().putBoolean(KEY_TELEGRAM, value).apply()
-        _settings.value = _settings.value.copy(telegramConnected = value)
+    fun setAiEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_AI_ENABLED, value).apply()
+        _settings.value = _settings.value.copy(aiEnabled = value)
+    }
+
+    fun setGeminiApiKey(value: String) {
+        val cleaned = value.trim()
+        prefs.edit().putString(KEY_GEMINI_API_KEY, cleaned).apply()
+        _settings.value = _settings.value.copy(geminiApiKey = cleaned)
+    }
+
+    fun setGeminiModel(value: String) {
+        val cleaned = value.trim().ifBlank { AppSettings.DEFAULT_GEMINI_MODEL }
+        prefs.edit().putString(KEY_GEMINI_MODEL, cleaned).apply()
+        _settings.value = _settings.value.copy(geminiModel = cleaned)
     }
 
     fun setRemindersEnabled(value: Boolean) {
@@ -57,25 +77,14 @@ class SettingsStore(context: Context) {
         _settings.value = _settings.value.copy(preferredShopKey = value)
     }
 
-    fun setApiBaseUrl(value: String) {
-        val trimmed = value.trim().trimEnd('/')
-        prefs.edit().putString(KEY_API_BASE_URL, trimmed).apply()
-        _settings.value = _settings.value.copy(apiBaseUrl = trimmed)
-    }
-
-    fun setTelegramBotUsername(value: String) {
-        val cleaned = value.trim().removePrefix("@")
-        prefs.edit().putString(KEY_TELEGRAM_BOT_USERNAME, cleaned).apply()
-        _settings.value = _settings.value.copy(telegramBotUsername = cleaned)
-    }
-
     companion object {
         const val PREFS = "leavelover_settings"
-        private const val KEY_TELEGRAM = "telegram_connected"
+        private const val KEY_AI_ENABLED = "ai_enabled"
+        private const val LEGACY_KEY_TELEGRAM = "telegram_connected"
+        private const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        private const val KEY_GEMINI_MODEL = "gemini_model"
         private const val KEY_REMINDERS = "reminders_enabled"
         private const val KEY_QUIET_HOURS = "quiet_hours_enabled"
         private const val KEY_PREFERRED_SHOP = "preferred_shop"
-        private const val KEY_API_BASE_URL = "api_base_url"
-        private const val KEY_TELEGRAM_BOT_USERNAME = "telegram_bot_username"
     }
 }

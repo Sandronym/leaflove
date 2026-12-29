@@ -24,7 +24,7 @@ import httpx
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 
-from products import is_relevant
+from products import is_relevant, select_products
 from db import (
     DEFAULT_DB_PATH,
     PRODUCT_CATEGORIES,
@@ -36,6 +36,9 @@ from db import (
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 FALLBACK_PRODUCTS_PATH = PROJECT_ROOT / "fallback_products.json"
+APP_PRODUCTS_ASSET_PATH = (
+    PROJECT_ROOT / "app" / "src" / "main" / "assets" / "products.json"
+)
 
 USER_AGENT = (
     "PlantBuddyBot/0.1 (LeafLover plant-care app; "
@@ -833,10 +836,26 @@ def _print_outcomes(outcomes: list[ScrapeOutcome]) -> None:
         )
 
 
+def export_app_products(
+    output_path: str | Path = APP_PRODUCTS_ASSET_PATH,
+    *,
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> int:
+    """Write the curated product selection into the Android app's asset JSON."""
+    items = select_products(db_path=db_path)
+    target = Path(output_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(items, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return len(items)
+
+
 def main(argv: list[str] | None = None) -> int:
     load_dotenv(PROJECT_ROOT / ".env")
     parser = argparse.ArgumentParser(
-        description="Scrape Austrian plant-care shops into PlantBuddy SQLite."
+        description="Scrape Austrian plant-care shops into SQLite and Android assets."
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
@@ -849,8 +868,22 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Scrape all product categories",
     )
+    group.add_argument(
+        "--export-only",
+        action="store_true",
+        help="Export current SQLite products to app/src/main/assets/products.json without scraping",
+    )
+    parser.add_argument(
+        "--no-export",
+        action="store_true",
+        help="Skip writing app/src/main/assets/products.json",
+    )
     args = parser.parse_args(argv)
     init_db(DEFAULT_DB_PATH)
+    if args.export_only:
+        count = export_app_products(db_path=DEFAULT_DB_PATH)
+        print(f"[export] {count} Produkte nach {APP_PRODUCTS_ASSET_PATH} geschrieben")
+        return 0
     if args.all:
         outcomes = scrape_all(db_path=DEFAULT_DB_PATH)
         categories = list(PRODUCT_CATEGORIES)
@@ -869,6 +902,9 @@ def main(argv: list[str] | None = None) -> int:
                 f"Beste Empfehlung {category}: {primary['title']} "
                 f"({primary['shop_name']}, {primary['price_eur']} EUR)"
             )
+    if not args.no_export:
+        count = export_app_products(db_path=DEFAULT_DB_PATH)
+        print(f"[export] {count} Produkte nach {APP_PRODUCTS_ASSET_PATH} geschrieben")
     return 0
 
 

@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch
 
-import bot
 from db import init_db, upsert_products
 from products import format_product_links, is_relevant, scrape_is_due, select_products
+from scraper import export_app_products
 
 
 def product(title: str, price: float | None, **extra: object) -> dict[str, object]:
@@ -27,7 +26,7 @@ def product(title: str, price: float | None, **extra: object) -> dict[str, objec
     }
 
 
-class ProductTests(unittest.IsolatedAsyncioTestCase):
+class ProductTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -134,28 +133,27 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
             ["Altbestand Dünger"],
         )
 
-    def test_telegram_links(self) -> None:
+    def test_formatted_links(self) -> None:
         upsert_products([product("Dünger", 5.5)], db_path=self.db_path)
         text = format_product_links(select_products(db_path=self.db_path))
         self.assertIn("5,50 €", text)
         self.assertIn("https://x.at/Dünger", text)
 
-    def test_api_start_waits_for_a_busy_port(self) -> None:
-        with (
-            patch("bot.start_server_thread", side_effect=[OSError, "server"]) as start,
-            patch("bot.sleep"),
-        ):
-            self.assertEqual(bot._start_api_with_retry(None, port=1), "server")
-        self.assertEqual(start.call_count, 2)
-
-    async def test_refresh_job_only_scrapes_when_due(self) -> None:
-        for due in (False, True):
-            with (
-                patch("bot.scrape_is_due", return_value=due),
-                patch("bot.scrape_all", return_value=[]) as scrape,
-            ):
-                await bot.refresh_products(SimpleNamespace())
-            self.assertEqual(scrape.called, due)
+    def test_export_app_products_writes_valid_asset_json(self) -> None:
+        upsert_products(
+            [
+                product("Zimmerpflanzendünger", 8.9, category="duenger"),
+                product("Monstera deliciosa", 19.9, category="pflanzen", shop_name="bellaflora.at"),
+            ],
+            db_path=self.db_path,
+        )
+        out_path = Path(self._tmp.name) / "assets" / "products.json"
+        count = export_app_products(out_path, db_path=self.db_path)
+        self.assertEqual(count, 2)
+        exported = json.loads(out_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(exported), 2)
+        self.assertEqual({item["category"] for item in exported}, {"duenger", "pflanzen"})
+        self.assertTrue(all(item["url"].startswith("https://") for item in exported))
 
 
 if __name__ == "__main__":

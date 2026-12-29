@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingCart
@@ -99,6 +100,9 @@ enum class MainTab(val label: String, val icon: ImageVector) {
 
 /** Opens the settings; shown as a gear button top right in every screen header. */
 val LocalOpenSettings = staticCompositionLocalOf<() -> Unit> { {} }
+
+/** Opens the Hausmeister feedback notes chat; shown directly left of the settings gear. */
+val LocalOpenHausmeister = staticCompositionLocalOf<() -> Unit> { {} }
 
 enum class StatusTone { GREEN, AMBER }
 
@@ -347,6 +351,7 @@ fun ScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    showHausmeister: Boolean = true,
     showSettings: Boolean = true,
     showDivider: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
@@ -379,6 +384,14 @@ fun ScreenHeader(
                 modifier = Modifier.weight(1f),
             )
             actions()
+            if (showHausmeister) {
+                Spacer(Modifier.width(8.dp))
+                CircleIconButton(
+                    icon = Icons.Outlined.Handyman,
+                    onClick = LocalOpenHausmeister.current,
+                    contentDescription = "Hausmeister",
+                )
+            }
             if (showSettings) {
                 Spacer(Modifier.width(8.dp))
                 CircleIconButton(
