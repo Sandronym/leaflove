@@ -92,7 +92,6 @@ fun ShopScreen(
     ) {
         ScreenHeader(
             title = "Market",
-            subtitle = "Österreichische Händler · Produkte & Pflanzen",
             modifier = Modifier.statusBarsPadding(),
         )
 

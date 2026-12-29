@@ -129,35 +129,6 @@ fun LogoMark(modifier: Modifier = Modifier) {
     )
 }
 
-/** The logo with a small gear: the way into the settings. */
-@Composable
-private fun SettingsLogo() {
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClickLabel = "Einstellungen öffnen", onClick = LocalOpenSettings.current),
-    ) {
-        LogoMark(Modifier.size(42.dp))
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(19.dp)
-                .clip(CircleShape)
-                .background(ForestSurfaceHigh, CircleShape)
-                .border(1.dp, ForestCardBorder, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Outlined.Settings,
-                contentDescription = "Einstellungen",
-                tint = Gold,
-                modifier = Modifier.size(13.dp),
-            )
-        }
-    }
-}
-
 @Composable
 fun PlantAvatar(
     imageRes: String,
@@ -334,8 +305,9 @@ fun CircleIconButton(
 fun ScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    showSettings: Boolean = true,
+    showDivider: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth().background(ForestBg)) {
@@ -352,29 +324,30 @@ fun ScreenHeader(
                     contentDescription = "Zurück",
                 )
             } else {
-                SettingsLogo()
+                LogoMark(Modifier.size(42.dp))
             }
             Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    color = Cream,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 31.sp,
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        color = Sage,
-                        fontSize = 14.sp,
-                        lineHeight = 19.sp,
-                    )
-                }
-            }
+            Text(
+                text = title,
+                color = Cream,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 31.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
             actions()
+            if (showSettings) {
+                Spacer(Modifier.width(8.dp))
+                CircleIconButton(
+                    icon = Icons.Outlined.Settings,
+                    onClick = LocalOpenSettings.current,
+                    contentDescription = "Einstellungen",
+                )
+            }
         }
-        HorizontalDivider(color = ForestDivider, thickness = 1.dp)
+        if (showDivider) HorizontalDivider(color = ForestDivider, thickness = 1.dp)
     }
 }
 
@@ -443,7 +416,7 @@ fun AppBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(start = 4.dp, end = 4.dp, top = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -454,7 +427,7 @@ fun AppBottomBar(
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { onSelect(tab) }
-                        .padding(vertical = 4.dp),
+                        .padding(top = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(

@@ -109,6 +109,7 @@ fun SettingsScreen(
         ScreenHeader(
             title = "Einstellungen",
             onBack = onBack,
+            showSettings = false,
             modifier = Modifier.statusBarsPadding(),
         )
 

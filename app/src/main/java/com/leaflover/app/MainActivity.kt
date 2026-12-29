@@ -248,6 +248,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            CompositionLocalProvider(LocalOpenSettings provides { settingsOpen = true }) {
             if (settingsOpen) {
                 SettingsScreen(
                     settings = uiState.settings,
@@ -309,7 +310,6 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                CompositionLocalProvider(LocalOpenSettings provides { settingsOpen = true }) {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),

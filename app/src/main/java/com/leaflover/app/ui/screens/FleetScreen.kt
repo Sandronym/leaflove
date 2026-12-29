@@ -104,11 +104,6 @@ fun FleetScreen(
     ) {
         ScreenHeader(
             title = "Family",
-            subtitle = when (plants.size) {
-                0 -> "Noch keine Pflanzen"
-                1 -> "1 Pflanze insgesamt"
-                else -> "${plants.size} Pflanzen insgesamt"
-            },
             modifier = Modifier.statusBarsPadding(),
         ) {
             CircleIconButton(

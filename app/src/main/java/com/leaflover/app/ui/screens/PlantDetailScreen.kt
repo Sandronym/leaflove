@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Settings
+import com.leaflover.app.ui.components.LocalOpenSettings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.WaterDrop
@@ -145,6 +147,14 @@ fun PlantDetailScreen(
                         icon = Icons.AutoMirrored.Outlined.ArrowBack,
                         onClick = onBack,
                         contentDescription = "Zurück",
+                        backgroundColor = ForestBg.copy(alpha = 0.74f),
+                        borderColor = Color.Transparent,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    CircleIconButton(
+                        icon = Icons.Outlined.Settings,
+                        onClick = LocalOpenSettings.current,
+                        contentDescription = "Einstellungen",
                         backgroundColor = ForestBg.copy(alpha = 0.74f),
                         borderColor = Color.Transparent,
                     )
