@@ -724,7 +724,7 @@ private fun ChatInputArea(
                 fontSize = 10.sp,
                 lineHeight = 12.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
             )
         }
         if (pendingPhotoPath != null) {

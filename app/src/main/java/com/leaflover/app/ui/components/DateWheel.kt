@@ -37,7 +37,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private val ROW_HEIGHT = 34.dp
 private val WEEKDAY = DateTimeFormatter.ofPattern("EEEE", Locale.GERMAN)
@@ -114,23 +114,24 @@ private fun Wheel(
     width: Dp,
 ) {
     // One empty row above and below, so the first visible row is the centred one.
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = selected)
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = selected.coerceIn(0, (count - 1).coerceAtLeast(0)))
     val fling = rememberSnapFlingBehavior(state, SnapPosition.Start)
     val rowPx = with(LocalDensity.current) { ROW_HEIGHT.toPx() }
-    val centred by remember(count) {
+    val currentCount by rememberUpdatedState(count)
+    val centred by remember(state, rowPx) {
         derivedStateOf {
             val extra = if (state.firstVisibleItemScrollOffset > rowPx / 2) 1 else 0
-            (state.firstVisibleItemIndex + extra).coerceIn(0, count - 1)
+            (state.firstVisibleItemIndex + extra).coerceIn(0, (currentCount - 1).coerceAtLeast(0))
         }
     }
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelect by rememberUpdatedState(onSelect)
     LaunchedEffect(state) {
-        snapshotFlow { state.isScrollInProgress }.filter { !it }.collect {
-            if (centred != currentSelected) currentOnSelect(centred)
+        snapshotFlow { centred }.distinctUntilChanged().collect {
+            if (it != currentSelected) currentOnSelect(it)
         }
     }
-    LaunchedEffect(selected, count) {
+    LaunchedEffect(selected, count, state.isScrollInProgress) {
         if (!state.isScrollInProgress && state.firstVisibleItemIndex != selected) {
             state.scrollToItem(selected.coerceIn(0, count - 1))
         }

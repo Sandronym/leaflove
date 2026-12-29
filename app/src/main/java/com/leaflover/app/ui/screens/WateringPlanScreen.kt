@@ -33,15 +33,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +66,6 @@ import com.leaflover.app.domain.PlannerEvent
 import com.leaflover.app.ui.components.ForestDatePicker
 import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.NewEntryDialog
-import com.leaflover.app.domain.splitUpcoming
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ShoppingCart
 import com.leaflover.app.ui.components.StethoscopeIcon
@@ -141,11 +135,10 @@ fun WateringPlanScreen(
             ),
         )
     }
-    // Dates appear on their own day; today also lists what is coming up.
+    // Dates appear only on their own day (not dumped onto today).
     val dayEvents = remember(events, selectedDayEpochDay) {
         events.filter { it.coversDay(selectedDayEpochDay) }
     }
-    val (upcoming, longTerm) = remember(events, todayEpochDay) { splitUpcoming(events, todayEpochDay) }
     var addOpen by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -167,123 +160,115 @@ fun WateringPlanScreen(
         )
 
         Box(Modifier.fillMaxSize().weight(1f)) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 140.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (!showingToday) {
-                item(key = "selected-day") {
-                    SelectedDaySummary(
-                        date = selectedDate,
-                        today = today,
-                        dueCount = visiblePlants.size,
-                    )
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 140.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!showingToday) {
+                    item(key = "selected-day") {
+                        SelectedDaySummary(
+                            date = selectedDate,
+                            today = today,
+                            dueCount = visiblePlants.size,
+                        )
+                    }
                 }
-            }
 
-            if (!showingToday) {
                 items(dayEvents, key = { "day:${it.kind}:${it.id}" }) { event ->
                     PlannerEventCard(event = event, todayEpochDay = todayEpochDay, onDelete = { onDeleteEvent(event) })
                 }
-            }
 
-            if (plants.isEmpty()) {
-                item(key = "empty") {
-                    ForestCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        backgroundColor = ForestSurface,
-                        contentPadding = PaddingValues(20.dp),
-                    ) {
-                        Text(
-                            text = "Noch keine Pflanzen im Planer",
-                            color = Cream,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
+                if (plants.isEmpty()) {
+                    item(key = "empty") {
+                        ForestCard(
                             modifier = Modifier.fillMaxWidth(),
+                            backgroundColor = ForestSurface,
+                            contentPadding = PaddingValues(20.dp),
+                        ) {
+                            Text(
+                                text = "Noch keine Pflanzen im Planer",
+                                color = Cream,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Lege unter „Family“ eine Pflanze an oder lade die Demo-Daten.",
+                                color = Sage,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else if (visiblePlants.isEmpty()) {
+                    item(key = "empty-day") {
+                        ForestCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            backgroundColor = ForestSurface,
+                            contentPadding = PaddingValues(20.dp),
+                        ) {
+                            Text(
+                                text = "An diesem Tag muss keine Pflanze gegossen werden.",
+                                color = Cream,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Tippe einen anderen Tag im Kalender an oder wische nach links, um weitere Tage zu sehen.",
+                                color = Sage,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+
+                roomGroups.forEach { (room, roomPlants) ->
+                    item(key = "room:$room") {
+                        SectionLabel(
+                            text = room,
+                            icon = Icons.Outlined.Home,
+                            modifier = Modifier.padding(top = 6.dp, start = 2.dp),
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Lege unter „Family“ eine Pflanze an oder lade die Demo-Daten.",
-                            color = Sage,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
+                    }
+                    items(roomPlants, key = { "watering:${it.id}" }) { plant ->
+                        WateringPlantCard(
+                            plant = plant,
+                            todayEpochDay = todayEpochDay,
+                            onClick = { onPlantClick(plant.id) },
+                            onWatered = { onWatered(plant.id) },
+                            onSnoozeEvening = { onSnoozeEvening(plant.id) },
+                            onSnoozeLater = { onSnoozeLater(plant.id) },
                         )
                     }
                 }
-            } else if (visiblePlants.isEmpty()) {
-                item(key = "empty-day") {
-                    ForestCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        backgroundColor = ForestSurface,
-                        contentPadding = PaddingValues(20.dp),
-                    ) {
-                        Text(
-                            text = "An diesem Tag muss keine Pflanze gegossen werden.",
-                            color = Cream,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Tippe einen anderen Tag im Kalender an oder wische nach links, um weitere Tage zu sehen.",
-                            color = Sage,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
             }
-
-            roomGroups.forEach { (room, roomPlants) ->
-                item(key = "room:$room") {
-                    SectionLabel(
-                        text = room,
-                        icon = Icons.Outlined.Home,
-                        modifier = Modifier.padding(top = 6.dp, start = 2.dp),
-                    )
-                }
-                items(roomPlants, key = { "watering:${it.id}" }) { plant ->
-                    WateringPlantCard(
-                        plant = plant,
-                        todayEpochDay = todayEpochDay,
-                        onClick = { onPlantClick(plant.id) },
-                        onWatered = { onWatered(plant.id) },
-                        onSnoozeEvening = { onSnoozeEvening(plant.id) },
-                        onSnoozeLater = { onSnoozeLater(plant.id) },
-                    )
-                }
+            Column(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FloatingRoundButton(
+                    icon = Icons.Outlined.Add,
+                    contentDescription = "Neuer Eintrag",
+                    onClick = { addOpen = true },
+                    filled = true,
+                )
+                FloatingRoundButton(
+                    icon = Icons.Outlined.CalendarMonth,
+                    contentDescription = "Nächste Gießungen",
+                    onClick = onOpenReminders,
+                )
             }
-        }
-
-            if (showingToday) {
-                eventSection("Kommende (bis 14 Tage)", upcoming, todayEpochDay, onDeleteEvent)
-                eventSection("Langzeit", longTerm, todayEpochDay, onDeleteEvent)
-            }
-        }
-        Column(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FloatingRoundButton(
-                icon = Icons.Outlined.Add,
-                contentDescription = "Neuer Eintrag",
-                onClick = { addOpen = true },
-                filled = true,
-            )
-            FloatingRoundButton(
-                icon = Icons.Outlined.CalendarMonth,
-                contentDescription = "Nächste Gießungen",
-                onClick = onOpenReminders,
-            )
-        }
         }
     }
 
@@ -297,21 +282,6 @@ fun WateringPlanScreen(
             onEntry = onAddEntry,
             onVacation = onAddVacation,
         )
-    }
-}
-
-private fun LazyListScope.eventSection(
-    title: String,
-    events: List<PlannerEvent>,
-    todayEpochDay: Long,
-    onDelete: (PlannerEvent) -> Unit,
-) {
-    if (events.isEmpty()) return
-    item(key = "section:$title") {
-        SectionLabel(text = title, icon = Icons.Outlined.CalendarMonth, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
-    }
-    items(events, key = { "$title:${it.kind}:${it.id}" }) { event ->
-        PlannerEventCard(event = event, todayEpochDay = todayEpochDay, onDelete = { onDelete(event) })
     }
 }
 

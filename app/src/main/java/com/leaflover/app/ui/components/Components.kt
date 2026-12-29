@@ -97,7 +97,7 @@ enum class MainTab(val label: String, val icon: ImageVector) {
     MARKET("Market", Icons.Outlined.ShoppingCart),
 }
 
-/** Opens the settings; they sit behind the logo in every screen header. */
+/** Opens the settings; shown as a gear button top right in every screen header. */
 val LocalOpenSettings = staticCompositionLocalOf<() -> Unit> { {} }
 
 enum class StatusTone { GREEN, AMBER }

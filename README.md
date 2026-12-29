@@ -11,17 +11,19 @@ erhalten.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.6.0` (versionCode `12`)
+- **Version:** `1.7.0` (versionCode `13`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
 ### Funktionen
 
-Vier Tabs in der Bottom-Bar, zwischen denen per Wischgeste gewechselt wird. Die
-Einstellungen liegen hinter dem Logo links oben (kleines Zahnrad).
+Vier Tabs in der Bottom-Bar, zwischen denen per Wischgeste gewechselt wird. Alle
+Bildschirme teilen einen einheitlichen Kopf mit dem Zahnrad für Einstellungen
+rechts oben.
 
-1. **Family** – Übersicht aller Pflanzen mit Foto, Standort, Gießstatus,
-   „Gegossen“, Snooze, Urlaubs-Check und „Pflanze hinzufügen“. Der Stift neben dem
+1. **Family** – Übersicht aller Pflanzen mit schmalem schwebendem Status-Badge
+   oben, schwebender Such-Lupe unten rechts (Suchfenster), Foto, Standort,
+   Gießstatus, „Gegossen“, Snooze und „Pflanze hinzufügen“. Der Stift neben dem
    Namen in der Detailansicht öffnet das Bearbeiten: Name, Foto, Art, Raum, Topf,
    Blätter und Pflege. Neben jedem Pflegewert schlägt der Doc einen Wert vor
    (`POST /api/v1/care/suggest`), sobald Art und beim Gießen die Topfgröße bekannt
@@ -32,10 +34,16 @@ Einstellungen liegen hinter dem Logo links oben (kleines Zahnrad).
    App und Bot gleichen sich über `POST /api/v1/plants/sync` ab (`app_sync.py`):
    Pflegedaten kommen aus der App, bei Gießungen gewinnt die spätere, Änderungen
    des Bots warten in `app_changes`, bis die App sie bestätigt.
-2. **Planer** – kompakter Kalenderstreifen mit Monat und Jahr; ein Tipp darauf
-   öffnet die Datumsauswahl für weite Sprünge. Über den Tabs liegen „Urlaub +“,
-   „Ablegertermin +“, „Behandlung +“ und die Liste der nächsten Gießungen.
-3. **Doc** – ein gemeinsamer PlantDoc-Verlauf für alle Pflanzen. Diagnosen
+2. **Planer** – kompakter Kalenderstreifen mit zentriertem Monat/Jahr zum
+   Antippen für weite Sprünge. Termine (Ableger, Behandlung, Kauferinnerung,
+   Urlaub) erscheinen am jeweiligen Tag. Unten rechts schweben das Kalender-Symbol
+   (Übersicht mit „Kommende (bis 14 Tage)“ und „Langzeit“) sowie darüber „+“ für
+   neue Einträge (Gegossen mit 50-ml-Slider, Ableger, Behandlung mit optionaler
+   Kauferinnerung 2 Wochen vorher, Urlaub – jeweils mit Datumsrädern inkl.
+   Wochentag und Pflanzengalerie).
+3. **Doc** – ein gemeinsamer PlantDoc-Verlauf für alle Pflanzen ohne
+   Schnellantwort-Plus, mit weichen Übergängen zum Kopf und zum grünen
+   Eingabebalken (inkl. „ohne Gewähr“-Hinweis). Diagnosen
    erscheinen als Health-Card mit „ohne Gewähr“-Hinweis. Fotos kommen aus dem
    Android Photo Picker und liegen komprimiert in `filesDir/chat_photos`.
    - **Telegram-/Gemini-API:** Ist der Telegram-Switch aktiv und der lokale
@@ -56,8 +64,9 @@ Einstellungen liegen hinter dem Logo links oben (kleines Zahnrad).
 4. **Market** – vom Server gescrapte Produkte österreichischer Händler
    (**Bellaflora**, **biohelp Garten & Bienen**, **Samen Maier**, **Gartenwelt
    Trapp**) mit Preis und Direktlink, filterbar nach Kategorie und Händler. Die
-   letzte Liste bleibt offline verfügbar. Bei der
-   Kategorie „Pflanzen“ steht Willhaben als Händler mit Suchfeld an erster Stelle.
+   letzte Liste bleibt offline verfügbar. Bei der Kategorie „Pflanzen“ steht
+   Willhaben mit Suchfeld ganz oben, darunter erscheinen gescrapte Pflanzen der
+   vier Händler.
 
    Die Zurück-Taste führt aus jedem Tab zu Family; erst zweimal kurz
    hintereinander schließt sie die App.

@@ -49,7 +49,6 @@ import com.leaflover.app.domain.willhabenSearchUrl
 import com.leaflover.app.ui.components.AppBottomBar
 import com.leaflover.app.ui.components.MainTab
 import com.leaflover.app.ui.components.RemindersDialog
-import com.leaflover.app.ui.components.VacationCheckDialog
 import com.leaflover.app.ui.findActivity
 import com.leaflover.app.ui.openExternalUrl
 import androidx.compose.runtime.CompositionLocalProvider
@@ -374,7 +373,10 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     if (showRemindersDialog) {
         RemindersDialog(
             reminders = uiState.reminders,
+            events = plannerEvents,
             plants = uiState.plants,
+            todayEpochDay = uiState.todayEpochDay,
+            onDeleteEvent = viewModel::deletePlannerEvent,
             onDismiss = { showRemindersDialog = false },
         )
     }

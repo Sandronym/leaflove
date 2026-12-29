@@ -77,6 +77,62 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
             "Neudohum Grünpflanzen-",
         ):
             self.assertFalse(is_relevant("pflanzen", title, 5.0), title)
+        upsert_products(
+            [product("Monstera deliciosa", 19.90, category="pflanzen", shop_name="bellaflora.at")],
+            db_path=self.db_path,
+        )
+        self.assertEqual(
+            [p["title"] for p in select_products("pflanzen", db_path=self.db_path)],
+            ["Monstera deliciosa"],
+        )
+
+    def test_init_db_migrates_old_products_check_constraint(self) -> None:
+        import sqlite3
+
+        old_db = Path(self._tmp.name) / "old.db"
+        conn = sqlite3.connect(old_db)
+        conn.executescript(
+            """
+            CREATE TABLE products (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL CHECK (
+                    category IN ('nematoden', 'gelbtafeln', 'raubmilben', 'substrat', 'duenger', 'samen')
+                ),
+                title TEXT NOT NULL,
+                shop_name TEXT NOT NULL,
+                is_austrian INTEGER NOT NULL DEFAULT 1,
+                price_eur REAL,
+                unit_info TEXT,
+                product_url TEXT NOT NULL,
+                affiliate_url TEXT,
+                in_stock INTEGER NOT NULL DEFAULT 1,
+                last_scraped_at TEXT NOT NULL,
+                UNIQUE(category, shop_name, product_url)
+            );
+            INSERT INTO products (
+                category, title, shop_name, is_austrian, price_eur,
+                product_url, in_stock, last_scraped_at
+            ) VALUES (
+                'duenger', 'Altbestand Dünger', 'gartenwelt.at', 1, 9.9,
+                'https://x.at/old', 1, '2026-12-28T00:00:00Z'
+            );
+            """
+        )
+        conn.commit()
+        conn.close()
+        init_db(old_db)
+        upsert_products(
+            [product("Caladium XL", 14.9, category="pflanzen", shop_name="bellaflora.at")],
+            db_path=old_db,
+        )
+        self.assertEqual(
+            [p["title"] for p in select_products("pflanzen", db_path=old_db)],
+            ["Caladium XL"],
+        )
+        self.assertEqual(
+            [p["title"] for p in select_products("duenger", db_path=old_db)],
+            ["Altbestand Dünger"],
+        )
 
     def test_telegram_links(self) -> None:
         upsert_products([product("Dünger", 5.5)], db_path=self.db_path)

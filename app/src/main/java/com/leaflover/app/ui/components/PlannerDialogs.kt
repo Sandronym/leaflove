@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.ReminderKind
-import com.leaflover.app.domain.PLANNER_VACATION
 import com.leaflover.app.domain.WATER_STEP_ML
 import com.leaflover.app.domain.plantsThirstyDuring
 import com.leaflover.app.domain.purchaseReminderDay
@@ -50,11 +49,11 @@ import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 
 /** What the new-entry window can create. */
-enum class EntryType(val label: String) {
-    WATERED("Gegossen"),
-    CUTTING("Ableger"),
-    TREATMENT("Behandlung"),
-    VACATION("Urlaub"),
+enum class EntryType(val label: String, val pillWeight: Float) {
+    WATERED("Gegossen", 1.05f),
+    CUTTING("Ableger", 0.9f),
+    TREATMENT("Behandlung", 1.25f),
+    VACATION("Urlaub", 0.8f),
 }
 
 private const val MAX_WATER_ML = 2000
@@ -74,9 +73,9 @@ fun NewEntryDialog(
     var type by remember { mutableStateOf(EntryType.WATERED) }
     var plantId by remember { mutableStateOf(plants.singleOrNull()?.id) }
     var pickPlant by remember { mutableStateOf(false) }
-    var day by remember { mutableLongStateOf(startEpochDay) }
+    var day by remember { mutableLongStateOf(minOf(startEpochDay, todayEpochDay)) }
     var endDay by remember { mutableLongStateOf(startEpochDay + 7) }
-    var ml by remember { mutableIntStateOf(100) }
+    var ml by remember { mutableIntStateOf(roundToWaterStep(plants.singleOrNull()?.waterAmountMl ?: 100)) }
     var cuttingNote by remember { mutableStateOf("Ableger schneiden") }
     var treatment by remember { mutableStateOf("") }
     var buyReminder by remember { mutableStateOf(false) }
@@ -84,12 +83,17 @@ fun NewEntryDialog(
 
     // Waterings cannot lie in the future.
     val maxDay = if (type == EntryType.WATERED) todayEpochDay else todayEpochDay + DAYS_AHEAD
-    if (day > maxDay) day = maxDay
+    val effectiveDay = minOf(day, maxDay)
+    val effectiveEndDay = maxOf(endDay, effectiveDay)
 
     ForestDialog(onDismiss = onDismiss, title = "Neuer Eintrag") {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             EntryType.entries.forEach { entry ->
-                ChoicePill(entry.label, entry == type, Modifier.weight(1f)) { type = entry }
+                ChoicePill(entry.label, entry == type, Modifier.weight(entry.pillWeight)) {
+                    type = entry
+                    if (entry == EntryType.WATERED && day > todayEpochDay) day = todayEpochDay
+                    if (entry == EntryType.VACATION && endDay < day) endDay = day
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -102,7 +106,15 @@ fun NewEntryDialog(
             Spacer(Modifier.height(12.dp))
         }
         FieldLabel(if (type == EntryType.VACATION) "Von" else "Am")
-        DateWheel(day, { day = it }, todayEpochDay - DAYS_BACK, maxDay)
+        DateWheel(
+            epochDay = effectiveDay,
+            onChange = {
+                day = it
+                if (endDay < it) endDay = it
+            },
+            minEpochDay = todayEpochDay - DAYS_BACK,
+            maxEpochDay = maxDay,
+        )
 
         when (type) {
             EntryType.WATERED -> {
@@ -153,11 +165,10 @@ fun NewEntryDialog(
                 }
             }
             EntryType.VACATION -> {
-                if (endDay < day) endDay = day
                 Spacer(Modifier.height(10.dp))
                 FieldLabel("Bis")
-                DateWheel(endDay, { endDay = maxOf(it, day) }, day, todayEpochDay + DAYS_AHEAD)
-                val thirsty = plantsThirstyDuring(plants, endDay)
+                DateWheel(effectiveEndDay, { endDay = maxOf(it, effectiveDay) }, effectiveDay, todayEpochDay + DAYS_AHEAD)
+                val thirsty = plantsThirstyDuring(plants, effectiveEndDay)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (thirsty.isEmpty()) {
@@ -185,17 +196,17 @@ fun NewEntryDialog(
             onClick = {
                 val id = plant?.id
                 when (type) {
-                    EntryType.VACATION -> onVacation(day, endDay)
-                    EntryType.WATERED -> if (id != null) onWatered(id, day, ml)
-                    EntryType.CUTTING -> if (id != null) onEntry(id, ReminderKind.CUTTING, cuttingNote, listOf(day))
+                    EntryType.VACATION -> onVacation(effectiveDay, effectiveEndDay)
+                    EntryType.WATERED -> if (id != null) onWatered(id, effectiveDay, ml)
+                    EntryType.CUTTING -> if (id != null) onEntry(id, ReminderKind.CUTTING, cuttingNote, listOf(effectiveDay))
                     EntryType.TREATMENT -> if (id != null) {
-                        onEntry(id, ReminderKind.TREATMENT, treatment.trim(), listOf(day))
+                        onEntry(id, ReminderKind.TREATMENT, treatment.trim(), listOf(effectiveDay))
                         if (buyReminder) {
                             onEntry(
                                 id,
                                 ReminderKind.PURCHASE,
                                 "Kaufen: ${treatment.trim()}",
-                                listOf(purchaseReminderDay(day, todayEpochDay)),
+                                listOf(purchaseReminderDay(effectiveDay, todayEpochDay)),
                             )
                         }
                     }
@@ -301,7 +312,7 @@ private fun ChoicePill(text: String, selected: Boolean, modifier: Modifier = Mod
         contentColor = if (selected) OnGold else Cream,
         borderColor = if (selected) Gold else ForestCardBorder,
         height = 34.dp,
-        horizontalPadding = 4.dp,
-        fontSize = 12.sp,
+        horizontalPadding = 2.dp,
+        fontSize = 11.sp,
     )
 }

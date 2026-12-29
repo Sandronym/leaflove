@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS products (
     category TEXT NOT NULL CHECK (
         category IN (
             'nematoden', 'gelbtafeln', 'raubmilben',
-            'substrat', 'duenger', 'samen'
+            'substrat', 'duenger', 'samen', 'pflanzen'
         )
     ),
     title TEXT NOT NULL CHECK (length(trim(title)) > 0),
@@ -292,6 +292,55 @@ def _ensure_column(
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
+def _ensure_products_categories(conn: sqlite3.Connection) -> None:
+    """Rebuild ``products`` if its CHECK constraint lacks newer categories."""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'products'"
+    ).fetchone()
+    if row is None or "'pflanzen'" in (row["sql"] or ""):
+        return
+    conn.executescript(
+        """
+        CREATE TABLE products_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            category TEXT NOT NULL CHECK (
+                category IN (
+                    'nematoden', 'gelbtafeln', 'raubmilben',
+                    'substrat', 'duenger', 'samen', 'pflanzen'
+                )
+            ),
+            title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+            shop_name TEXT NOT NULL CHECK (
+                shop_name IN (
+                    'garten-bienen.at', 'samen-maier.at', 'gartenwelt.at',
+                    'bellaflora.at', 'amazon.at'
+                )
+            ),
+            is_austrian INTEGER NOT NULL DEFAULT 1 CHECK (is_austrian IN (0, 1)),
+            price_eur REAL CHECK (price_eur IS NULL OR price_eur >= 0),
+            unit_info TEXT,
+            product_url TEXT NOT NULL CHECK (length(trim(product_url)) > 0),
+            affiliate_url TEXT,
+            in_stock INTEGER NOT NULL DEFAULT 1 CHECK (in_stock IN (0, 1)),
+            last_scraped_at TEXT NOT NULL,
+            UNIQUE(category, shop_name, product_url)
+        );
+        INSERT INTO products_new (
+            id, category, title, shop_name, is_austrian, price_eur,
+            unit_info, product_url, affiliate_url, in_stock, last_scraped_at
+        )
+        SELECT
+            id, category, title, shop_name, is_austrian, price_eur,
+            unit_info, product_url, affiliate_url, in_stock, last_scraped_at
+        FROM products;
+        DROP TABLE products;
+        ALTER TABLE products_new RENAME TO products;
+        CREATE INDEX IF NOT EXISTS idx_products_category_selection
+            ON products(category, is_austrian, in_stock, price_eur);
+        """
+    )
+
+
 def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
     """Create the database file and schema if they do not exist yet."""
     if str(db_path) != ":memory:":
@@ -311,6 +360,7 @@ def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
         _ensure_column(conn, "plants", "leaf_size_cm", "INTEGER")
         # Telegram chat that asked for the reminder; NULL = the plant's own chat.
         _ensure_column(conn, "reminders", "chat_id", "INTEGER")
+        _ensure_products_categories(conn)
 
 
 def utc_now_iso() -> str:

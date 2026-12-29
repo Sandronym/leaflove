@@ -19,8 +19,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.LocalFlorist
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -40,10 +44,16 @@ import com.leaflover.app.data.NewPlantDraft
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.ReminderEntity
 import com.leaflover.app.data.ReminderKind
+import com.leaflover.app.domain.PLANNER_VACATION
+import com.leaflover.app.domain.PlannerEvent
+import com.leaflover.app.domain.UPCOMING_DAYS
 import com.leaflover.app.domain.VacationItem
 import com.leaflover.app.domain.WateringCandidate
+import com.leaflover.app.domain.splitUpcoming
 import com.leaflover.app.domain.vacationPlan
 import com.leaflover.app.ui.formatReminderTime
+import java.time.Instant
+import java.time.ZoneId
 import com.leaflover.app.ui.theme.ChipAmberBg
 import com.leaflover.app.ui.theme.ChipGreenBg
 import com.leaflover.app.ui.theme.ChipGreenText
@@ -56,68 +66,147 @@ import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.Sage
 
+private data class ScheduleRow(
+    val sortDay: Long,
+    val title: String,
+    val subtitle: String,
+    val highlight: Boolean,
+    val isWater: Boolean,
+    val event: PlannerEvent? = null,
+)
+
 @Composable
 fun RemindersDialog(
     reminders: List<ReminderEntity>,
+    events: List<PlannerEvent>,
     plants: List<PlantEntity>,
+    todayEpochDay: Long,
+    onDeleteEvent: (PlannerEvent) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val plantsById = remember(plants) { plants.associateBy { it.id } }
+    val (upcomingRows, longTermRows) = remember(reminders, events, plantsById, todayEpochDay) {
+        val zone = ZoneId.systemDefault()
+        val (upcomingEvents, longTermEvents) = splitUpcoming(events, todayEpochDay)
+        val waterRows = reminders
+            .filter { it.kind == ReminderKind.WATER && it.plantId in plantsById }
+            .map { reminder ->
+                val plant = plantsById.getValue(reminder.plantId)
+                val day = Instant.ofEpochMilli(reminder.dueAtEpochMs).atZone(zone).toLocalDate().toEpochDay()
+                ScheduleRow(
+                    sortDay = day,
+                    title = "${plant.nickname} · ${plant.waterAmountMl} ml",
+                    subtitle = formatReminderTime(reminder.dueAtEpochMs),
+                    highlight = reminder.enabled,
+                    isWater = true,
+                )
+            }
+        val (upcomingWater, longTermWater) = waterRows.partition { it.sortDay <= todayEpochDay + UPCOMING_DAYS }
+        fun eventRow(event: PlannerEvent): ScheduleRow {
+            val overdue = event.endEpochDay < todayEpochDay
+            val subtitle = when {
+                event.isVacation -> "${dateLabel(event.startEpochDay)} – ${dateLabel(event.endEpochDay)}"
+                overdue -> "Überfällig seit ${dateLabel(event.startEpochDay)}"
+                event.startEpochDay == todayEpochDay -> "Heute"
+                else -> dateLabel(event.startEpochDay)
+            }
+            return ScheduleRow(
+                sortDay = event.startEpochDay,
+                title = event.title,
+                subtitle = subtitle,
+                highlight = overdue || event.startEpochDay == todayEpochDay,
+                isWater = false,
+                event = event,
+            )
+        }
+        val up = (upcomingWater + upcomingEvents.map(::eventRow)).sortedBy { it.sortDay }
+        val later = (longTermWater + longTermEvents.map(::eventRow)).sortedBy { it.sortDay }
+        up to later
+    }
+
     ForestDialog(onDismiss = onDismiss, title = "Nächste Gießungen & Termine") {
-        val visible = reminders.filter { it.plantId in plantsById }
-        if (visible.isEmpty()) {
+        if (upcomingRows.isEmpty() && longTermRows.isEmpty()) {
             Text("Keine Erinnerungen vorhanden.", color = Sage, fontSize = 14.sp)
         } else {
-            visible.forEachIndexed { index, reminder ->
-                val plant = plantsById.getValue(reminder.plantId)
-                val isWater = reminder.kind == ReminderKind.WATER
-                val titleText = if (isWater) {
-                    "${plant.nickname} · ${plant.waterAmountMl} ml"
-                } else {
-                    "${plant.nickname} · ${reminder.note.ifBlank { "Erinnerung" }}"
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(if (isWater) ChipAmberBg else ChipGreenBg),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (isWater) Icons.Outlined.WaterDrop else Icons.Outlined.LocalFlorist,
-                            contentDescription = null,
-                            tint = if (isWater) Gold else ChipGreenText,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            titleText,
-                            color = Cream,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            formatReminderTime(reminder.dueAtEpochMs),
-                            color = if (reminder.enabled) Gold else Sage,
-                            fontSize = 13.sp,
-                        )
-                    }
-                }
-                if (index != visible.lastIndex) {
-                    HorizontalDivider(color = ForestDivider)
-                }
+            if (upcomingRows.isNotEmpty()) {
+                SectionLabel("Kommende (bis 14 Tage)")
+                Spacer(Modifier.height(4.dp))
+                ScheduleSection(upcomingRows, onDeleteEvent)
+            }
+            if (longTermRows.isNotEmpty()) {
+                if (upcomingRows.isNotEmpty()) Spacer(Modifier.height(14.dp))
+                SectionLabel("Langzeit")
+                Spacer(Modifier.height(4.dp))
+                ScheduleSection(longTermRows, onDeleteEvent)
             }
         }
         Spacer(Modifier.height(16.dp))
         PillButton(text = "Schließen", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun ScheduleSection(
+    rows: List<ScheduleRow>,
+    onDeleteEvent: (PlannerEvent) -> Unit,
+) {
+    rows.forEachIndexed { index, row ->
+        val event = row.event
+        val icon = when {
+            row.isWater -> Icons.Outlined.WaterDrop
+            event?.kind == PLANNER_VACATION -> Icons.Outlined.WbSunny
+            event?.kind == ReminderKind.PURCHASE -> Icons.Outlined.ShoppingCart
+            event?.kind == ReminderKind.TREATMENT -> StethoscopeIcon
+            event?.kind == ReminderKind.CUTTING -> Icons.Outlined.ContentCut
+            else -> Icons.Outlined.LocalFlorist
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(if (row.isWater) ChipAmberBg else ChipGreenBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = if (row.isWater) Gold else ChipGreenText,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    row.title,
+                    color = Cream,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    row.subtitle,
+                    color = if (row.highlight) Gold else Sage,
+                    fontSize = 13.sp,
+                )
+            }
+            if (event != null) {
+                CircleIconButton(
+                    icon = if (event.isVacation) Icons.Outlined.Close else Icons.Outlined.CheckCircle,
+                    onClick = { onDeleteEvent(event) },
+                    contentDescription = if (event.isVacation) "Urlaub entfernen" else "Erledigt",
+                    size = 34.dp,
+                    iconSize = 17.dp,
+                )
+            }
+        }
+        if (index != rows.lastIndex) {
+            HorizontalDivider(color = ForestDivider)
+        }
     }
 }
 
