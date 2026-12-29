@@ -68,6 +68,7 @@ import com.leaflover.app.R
 import android.graphics.BitmapFactory
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import com.leaflover.app.ui.theme.ChipAmberBg
@@ -299,6 +300,46 @@ fun CircleIconButton(
             modifier = Modifier.size(iconSize),
         )
     }
+}
+
+/** Small round button that floats above the content, bottom right. */
+@Composable
+fun FloatingRoundButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+) {
+    Box(
+        modifier = modifier
+            .shadow(6.dp, CircleShape)
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(if (filled) Gold else ForestSurfaceHigh, CircleShape)
+            .border(1.dp, if (filled) GoldBright else Gold.copy(alpha = 0.6f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription, tint = if (filled) OnGold else Gold, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Narrow status pill that stays put while the list scrolls underneath. */
+@Composable
+fun FloatingStatus(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = Cream,
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        modifier = modifier
+            .shadow(4.dp, RoundedCornerShape(50))
+            .clip(RoundedCornerShape(50))
+            .background(ForestSurfaceHigh.copy(alpha = 0.94f))
+            .border(1.dp, ForestCardBorder, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    )
 }
 
 @Composable

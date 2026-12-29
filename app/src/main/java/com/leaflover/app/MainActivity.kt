@@ -108,7 +108,6 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     var shopCategoryKey by rememberSaveable { mutableStateOf(SHOP_CATEGORIES.first().key) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var showRemindersDialog by remember { mutableStateOf(false) }
-    var showVacationDialog by remember { mutableStateOf(false) }
 
     val pagerState = rememberPagerState(
         initialPage = selectedTab.ordinal,
@@ -322,8 +321,6 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             onPlantClick = { detailPlantId = it },
                             onWatered = viewModel::markWatered,
                             onSnoozeEvening = viewModel::snoozeToEvening,
-                            onOpenReminders = { showRemindersDialog = true },
-                            onOpenVacationCheck = { showVacationDialog = true },
                             onRestoreDemo = viewModel::restoreDemoData,
                             onAddPlant = viewModel::addPlant,
                             modifier = Modifier.fillMaxSize(),
@@ -378,13 +375,6 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
             reminders = uiState.reminders,
             plants = uiState.plants,
             onDismiss = { showRemindersDialog = false },
-        )
-    }
-    if (showVacationDialog) {
-        VacationCheckDialog(
-            plants = uiState.plants,
-            todayEpochDay = uiState.todayEpochDay,
-            onDismiss = { showVacationDialog = false },
         )
     }
 }
