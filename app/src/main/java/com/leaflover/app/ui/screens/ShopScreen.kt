@@ -80,8 +80,9 @@ fun ShopScreen(
     val isPlants = category.key == PLANT_CATEGORY.key
     val showWillhaben = showsWillhaben(category.key, selectedShopKey)
     val selectedShop = GARDEN_SHOPS.firstOrNull { it.key == selectedShopKey }
-    val visibleProducts = remember(products, category, selectedShop) {
-        filterProducts(products, category.key, selectedShop)
+    val visibleProducts = remember(products, category, selectedShop, selectedShopKey) {
+        // Willhaben on its own shows only the search, the shops show their plants.
+        if (selectedShopKey == WILLHABEN_KEY) emptyList() else filterProducts(products, category.key, selectedShop)
     }
     var plantQuery by rememberSaveable { mutableStateOf("") }
 
