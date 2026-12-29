@@ -78,20 +78,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.leaflover.app.data.ChatChannel
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.leaflover.app.data.docMessages
+import com.leaflover.app.data.plantChatMessages
+import com.leaflover.app.domain.MessageScopeType
+import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.data.MessageEntity
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.decodeProducts
-import com.leaflover.app.data.filterMessagesForMode
-import com.leaflover.app.data.scopeBadgeFor
 import com.leaflover.app.domain.AI_DISCLAIMER
-import com.leaflover.app.domain.ChatMode
 import com.leaflover.app.domain.MessageKind
 import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.SHOP_CATEGORIES
 import com.leaflover.app.domain.shopCategoryByKey
 import com.leaflover.app.ui.components.CircleIconButton
-import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantAvatar
@@ -117,169 +118,170 @@ import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
 import java.io.File
 
+/** The Doc tab: one conversation about all plants. */
 @Composable
-fun ChatScreen(
+fun DocScreen(
     plants: List<PlantEntity>,
     messages: List<MessageEntity>,
-    channel: ChatChannel,
-    selectedPlant: PlantEntity?,
     pendingPhotoPath: String?,
-    mode: ChatMode,
-    onModeChange: (ChatMode) -> Unit,
-    onSelectPlant: (Long?) -> Unit,
-    onSendMessage: (String, Boolean) -> Unit,
+    onSendMessage: (String) -> Unit,
     onAttachPhoto: (Uri) -> Unit,
     onClearPendingPhoto: () -> Unit,
     onOpenProduct: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val visible = remember(messages) { docMessages(messages) }
+    val plantsById = remember(plants) { plants.associateBy { it.id.toString() } }
+    Column(modifier.fillMaxSize().background(ForestBg)) {
+        ScreenHeader(title = "Plant Doc", modifier = Modifier.statusBarsPadding())
+        Conversation(
+            messages = visible,
+            plantOf = { message ->
+                plantsById[message.scopeKey].takeIf { message.scopeType == MessageScopeType.PLANT.wire }
+            },
+            showPlantNames = true,
+            emptyTitle = "Was fehlt deinen Pflanzen?",
+            emptyText = "Beschreibe ein Symptom, stelle eine Pflegefrage oder hänge ein Foto an. Nenne einfach den Namen der Pflanze.",
+            placeholder = "Frag den Doc …",
+            prompts = DOC_PROMPTS,
+            footnote = AI_DISCLAIMER,
+            pendingPhotoPath = pendingPhotoPath,
+            onSendMessage = onSendMessage,
+            onAttachPhoto = onAttachPhoto,
+            onClearPendingPhoto = onClearPendingPhoto,
+            onOpenProduct = onOpenProduct,
+            onOpenUrl = onOpenUrl,
+        )
+    }
+}
+
+/** Chat with one plant, opened from its detail screen. */
+@Composable
+fun PlantChatScreen(
+    plant: PlantEntity,
+    messages: List<MessageEntity>,
+    pendingPhotoPath: String?,
+    onBack: () -> Unit,
+    onSendMessage: (String) -> Unit,
+    onAttachPhoto: (Uri) -> Unit,
+    onClearPendingPhoto: () -> Unit,
+    onOpenProduct: (String) -> Unit,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val visible = remember(messages, plant) { plantChatMessages(messages, plant) }
+    Column(modifier.fillMaxSize().background(ForestBg).navigationBarsPadding()) {
+        ScreenHeader(
+            title = plant.nickname,
+            onBack = onBack,
+            modifier = Modifier.statusBarsPadding(),
+        ) {
+            PlantAvatar(imageRes = plant.imageRes, size = 42.dp)
+        }
+        Conversation(
+            messages = visible,
+            plantOf = { plant },
+            showPlantNames = false,
+            emptyTitle = "Noch keine Nachrichten",
+            emptyText = "${plant.nickname} antwortet dir in der eigenen Stimme. Gesundheitsfragen beantwortet der Doc.",
+            placeholder = "Schreib ${plant.nickname} …",
+            prompts = listOf(
+                "Hey ${plant.nickname}, wie geht's?",
+                "Hast du Durst?",
+                "Wie oft sollte ich gießen?",
+                "Wer bist du?",
+            ),
+            footnote = null,
+            pendingPhotoPath = pendingPhotoPath,
+            onSendMessage = onSendMessage,
+            onAttachPhoto = onAttachPhoto,
+            onClearPendingPhoto = onClearPendingPhoto,
+            onOpenProduct = onOpenProduct,
+            onOpenUrl = onOpenUrl,
+        )
+    }
+}
+
+private val DOC_PROMPTS = listOf(
+    "Welche Pflanzen brauchen heute etwas?",
+    "Meine Blätter werden gelb",
+    "Ich habe kleine Tierchen entdeckt",
+)
+
+@Composable
+private fun ColumnScope.Conversation(
+    messages: List<MessageEntity>,
+    plantOf: (MessageEntity) -> PlantEntity?,
+    showPlantNames: Boolean,
+    emptyTitle: String,
+    emptyText: String,
+    placeholder: String,
+    prompts: List<String>,
+    footnote: String?,
+    pendingPhotoPath: String?,
+    onSendMessage: (String) -> Unit,
+    onAttachPhoto: (Uri) -> Unit,
+    onClearPendingPhoto: () -> Unit,
+    onOpenProduct: (String) -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
     var input by rememberSaveable { mutableStateOf("") }
     var showSuggestions by remember { mutableStateOf(false) }
-    var showInfoDialog by remember { mutableStateOf(false) }
-
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri: Uri? ->
         if (uri != null) onAttachPhoto(uri)
     }
-
-    val visibleMessages = remember(messages, channel, mode) {
-        filterMessagesForMode(messages, channel, mode)
-    }
-    val prompts = remember(mode, channel, plants) { quickPrompts(mode, channel, selectedPlant?.nickname) }
-    val inputPlaceholder = when {
-        mode == ChatMode.CHAT && selectedPlant != null -> "Schreib ${selectedPlant.nickname}..."
-        mode == ChatMode.PLANTDOC && selectedPlant != null ->
-            "Symptom oder Frage an PlantDoc AI..."
-        mode == ChatMode.PLANTDOC -> "Allgemeine Frage an PlantDoc AI..."
-        else -> "Nachricht schreiben..."
-    }
     val listState = rememberLazyListState()
-
-    LaunchedEffect(visibleMessages.size, channel, mode) {
-        if (visibleMessages.isNotEmpty()) {
-            listState.animateScrollToItem(visibleMessages.lastIndex)
-        }
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
-
     val canSend = input.isNotBlank() || pendingPhotoPath != null
-    val sendAction: () -> Unit = {
-        if (canSend) {
-            onSendMessage(input, mode == ChatMode.PLANTDOC)
-            input = ""
-            showSuggestions = false
-        }
-    }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(ForestBg)
-            .imePadding(),
-    ) {
-        ChatHeader(
-            selectedPlant = selectedPlant,
-            onInfo = { showInfoDialog = true },
-        )
-
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            item(key = "channel:general") {
-                ChannelChip(
-                    text = "Allgemein",
-                    selected = channel is ChatChannel.General,
-                    onClick = { onSelectPlant(null) },
+    Column(Modifier.fillMaxWidth().weight(1f).imePadding()) {
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            if (messages.isEmpty()) {
+                ChatEmptyState(
+                    title = emptyTitle,
+                    text = emptyText,
+                    prompts = prompts,
+                    onPrompt = { input = it },
                 )
-            }
-            items(plants, key = { "channel:${it.id}" }) { plant ->
-                ChannelChip(
-                    text = plant.nickname,
-                    selected = channel is ChatChannel.Plant && channel.plantId == plant.id,
-                    onClick = { onSelectPlant(plant.id) },
-                )
-            }
-        }
-
-        ModeToggle(
-            mode = mode,
-            onModeChange = onModeChange,
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-
-        if (mode == ChatMode.PLANTDOC) {
-            PlantDocBanner(
-                channel = channel,
-                count = visibleMessages.size,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-        } else {
-            Spacer(Modifier.height(2.dp))
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            when {
-                visibleMessages.isEmpty() -> {
-                    ChatEmptyState(
-                        title = if (mode == ChatMode.PLANTDOC) {
-                            if (selectedPlant != null) "Noch keine PlantDoc-Nachrichten" else "PlantDoc AI"
-                        } else {
-                            "Noch keine Nachrichten"
-                        },
-                        text = if (mode == ChatMode.PLANTDOC) {
-                            if (selectedPlant != null) {
-                                "Beschreibe ein Symptom, stelle eine Pflegefrage oder hänge ein Foto an – PlantDoc AI antwortet zu ${selectedPlant.nickname}. $AI_DISCLAIMER."
-                            } else {
-                                "Stelle PlantDoc AI eine allgemeine Pflanzenfrage, beschreibe ein Symptom oder hänge ein Foto an. $AI_DISCLAIMER."
-                            }
-                        } else if (selectedPlant != null) {
-                            "Schreib ${selectedPlant.nickname} direkt – die Pflanze antwortet in ihrer eigenen Stimme. Für Gesundheitsfragen und Fotos wechselst du oben zu PlantDoc AI."
-                        } else {
-                            "Hier schreibst du allgemeine Nachrichten an PlantBuddy – zum Beispiel zur Pflege deiner Zimmerpflanzen."
-                        },
-                        prompts = prompts,
-                        onPrompt = {
-                            input = it
-                            showSuggestions = false
-                        },
-                    )
-                }
-                else -> {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        itemsIndexed(
-                            items = visibleMessages,
-                            key = { _, message -> message.id },
-                        ) { _, message ->
-                            MessageRow(
-                                message = message,
-                                channel = channel,
-                                plant = selectedPlant,
-                                onOpenProduct = onOpenProduct,
-                                onOpenUrl = onOpenUrl,
-                            )
-                        }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(messages, key = { it.id }) { message ->
+                        val plant = plantOf(message)
+                        MessageRow(
+                            message = message,
+                            badge = plant?.nickname?.takeIf { showPlantNames },
+                            plant = plant,
+                            onOpenProduct = onOpenProduct,
+                            onOpenUrl = onOpenUrl,
+                        )
                     }
                 }
             }
         }
-
+        if (footnote != null) {
+            Text(
+                text = footnote,
+                color = SageDim,
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            )
+        }
         ChatInputArea(
             input = input,
             onInputChange = { input = it },
-            placeholder = inputPlaceholder,
-            mode = mode,
+            placeholder = placeholder,
             pendingPhotoPath = pendingPhotoPath,
             canSend = canSend,
             showSuggestions = showSuggestions,
@@ -295,245 +297,14 @@ fun ChatScreen(
                 )
             },
             onClearPendingPhoto = onClearPendingPhoto,
-            onSend = sendAction,
-        )
-    }
-
-    if (showInfoDialog) {
-        ForestDialog(onDismiss = { showInfoDialog = false }, title = "Chat & PlantDoc") {
-            Text(
-                "Nachrichten werden je nach Kontext einer Pflanze, ihrer Gattung oder dir als Nutzer zugeordnet. In einem Pflanzentchat siehst du deshalb auch passende Gattungs- und Allgemein-Hinweise.",
-                color = Sage,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Im Chat mit einer Pflanze antwortet die Pflanze selbst in der Ich-Perspektive. PlantDoc AI ist der Gesundheitsmodus für Einschätzungen und Fotos und ersetzt keine fachliche Beratung. $AI_DISCLAIMER.",
-                color = Sage,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Gieß-Erinnerungen werden separat als Reminder gespeichert und erscheinen nicht als Chatnachricht.",
-                color = GoldBright,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-            )
-            Spacer(Modifier.height(16.dp))
-            PillButton(
-                text = "Verstanden",
-                onClick = { showInfoDialog = false },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChatHeader(
-    selectedPlant: PlantEntity?,
-    onInfo: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(ForestHeader),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LogoMark(Modifier.size(28.dp))
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = selectedPlant?.nickname ?: "Allgemein",
-                    color = Cream,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 21.sp,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(LeafGreen),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = selectedPlant?.let { "${speciesLabel(it.scientificName, it.germanName)} · ${it.room}" }
-                            ?: "Chats & Gesundheitsverlauf",
-                        color = Sage,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            onSend = {
+                if (canSend) {
+                    onSendMessage(input)
+                    input = ""
+                    showSuggestions = false
                 }
-            }
-            CircleIconButton(
-                icon = Icons.Outlined.Info,
-                onClick = onInfo,
-                contentDescription = "Über Chat und PlantDoc",
-                size = 32.dp,
-                iconSize = 16.dp,
-            )
-        }
-        HorizontalDivider(color = ForestDivider, thickness = 1.dp)
-    }
-}
-
-@Composable
-private fun ChannelChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(if (selected) Gold else ForestSurface, shape)
-            .border(1.dp, if (selected) Gold else ForestCardBorder, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (selected) {
-            Icon(
-                Icons.Outlined.CheckCircle,
-                contentDescription = null,
-                tint = OnGold,
-                modifier = Modifier.size(12.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-        }
-        Text(
-            text = text,
-            color = if (selected) OnGold else Sage,
-            fontSize = 12.sp,
-            lineHeight = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            },
         )
-    }
-}
-
-@Composable
-private fun ModeToggle(
-    mode: ChatMode,
-    onModeChange: (ChatMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val outerShape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(outerShape)
-            .background(ForestBgDeep, outerShape)
-            .border(1.dp, ForestCardBorder, outerShape)
-            .padding(3.dp),
-    ) {
-        ModeSegment(
-            text = "Chat",
-            selected = mode == ChatMode.CHAT,
-            onClick = { onModeChange(ChatMode.CHAT) },
-            modifier = Modifier.weight(1f),
-        )
-        ModeSegment(
-            text = "PlantDoc AI",
-            selected = mode == ChatMode.PLANTDOC,
-            onClick = { onModeChange(ChatMode.PLANTDOC) },
-            modifier = Modifier.weight(1f),
-            icon = Icons.Outlined.AutoAwesome,
-        )
-    }
-}
-
-@Composable
-private fun ModeSegment(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-) {
-    val shape = RoundedCornerShape(9.dp)
-    Row(
-        modifier = modifier
-            .height(34.dp)
-            .clip(shape)
-            .background(if (selected) ForestSurfaceHigh else Color.Transparent, shape)
-            .then(if (selected) Modifier.border(1.dp, Gold.copy(alpha = 0.8f), shape) else Modifier)
-            .clickable(onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            color = if (selected) GoldBright else CreamMuted,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
-        if (icon != null) {
-            Spacer(Modifier.width(5.dp))
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) Gold else CreamMuted,
-                modifier = Modifier.size(14.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PlantDocBanner(
-    channel: ChatChannel,
-    count: Int,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(ForestSurface, shape)
-            .border(1.dp, Gold.copy(alpha = 0.35f), shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Outlined.AutoAwesome,
-            contentDescription = null,
-            tint = Gold,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(7.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = if (channel is ChatChannel.Plant) {
-                    "PlantDoc AI · $count Nachrichten"
-                } else {
-                    "PlantDoc AI · allgemeiner Chat"
-                },
-                color = GoldBright,
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "$AI_DISCLAIMER · nur zur Orientierung",
-                color = Sage,
-                fontSize = 10.sp,
-                lineHeight = 13.sp,
-            )
-        }
     }
 }
 
@@ -612,13 +383,12 @@ private fun ChatEmptyState(
 @Composable
 private fun MessageRow(
     message: MessageEntity,
-    channel: ChatChannel,
+    badge: String?,
     plant: PlantEntity?,
     onOpenProduct: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     val fromUser = message.sender == MessageSender.USER
-    val badge = scopeBadgeFor(message, channel)
     val products = remember(message.productsJson) { decodeProducts(message.productsJson) }
 
     if (fromUser) {
@@ -883,7 +653,7 @@ private fun HealthCard(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "${category.name} im Shop ansehen",
+                text = "${category.name} im Market ansehen",
                 color = OnGold,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
@@ -918,7 +688,6 @@ private fun ChatInputArea(
     input: String,
     onInputChange: (String) -> Unit,
     placeholder: String,
-    mode: ChatMode,
     pendingPhotoPath: String?,
     canSend: Boolean,
     showSuggestions: Boolean,
@@ -1097,36 +866,4 @@ fun ChatPhoto(
             modifier = modifier,
         )
     }
-}
-
-private fun quickPrompts(mode: ChatMode, channel: ChatChannel, plantName: String? = null): List<String> {
-    if (mode == ChatMode.PLANTDOC) {
-        if (channel is ChatChannel.General) {
-            return listOf(
-                "Wie gieße ich Zimmerpflanzen richtig?",
-                "Meine Blätter werden gelb",
-                "Ich habe kleine Tierchen entdeckt",
-            )
-        }
-        return listOf(
-            "Warum wird mein Blatt braun?",
-            "Meine Pflanze hat gelbe Blätter",
-            "Ich habe kleine Tierchen entdeckt",
-            "Meine Blätter rollen sich ein",
-        )
-    }
-    if (channel is ChatChannel.General) {
-        return listOf(
-            "Wie gieße ich Zimmerpflanzen richtig?",
-            "Welcher Standort ist ideal?",
-            "Wie oft sollte ich düngen?",
-        )
-    }
-    val name = plantName ?: "Pflanze"
-    return listOf(
-        "Hey $name, wie geht's?",
-        "Hast du Durst?",
-        "Wie oft sollte ich gießen?",
-        "Wer bist du?",
-    )
 }

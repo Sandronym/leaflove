@@ -103,7 +103,7 @@ fun FleetScreen(
             .background(ForestBg),
     ) {
         ScreenHeader(
-            title = "Meine Flotte",
+            title = "Family",
             subtitle = when (plants.size) {
                 0 -> "Noch keine Pflanzen"
                 1 -> "1 Pflanze insgesamt"
@@ -405,7 +405,7 @@ private fun EmptyFleetCard(
             LogoMark(Modifier.size(72.dp))
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Deine Flotte ist noch leer",
+                text = "Deine Family ist noch leer",
                 color = Cream,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -413,7 +413,7 @@ private fun EmptyFleetCard(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Lege deine erste Pflanze an oder lade die Demo-Flotte mit Brian, Luna und Freddy.",
+                text = "Lege deine erste Pflanze an oder lade die Demo-Pflanzen mit Brian, Luna und Freddy.",
                 color = Sage,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,

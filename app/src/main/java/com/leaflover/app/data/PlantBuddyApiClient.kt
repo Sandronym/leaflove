@@ -1,5 +1,8 @@
 package com.leaflover.app.data
 
+import com.leaflover.app.domain.CareFacts
+import com.leaflover.app.domain.CareField
+import com.leaflover.app.domain.CareSuggestion
 import com.leaflover.app.domain.effectiveWateringEpochDay
 import com.leaflover.app.domain.plantImageFor
 import com.leaflover.app.domain.ShopProduct
@@ -34,6 +37,24 @@ data class ServerWatering(val nickname: String, val epochDay: Long)
 data class FleetSync(
     val newPlants: List<ServerPlant>,
     val waterings: List<ServerWatering>,
+    val changes: List<ServerChange>,
+)
+
+/** An edit the bot made; [fields] uses the server's field names. */
+data class ServerChange(
+    val id: Long,
+    val op: String,
+    val nickname: String,
+    val fields: Map<String, String>,
+)
+
+/** Planner entry as sent to the server; dates are ISO dates. */
+data class PlannerEntry(
+    val type: String,
+    val plant: String?,
+    val note: String?,
+    val date: String,
+    val until: String?,
 )
 
 data class ApiChatReply(
@@ -93,7 +114,9 @@ class PlantBuddyApiClient(
     suspend fun syncFleet(
         baseUrl: String,
         plants: List<PlantEntity>,
-        deletedNames: Set<String>,
+        ops: List<FleetOp>,
+        confirmedChanges: Set<String>,
+        planner: List<PlannerEntry>,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): FleetSync? = withContext(Dispatchers.IO) {
         runCatching {
@@ -103,7 +126,20 @@ class PlantBuddyApiClient(
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 val body = JSONObject()
                     .put("plants", JSONArray(plants.map { fleetPlantJson(it, zoneId) }))
-                    .put("deleted", JSONArray(deletedNames))
+                    .put(
+                        "ops",
+                        JSONArray(ops.map { JSONObject().put("op", it.op).put("name", it.name).put("to", it.to) }),
+                    )
+                    .put("acked_changes", JSONArray(confirmedChanges.mapNotNull { it.toLongOrNull() }))
+                    .put(
+                        "events",
+                        JSONArray(
+                            planner.map {
+                                JSONObject().put("type", it.type).put("plant", it.plant)
+                                    .put("note", it.note).put("date", it.date).put("until", it.until)
+                            },
+                        ),
+                    )
                     .toString()
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
@@ -111,6 +147,7 @@ class PlantBuddyApiClient(
                 val json = JSONObject(readBody(connection, code))
                 val newPlants = json.getJSONArray("new_plants")
                 val watered = json.getJSONArray("watered")
+                val changes = json.optJSONArray("changes") ?: JSONArray()
                 FleetSync(
                     newPlants = List(newPlants.length()) { parseServerPlant(newPlants.getJSONObject(it)) },
                     waterings = List(watered.length()) {
@@ -120,7 +157,51 @@ class PlantBuddyApiClient(
                             epochDay = LocalDate.parse(item.getString("last_watered_on")).toEpochDay(),
                         )
                     },
+                    changes = List(changes.length()) {
+                        val item = changes.getJSONObject(it)
+                        val fields = item.getJSONObject("fields")
+                        ServerChange(
+                            id = item.getLong("id"),
+                            op = item.getString("op"),
+                            nickname = item.getString("nickname"),
+                            fields = fields.keys().asSequence().associateWith { key -> fields.getString(key) },
+                        )
+                    },
                 )
+            } finally {
+                connection.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    /** PlantDoc's care values, or null if the server did not answer. */
+    suspend fun suggestCare(
+        baseUrl: String,
+        facts: CareFacts,
+    ): Map<CareField, CareSuggestion>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val connection = open("${normalize(baseUrl)}/api/v1/care/suggest", "POST")
+            try {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                val body = JSONObject()
+                    .put("scientific_name", facts.scientificName)
+                    .put("room", facts.room)
+                    .put("light_level", facts.light)
+                    .put("substrate_type", facts.substrate)
+                    .put("pot_material", facts.pot)
+                    .put("pot_size_cm", facts.potSizeCm)
+                    .put("leaf_count", facts.leafCount)
+                    .put("leaf_size_cm", facts.leafSizeCm)
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                if (code !in 200..299) return@runCatching null
+                val json = JSONObject(readBody(connection, code)).getJSONObject("suggestions")
+                CareField.entries.mapNotNull { field ->
+                    json.optJSONObject(field.wireKey)?.let {
+                        field to CareSuggestion(it.getString("value"), it.optString("reason"))
+                    }
+                }.toMap()
             } finally {
                 connection.disconnect()
             }
@@ -134,6 +215,10 @@ class PlantBuddyApiClient(
             .put("room", plant.room)
             .put("light_level", plant.light)
             .put("substrate_type", plant.substrate)
+            .put("pot_material", plant.potType)
+            .put("pot_size_cm", plant.potSizeCm)
+            .put("leaf_count", plant.leafCount)
+            .put("leaf_size_cm", plant.leafSizeCm)
             .put("toxicity_pets", if (plant.toxicToPets) "giftig" else "ungiftig")
         if (plant.waterAmountMl > 0) item.put("water_amount_ml", plant.waterAmountMl)
         if (plant.waterIntervalDays > 0) item.put("water_interval_days", plant.waterIntervalDays)
@@ -167,6 +252,9 @@ class PlantBuddyApiClient(
                 light = text("light_level").ifEmpty { "Indirektes Licht" },
                 substrate = text("substrate_type").ifEmpty { "Substrat unbekannt" },
                 fertilizeDays = number("fertilizer_interval_days", 14),
+                potSizeCm = json.optInt("pot_size_cm", 0).takeIf { it > 0 },
+                leafCount = json.optInt("leaf_count", 0).takeIf { it > 0 },
+                leafSizeCm = json.optInt("leaf_size_cm", 0).takeIf { it > 0 },
             ),
         )
     }

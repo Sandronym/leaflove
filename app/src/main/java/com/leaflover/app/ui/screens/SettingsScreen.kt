@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -84,6 +85,7 @@ fun SettingsScreen(
     onCheckApi: () -> Unit,
     onClearAllData: () -> Unit,
     onRestoreDemoData: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -106,7 +108,7 @@ fun SettingsScreen(
     ) {
         ScreenHeader(
             title = "Einstellungen",
-            subtitle = "Lokal auf diesem Gerät",
+            onBack = onBack,
             modifier = Modifier.statusBarsPadding(),
         )
 
@@ -116,7 +118,8 @@ fun SettingsScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
-                .padding(top = 16.dp, bottom = 28.dp),
+                .padding(top = 16.dp, bottom = 28.dp)
+                .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ForestCard(
@@ -240,7 +243,7 @@ fun SettingsScreen(
             ?: settings.telegramBotUsername
         ForestDialog(onDismiss = { showApiDialog = false }, title = "Telegram & PlantDoc API") {
             Text(
-                text = "Die App spricht mit dem lokalen PlantBuddy-Server (Gemini). Jede Nachricht trägt eine versteckte Chat-ID: pro Pflanze sowie getrennt für PlantDoc-Allgemein und den Flotten-Chat. API-Adresse und Telegram-Bot-Name werden automatisch erkannt; ist der Server nicht erreichbar, antwortet PlantDoc lokal.",
+                text = "Die App spricht mit dem lokalen PlantBuddy-Server (Gemini). Jede Nachricht trägt eine versteckte Chat-ID: eine für den Doc und je eine pro Pflanze. API-Adresse und Telegram-Bot-Name werden automatisch erkannt; ist der Server nicht erreichbar, antwortet PlantDoc lokal.",
                 color = Sage,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
@@ -387,7 +390,7 @@ fun SettingsScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Gieß-Erinnerungen", color = Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Fällige Pflanzen im Gießplan vormerken", color = Sage, fontSize = 12.sp)
+                    Text("Fällige Pflanzen im Planer vormerken", color = Sage, fontSize = 12.sp)
                 }
                 GoldSwitch(
                     checked = settings.remindersEnabled,
@@ -424,7 +427,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Hinweis: In dieser Version zeigt dir der Gießplan fällige Erinnerungen. Geplante Android-Benachrichtigungen folgen in einem Update.",
+                    text = "Hinweis: In dieser Version zeigt dir der Planer fällige Erinnerungen. Geplante Android-Benachrichtigungen folgen in einem Update.",
                     color = Sage,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -456,7 +459,7 @@ fun SettingsScreen(
                     .padding(12.dp),
             ) {
                 Text(
-                    text = "Löschen entfernt die komplette Flotte, alle Erinnerungen, Chatverläufe und Fotos. Auch der Telegram-Bot kennt diese Pflanzen danach nicht mehr. Das lässt sich nur über die Demo-Daten oder eigene Pflanzen wieder aufbauen.",
+                    text = "Löschen entfernt die komplette Family, alle Erinnerungen, Chatverläufe und Fotos. Auch der Telegram-Bot kennt diese Pflanzen danach nicht mehr. Das lässt sich nur über die Demo-Daten oder eigene Pflanzen wieder aufbauen.",
                     color = Danger,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,

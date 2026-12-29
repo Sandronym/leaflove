@@ -12,22 +12,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leaflover.app.domain.ALL_SHOPS_KEY
 import com.leaflover.app.domain.GARDEN_SHOPS
+import com.leaflover.app.domain.PLANT_CATEGORY
 import com.leaflover.app.domain.SHOP_CATEGORIES
+import com.leaflover.app.domain.WILLHABEN_KEY
+import com.leaflover.app.domain.showsWillhaben
 import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.filterProducts
 import com.leaflover.app.domain.shopCategoryByKey
@@ -56,7 +55,6 @@ import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ProductCard
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SectionLabel
-import com.leaflover.app.ui.theme.ChipGreenBg
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
 import com.leaflover.app.ui.theme.ForestCardBorder
@@ -79,6 +77,8 @@ fun ShopScreen(
     modifier: Modifier = Modifier,
 ) {
     val category = shopCategoryByKey(categoryKey) ?: SHOP_CATEGORIES.first()
+    val isPlants = category.key == PLANT_CATEGORY.key
+    val showWillhaben = showsWillhaben(category.key, selectedShopKey)
     val selectedShop = GARDEN_SHOPS.firstOrNull { it.key == selectedShopKey }
     val visibleProducts = remember(products, category, selectedShop) {
         filterProducts(products, category.key, selectedShop)
@@ -91,7 +91,7 @@ fun ShopScreen(
             .background(ForestBg),
     ) {
         ScreenHeader(
-            title = "Shop",
+            title = "Market",
             subtitle = "Österreichische Händler · Produkte & Pflanzen",
             modifier = Modifier.statusBarsPadding(),
         )
@@ -106,7 +106,7 @@ fun ShopScreen(
             item(key = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(SHOP_CATEGORIES, key = { it.key }) { item ->
+                        items(listOf(PLANT_CATEGORY) + SHOP_CATEGORIES, key = { it.key }) { item ->
                             FilterPill(
                                 text = "${item.emoji} ${item.name}",
                                 selected = item.key == category.key,
@@ -123,9 +123,19 @@ fun ShopScreen(
                         item(key = ALL_SHOPS_KEY) {
                             FilterPill(
                                 text = "Alle",
-                                selected = selectedShop == null,
+                                selected = selectedShop == null &&
+                                    !(isPlants && selectedShopKey == WILLHABEN_KEY),
                                 onClick = { onSelectShop(ALL_SHOPS_KEY) },
                             )
+                        }
+                        if (isPlants) {
+                            item(key = WILLHABEN_KEY) {
+                                FilterPill(
+                                    text = "Willhaben",
+                                    selected = selectedShopKey == WILLHABEN_KEY,
+                                    onClick = { onSelectShop(WILLHABEN_KEY) },
+                                )
+                            }
                         }
                         items(GARDEN_SHOPS, key = { it.key }) { shop ->
                             FilterPill(
@@ -138,11 +148,21 @@ fun ShopScreen(
                 }
             }
 
+            if (showWillhaben) {
+                item(key = "willhaben") {
+                    WillhabenCard(
+                        query = plantQuery,
+                        onQueryChange = { plantQuery = it },
+                        onSearch = { onOpenWillhaben(plantQuery) },
+                    )
+                }
+            }
+
             items(visibleProducts, key = { it.url }) { product ->
                 ProductCard(product = product, onOpen = onOpenUrl)
             }
 
-            if (visibleProducts.isEmpty()) {
+            if (visibleProducts.isEmpty() && !showWillhaben) {
                 item(key = "no-products") {
                     val searchShop = selectedShop ?: GARDEN_SHOPS.first()
                     ForestCard(
@@ -151,7 +171,7 @@ fun ShopScreen(
                     ) {
                         Text(
                             text = when {
-                                products.isEmpty() ->
+                                products.isEmpty() && !isPlants ->
                                     "Noch keine Produkte geladen. Sie erscheinen, sobald der PlantBuddy-Server erreichbar ist."
                                 selectedShop != null ->
                                     "Bei ${selectedShop.name} ist gerade nichts zu ${category.name} gelistet."
@@ -166,96 +186,6 @@ fun ShopScreen(
                             text = "Bei ${searchShop.name} suchen",
                             onClick = { onOpenUrl(searchShop.searchUrl(category.searchQuery)) },
                             icon = Icons.Outlined.Search,
-                            fontSize = 13.sp,
-                        )
-                    }
-                }
-            }
-
-            item(key = "willhaben-plants") {
-                ForestCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    backgroundColor = ForestSurface,
-                    borderColor = Gold.copy(alpha = 0.45f),
-                    contentPadding = PaddingValues(16.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(ChipGreenBg),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.LocalFlorist,
-                                contentDescription = null,
-                                tint = Gold,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Pflanzen auf Willhaben suchen",
-                                color = GoldBright,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "Willhaben nutzen wir nur für Pflanzen, Stecklinge & Ableger aus der Region – Zubehör findest du bei den Händlern oben.",
-                                color = Sage,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    val inputShape = RoundedCornerShape(16.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicTextField(
-                            value = plantQuery,
-                            onValueChange = { plantQuery = it },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .clip(inputShape)
-                                .background(ForestBg, inputShape)
-                                .border(1.dp, ForestCardBorder, inputShape)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            textStyle = TextStyle(color = Cream, fontSize = 14.sp),
-                            cursorBrush = SolidColor(Gold),
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { onOpenWillhaben(plantQuery) }),
-                            decorationBox = { inner ->
-                                Box(contentAlignment = Alignment.CenterStart) {
-                                    if (plantQuery.isEmpty()) {
-                                        Text(
-                                            text = "z. B. Monstera Steckling",
-                                            color = SageDim,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    inner()
-                                }
-                            },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        PillButton(
-                            text = "Suchen",
-                            onClick = { onOpenWillhaben(plantQuery) },
-                            icon = Icons.Outlined.Search,
-                            height = 44.dp,
-                            horizontalPadding = 12.dp,
                             fontSize = 13.sp,
                         )
                     }
@@ -283,6 +213,66 @@ fun ShopScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/** Looks like a product, but searches Willhaben for the typed plant. */
+@Composable
+private fun WillhabenCard(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+) {
+    ForestCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(12.dp),
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Text("Willhaben", color = Cream, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("Pflanzen, Stecklinge & Ableger von privat", color = Sage, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        val inputShape = RoundedCornerShape(16.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .clip(inputShape)
+                    .background(ForestBg, inputShape)
+                    .border(1.dp, ForestCardBorder, inputShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                textStyle = TextStyle(color = Cream, fontSize = 14.sp),
+                cursorBrush = SolidColor(Gold),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = "z. B. Monstera Steckling",
+                                color = SageDim,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+            Spacer(Modifier.width(8.dp))
+            PillButton(
+                text = "Suchen",
+                onClick = onSearch,
+                icon = Icons.Outlined.Search,
+                height = 38.dp,
+                horizontalPadding = 12.dp,
+                fontSize = 13.sp,
+            )
         }
     }
 }

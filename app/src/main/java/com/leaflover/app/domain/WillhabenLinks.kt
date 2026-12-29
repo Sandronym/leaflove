@@ -19,6 +19,11 @@ val SHOP_CATEGORIES = listOf(
     ShopCategory("samen", "Samen", "🌾", "Samen"),
 )
 
+/** Plants come from Willhaben instead of the scraped shops. */
+val PLANT_CATEGORY = ShopCategory("pflanzen", "Pflanzen", "🪴", "Zimmerpflanzen")
+
+const val WILLHABEN_KEY = "willhaben"
+
 /** Setting value for "show products of every shop". */
 const val ALL_SHOPS_KEY = "all"
 
@@ -71,7 +76,7 @@ data class GardenShop(
 /** Older chat messages still carry the former key "aroid_mix". */
 fun shopCategoryByKey(key: String?): ShopCategory? {
     val current = if (key == "aroid_mix") "substrat" else key
-    return SHOP_CATEGORIES.firstOrNull { it.key == current }
+    return (SHOP_CATEGORIES + PLANT_CATEGORY).firstOrNull { it.key == current }
 }
 
 fun gardenShopByKey(key: String?): GardenShop? =
@@ -83,6 +88,10 @@ fun shopProductUrl(productKey: String?, shopKey: String?): String {
     val shop = gardenShopByKey(shopKey) ?: GARDEN_SHOPS.first()
     return shop.searchUrl(item.searchQuery)
 }
+
+/** Willhaben leads the plant results unless one particular garden shop is chosen. */
+fun showsWillhaben(categoryKey: String, shopKey: String): Boolean =
+    categoryKey == PLANT_CATEGORY.key && GARDEN_SHOPS.none { it.key == shopKey }
 
 /** Willhaben is used exclusively for searching plants and plant cuttings. */
 fun willhabenSearchUrl(query: String): String {

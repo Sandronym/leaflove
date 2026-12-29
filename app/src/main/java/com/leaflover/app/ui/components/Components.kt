@@ -65,6 +65,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.leaflover.app.R
+import android.graphics.BitmapFactory
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import com.leaflover.app.ui.theme.ChipAmberBg
 import com.leaflover.app.ui.theme.ChipAmberText
 import com.leaflover.app.ui.theme.ChipGreenBg
@@ -85,25 +90,32 @@ import com.leaflover.app.ui.theme.SageDim
 import java.util.Locale
 
 enum class MainTab(val label: String, val icon: ImageVector) {
-    FLEET("Flotte", Icons.Outlined.LocalFlorist),
-    WATERING("Gießplan", Icons.Outlined.CalendarMonth),
-    CHAT("Chat", Icons.Outlined.ChatBubbleOutline),
-    SHOP("Shop", Icons.Outlined.ShoppingCart),
-    SETTINGS("Einstellungen", Icons.Outlined.Settings),
+    FAMILY("Family", Icons.Outlined.LocalFlorist),
+    PLANNER("Planer", Icons.Outlined.CalendarMonth),
+    DOC("Doc", StethoscopeIcon),
+    MARKET("Market", Icons.Outlined.ShoppingCart),
 }
+
+/** Opens the settings; they sit behind the logo in every screen header. */
+val LocalOpenSettings = staticCompositionLocalOf<() -> Unit> { {} }
 
 enum class StatusTone { GREEN, AMBER }
 
+/** Painter for a bundled picture name or for the path of the user's own photo. */
 @Composable
 fun rememberPlantPainter(imageRes: String): Painter {
     val context = LocalContext.current
-    val resId = remember(imageRes, context) {
-        if (imageRes.isBlank()) {
-            R.drawable.plant_brian
-        } else {
-            val id = context.resources.getIdentifier(imageRes, "drawable", context.packageName)
-            if (id != 0) id else R.drawable.plant_brian
+    if (imageRes.startsWith("/")) {
+        val photo = remember(imageRes) {
+            runCatching { BitmapFactory.decodeFile(imageRes) }.getOrNull()?.let { BitmapPainter(it.asImageBitmap()) }
         }
+        return photo ?: painterResource(R.drawable.plant_generic)
+    }
+    val resId = remember(imageRes, context) {
+        val id = if (imageRes.isBlank()) 0 else {
+            context.resources.getIdentifier(imageRes, "drawable", context.packageName)
+        }
+        if (id != 0) id else R.drawable.plant_generic
     }
     return painterResource(resId)
 }
@@ -115,6 +127,35 @@ fun LogoMark(modifier: Modifier = Modifier) {
         contentDescription = "LeafLover",
         modifier = modifier,
     )
+}
+
+/** The logo with a small gear: the way into the settings. */
+@Composable
+private fun SettingsLogo() {
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClickLabel = "Einstellungen öffnen", onClick = LocalOpenSettings.current),
+    ) {
+        LogoMark(Modifier.size(42.dp))
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(19.dp)
+                .clip(CircleShape)
+                .background(ForestSurfaceHigh, CircleShape)
+                .border(1.dp, ForestCardBorder, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Settings,
+                contentDescription = "Einstellungen",
+                tint = Gold,
+                modifier = Modifier.size(13.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -294,7 +335,7 @@ fun ScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    showLogo: Boolean = true,
+    onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(modifier = modifier.fillMaxWidth().background(ForestBg)) {
@@ -304,10 +345,16 @@ fun ScreenHeader(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showLogo) {
-                LogoMark(Modifier.size(42.dp))
-                Spacer(Modifier.width(12.dp))
+            if (onBack != null) {
+                CircleIconButton(
+                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                    onClick = onBack,
+                    contentDescription = "Zurück",
+                )
+            } else {
+                SettingsLogo()
             }
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -396,7 +443,7 @@ fun AppBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -410,21 +457,13 @@ fun AppBottomBar(
                         .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(
-                        Modifier
-                            .width(28.dp)
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
-                            .background(if (selectedTab) Gold else Color.Transparent),
-                    )
-                    Spacer(Modifier.height(7.dp))
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
                         tint = if (selectedTab) Gold else SageDim,
                         modifier = Modifier.size(24.dp),
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = tab.label,
                         color = if (selectedTab) GoldBright else SageDim,

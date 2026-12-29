@@ -56,3 +56,15 @@ fun scopeBadgeFor(message: MessageEntity, channel: ChatChannel): String? = when 
     }
     ChatChannel.General -> null
 }
+
+/**
+ * PlantDoc has one timeline. It also keeps earlier questions asked inside a
+ * plant's chat and the former general chat, so nothing disappears.
+ */
+fun docMessages(messages: List<MessageEntity>): List<MessageEntity> = messages.filter {
+    it.chatMode == ChatMode.PLANTDOC.wire || it.hasScope(MessageScopes.user())
+}
+
+fun plantChatMessages(messages: List<MessageEntity>, plant: PlantEntity): List<MessageEntity> =
+    filterMessagesForMode(messages, plant.toChatChannel(), ChatMode.CHAT)
+        .filterNot { it.hasScope(MessageScopes.user()) }

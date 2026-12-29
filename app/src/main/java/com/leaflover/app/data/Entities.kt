@@ -33,6 +33,16 @@ data class PlantEntity(
     val childName: String? = null,
     val childYear: Int? = null,
     val createdAtEpochMs: Long,
+    val potSizeCm: Int? = null,
+    val leafCount: Int? = null,
+    val leafSizeCm: Int? = null,
+)
+
+@Entity(tableName = "vacations")
+data class VacationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val startEpochDay: Long,
+    val endEpochDay: Long,
 )
 
 @Entity(
@@ -60,6 +70,8 @@ data class ReminderEntity(
 object ReminderKind {
     const val WATER = "water"
     const val SEASONAL = "seasonal"
+    const val CUTTING = "cutting"
+    const val TREATMENT = "treatment"
 }
 
 @Entity(

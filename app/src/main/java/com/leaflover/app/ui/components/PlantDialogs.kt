@@ -63,14 +63,7 @@ fun RemindersDialog(
     onDismiss: () -> Unit,
 ) {
     val plantsById = remember(plants) { plants.associateBy { it.id } }
-    ForestDialog(onDismiss = onDismiss, title = "Erinnerungen") {
-        Text(
-            text = "Gieß- und saisonale Erinnerungen werden separat gespeichert.",
-            color = Sage,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-        )
-        Spacer(Modifier.height(12.dp))
+    ForestDialog(onDismiss = onDismiss, title = "Nächste Gießungen & Termine") {
         val visible = reminders.filter { it.plantId in plantsById }
         if (visible.isEmpty()) {
             Text("Keine Erinnerungen vorhanden.", color = Sage, fontSize = 14.sp)
@@ -240,7 +233,7 @@ private fun vacationDueLabel(dueInDays: Long): String = when {
     else -> "In $dueInDays Tagen fällig – vor der Abreise gießen"
 }
 
-private val ADD_PLANT_IMAGES = listOf(
+val PLANT_IMAGES = listOf(
     "plant_brian" to "Monstera",
     "plant_luna" to "Calathea",
     "plant_freddy" to "Efeutute",
@@ -325,7 +318,7 @@ fun AddPlantDialog(
         Text("Bild wählen", color = Sage, fontSize = 13.sp)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ADD_PLANT_IMAGES.forEach { (key, label) ->
+            PLANT_IMAGES.forEach { (key, label) ->
                 val selected = key == imageRes
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,

@@ -1,7 +1,15 @@
 package com.leaflover.app
 
-import com.leaflover.app.domain.PlantSpecies
-import com.leaflover.app.domain.speciesLabel
+import com.leaflover.app.domain.CareFacts
+import com.leaflover.app.domain.CareField
+import com.leaflover.app.domain.CareSuggestion
+import com.leaflover.app.domain.PlannerEvent
+import com.leaflover.app.data.NameTakenException
+import com.leaflover.app.data.PlantEdit
+import com.leaflover.app.data.VacationEntity
+import com.leaflover.app.data.plantPhotoDir
+import android.graphics.Matrix
+import android.media.ExifInterface
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.app.Application
@@ -67,11 +75,9 @@ data class LeafLoverUiState(
     val plants: List<PlantEntity> = emptyList(),
     val reminders: List<ReminderEntity> = emptyList(),
     val messages: List<MessageEntity> = emptyList(),
+    val vacations: List<VacationEntity> = emptyList(),
     val settings: AppSettings = AppSettings(),
-    val chatSelection: String = "default",
     val todayEpochDay: Long = LocalDate.now().toEpochDay(),
-    val selectedChatPlant: PlantEntity? = null,
-    val chatChannel: ChatChannel = ChatChannel.General,
 )
 
 class LeafLoverViewModel(application: Application) : AndroidViewModel(application) {
@@ -84,7 +90,6 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private val _products = MutableStateFlow<List<ShopProduct>>(emptyList())
     val products: StateFlow<List<ShopProduct>> = _products.asStateFlow()
 
-    private val chatSelection = MutableStateFlow(CHAT_DEFAULT)
     private val _pendingPhotoPath = MutableStateFlow<String?>(null)
     val pendingPhotoPath: StateFlow<String?> = _pendingPhotoPath.asStateFlow()
 
@@ -100,19 +105,16 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         repository.plants,
         repository.reminders,
         repository.messages,
+        repository.vacations,
         settingsStore.settings,
-        chatSelection,
-    ) { plants, reminders, messages, settings, selection ->
-        val selectedPlant = resolveSelectedPlant(plants, selection)
+    ) { plants, reminders, messages, vacations, settings ->
         LeafLoverUiState(
             plants = plants,
             reminders = reminders,
             messages = messages,
+            vacations = vacations,
             settings = settings,
-            chatSelection = selection,
             todayEpochDay = LocalDate.now().toEpochDay(),
-            selectedChatPlant = selectedPlant,
-            chatChannel = selectedPlant?.toChatChannel() ?: ChatChannel.General,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LeafLoverUiState())
 
@@ -120,6 +122,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             runCatching { repository.ensureSeedData() }
                 .onFailure { postEvent("Daten konnten nicht geladen werden.") }
+            runCatching { repository.deleteUnusedPhotos() }
             // Only after seeding, or a fresh install would sync a half-filled fleet.
             checkApiConnection()
             while (true) {
@@ -136,51 +139,26 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    private fun resolveSelectedPlant(plants: List<PlantEntity>, selection: String): PlantEntity? {
-        if (selection == CHAT_GENERAL) return null
-        if (selection.startsWith(CHAT_PLANT_PREFIX)) {
-            val id = selection.removePrefix(CHAT_PLANT_PREFIX).toLongOrNull()
-            return plants.firstOrNull { it.id == id } ?: plants.firstOrNull()
-        }
-        return plants.firstOrNull()
-    }
-
-    private fun currentChannelAndPlant(): Pair<ChatChannel, PlantEntity?> {
-        val plants = uiState.value.plants
-        val selection = chatSelection.value
-        val plant = resolveSelectedPlant(plants, selection)
-        return (plant?.toChatChannel() ?: ChatChannel.General) to plant
-    }
-
-    fun selectChatPlant(plantId: Long?) {
-        chatSelection.value = if (plantId == null) CHAT_GENERAL else "$CHAT_PLANT_PREFIX$plantId"
-    }
-
-    fun openChatForPlant(plantId: Long) {
-        chatSelection.value = "$CHAT_PLANT_PREFIX$plantId"
-    }
-
     fun postEvent(message: String) {
         eventChannel.trySend(message)
     }
 
-    fun sendMessage(rawText: String, plantDocMode: Boolean = false) {
+    /** Sends to PlantDoc, or to the plant itself if [plantId] is given. */
+    fun sendMessage(rawText: String, plantId: Long? = null) {
         val text = rawText.trim()
         val photoPath = _pendingPhotoPath.value
         if (text.isEmpty() && photoPath == null) return
 
-        val (channel, plant) = currentChannelAndPlant()
+        val plant = plantId?.let { id -> uiState.value.plants.firstOrNull { it.id == id } }
+        val channel = plant?.toChatChannel() ?: ChatChannel.General
+        val plantDocMode = plant == null
         val settings = settingsStore.settings.value
         viewModelScope.launch {
             runCatching {
                 val hasPhoto = photoPath != null
                 val effectiveText = text.ifBlank { "Was hat meine Pflanze? 🔍" }
                 val healthRelevant = hasPhoto || isHealthRelevant(effectiveText)
-                val scope = if (channel is ChatChannel.Plant && plant != null) {
-                    MessageScopes.plant(plant.id)
-                } else {
-                    MessageScopes.user()
-                }
+                val scope = plant?.let { MessageScopes.plant(it.id) } ?: MessageScopes.user()
 
                 val chatMode = if (plantDocMode) ChatMode.PLANTDOC else ChatMode.CHAT
                 val userMessage = MessageEntity(
@@ -200,7 +178,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 _pendingPhotoPath.value = null
 
                 val allPlants = uiState.value.plants
-                val isPlantChat = channel is ChatChannel.Plant && plant != null && !plantDocMode
+                val isPlantChat = plant != null
                 syncFleet()
                 val remoteResponse = if (settings.telegramConnected && settings.apiBaseUrl.isNotBlank()) {
                     val chatScope = ChatScopeMarkers.scopeFor(channel, plantDocMode)
@@ -265,7 +243,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         replyText = remoteReply,
                         hasPhoto = hasPhoto,
                     )
-                    isPlantChat -> {
+                    plant != null -> {
                         if (remoteReply == null) delay(200)
                         plantChatReplyFor(
                             input = effectiveText,
@@ -277,7 +255,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         if (remoteReply == null) delay(200)
                         plantDocReplyFor(
                             input = effectiveText,
-                            context = plant?.toCareContext(),
+                            context = null,
                             hasPhoto = hasPhoto,
                         )
                     }
@@ -368,7 +346,9 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun attachPhoto(uri: Uri) {
         viewModelScope.launch {
-            val path = runCatching { withContext(Dispatchers.IO) { savePickedPhoto(uri) } }.getOrNull()
+            val path = runCatching { withContext(Dispatchers.IO) {
+                    savePickedPhoto(uri, File(getApplication<Application>().filesDir, "chat_photos"), "chat", 1400)
+                } }.getOrNull()
             if (path != null) {
                 _pendingPhotoPath.value = path
             } else {
@@ -381,26 +361,42 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         _pendingPhotoPath.value = null
     }
 
-    private fun savePickedPhoto(uri: Uri): String? {
+    private fun savePickedPhoto(uri: Uri, dir: File, prefix: String, maxSize: Int): String? {
         val resolver = getApplication<Application>().contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        if (longest <= 0) return null
 
         var sample = 1
-        while (bounds.outWidth / sample > 1400 || bounds.outHeight / sample > 1400) {
-            sample *= 2
-        }
+        while (longest / (sample * 2) >= maxSize) sample *= 2
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bitmap = resolver.openInputStream(uri)?.use {
+        val decoded = resolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, options)
         } ?: return null
 
-        val dir = File(getApplication<Application>().filesDir, "chat_photos").apply { mkdirs() }
-        val file = File(dir, "chat_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 86, out)
+        // Cameras store the rotation separately; without this, photos lie on their side.
+        val orientation = runCatching {
+            resolver.openInputStream(uri)?.use {
+                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+            }
+        }.getOrNull()
+        val scale = minOf(1f, maxSize.toFloat() / maxOf(decoded.width, decoded.height))
+        val matrix = Matrix().apply {
+            postScale(scale, scale)
+            postRotate(
+                when (orientation) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                },
+            )
         }
+        val bitmap = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        val file = File(dir.apply { mkdirs() }, "${prefix}_${System.currentTimeMillis()}.jpg")
+        FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 86, out) }
+        if (bitmap !== decoded) decoded.recycle()
         bitmap.recycle()
         return file.absolutePath
     }
@@ -444,19 +440,30 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private suspend fun syncFleet(): Boolean = fleetMutex.withLock {
         val settings = settingsStore.settings.value
         if (!settings.telegramConnected || settings.apiBaseUrl.isBlank()) return@withLock true
-        val deleted = repository.deletedPlantNames()
-        val result = apiClient.syncFleet(settings.apiBaseUrl, repository.allPlants(), deleted)
-            ?: return@withLock false
-        if (deleted.isNotEmpty()) repository.forgetDeletedPlantNames(deleted)
+        val ops = repository.pendingOps()
+        val confirmed = repository.changesToConfirm()
+        val result = apiClient.syncFleet(
+            baseUrl = settings.apiBaseUrl,
+            plants = repository.allPlants(),
+            ops = ops,
+            confirmedChanges = confirmed,
+            planner = repository.currentPlannerEvents(),
+        ) ?: return@withLock false
+        if (ops.isNotEmpty()) repository.forgetOps(ops.size)
+        if (confirmed.isNotEmpty()) repository.forgetConfirmed(confirmed)
+        // Waterings still use the names the app sent, so they come before renames.
+        for (watering in result.waterings) {
+            runCatching { repository.applyWatering(watering.nickname, watering.epochDay) }
+        }
+        for (change in result.changes) {
+            runCatching { repository.applyServerChange(change) }
+        }
         for (item in result.newPlants) {
             val name = item.draft.nickname
             if (repository.allPlants().any { it.nickname.equals(name, ignoreCase = true) }) continue
             if (runCatching { repository.addPlant(item.draft) }.isFailure) continue
             item.lastWateredEpochDay?.let { runCatching { repository.applyWatering(name, it) } }
-            eventChannel.trySend("$name ist jetzt in deiner Flotte. 🌿")
-        }
-        for (watering in result.waterings) {
-            runCatching { repository.applyWatering(watering.nickname, watering.epochDay) }
+            eventChannel.trySend("$name gehört jetzt zur Family. 🌿")
         }
         true
     }
@@ -470,11 +477,67 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         if (visible && _apiConnection.value.connected) syncSoon()
     }
 
-    fun setSpecies(plantId: Long, species: PlantSpecies) {
+    fun savePlant(plantId: Long, edit: PlantEdit) {
         viewModelScope.launch {
-            runCatching { repository.setSpecies(plantId, species) }
-                .onSuccess { eventChannel.trySend("Art gespeichert: ${speciesLabel(species.scientificName, species.germanName)}") }
-                .onFailure { eventChannel.trySend("Art konnte nicht gespeichert werden.") }
+            runCatching { fleetMutex.withLock { repository.editPlant(plantId, edit) } }
+                .onSuccess { eventChannel.trySend("${edit.nickname.trim()} gespeichert.") }
+                .onFailure {
+                    eventChannel.trySend(
+                        if (it is NameTakenException) it.message.orEmpty() else "Änderungen konnten nicht gespeichert werden.",
+                    )
+                }
+            syncFleet()
+        }
+    }
+
+    fun deletePlant(plantId: Long) {
+        viewModelScope.launch {
+            runCatching { fleetMutex.withLock { repository.deletePlant(plantId) } }
+                .onSuccess { plant -> plant?.let { eventChannel.trySend("${it.nickname} wurde gelöscht.") } }
+                .onFailure { eventChannel.trySend("Pflanze konnte nicht gelöscht werden.") }
+            syncFleet()
+        }
+    }
+
+    suspend fun suggestCare(facts: CareFacts): Map<CareField, CareSuggestion>? {
+        val settings = settingsStore.settings.value
+        if (!settings.telegramConnected || settings.apiBaseUrl.isBlank()) return null
+        return apiClient.suggestCare(settings.apiBaseUrl, facts)
+    }
+
+    /** Stores a small and a large copy; returns their paths or null. */
+    suspend fun importPlantPhoto(uri: Uri): Pair<String, String>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = plantPhotoDir(getApplication())
+            val small = savePickedPhoto(uri, dir, "small", 480) ?: return@runCatching null
+            val large = savePickedPhoto(uri, dir, "large", 1400) ?: return@runCatching null
+            small to large
+        }.getOrNull()
+    }
+
+    fun addPlannerEntry(plantId: Long, kind: String, note: String, epochDays: List<Long>) {
+        viewModelScope.launch {
+            runCatching { epochDays.forEach { repository.addPlannerEntry(plantId, kind, note, it) } }
+                .onSuccess { eventChannel.trySend("Termin gespeichert. 📅") }
+                .onFailure { eventChannel.trySend("Termin konnte nicht gespeichert werden.") }
+            syncFleet()
+        }
+    }
+
+    fun addVacation(startEpochDay: Long, endEpochDay: Long) {
+        viewModelScope.launch {
+            runCatching { repository.addVacation(startEpochDay, endEpochDay) }
+                .onSuccess { eventChannel.trySend("Urlaub eingetragen. ☀️") }
+                .onFailure { eventChannel.trySend("Urlaub konnte nicht gespeichert werden.") }
+            syncFleet()
+        }
+    }
+
+    fun deletePlannerEvent(event: PlannerEvent) {
+        viewModelScope.launch {
+            runCatching {
+                if (event.isVacation) repository.deleteVacation(event.id) else repository.deleteReminder(event.id)
+            }.onFailure { eventChannel.trySend("Termin konnte nicht entfernt werden.") }
             syncFleet()
         }
     }
@@ -483,10 +546,13 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val result = runCatching { repository.addPlant(draft) }
             if (result.isSuccess) {
-                eventChannel.trySend("${draft.nickname.trim()} wurde zur Flotte hinzugefügt. 🌿")
+                eventChannel.trySend("${draft.nickname.trim()} gehört jetzt zur Family. 🌿")
                 syncFleet()
             } else {
-                eventChannel.trySend("Pflanze konnte nicht angelegt werden.")
+                val error = result.exceptionOrNull()
+                eventChannel.trySend(
+                    if (error is NameTakenException) error.message.orEmpty() else "Pflanze konnte nicht angelegt werden.",
+                )
             }
         }
     }
@@ -496,7 +562,6 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             runCatching { fleetMutex.withLock { repository.clearAllData() } }
                 .onSuccess {
                     _pendingPhotoPath.value = null
-                    chatSelection.value = CHAT_DEFAULT
                     eventChannel.trySend("Alle Daten wurden gelöscht.")
                 }
                 .onFailure { eventChannel.trySend("Daten konnten nicht gelöscht werden.") }
@@ -508,7 +573,6 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             runCatching { fleetMutex.withLock { repository.restoreDemoData() } }
                 .onSuccess {
-                    chatSelection.value = CHAT_DEFAULT
                     eventChannel.trySend("Demo-Daten wurden wiederhergestellt.")
                 }
                 .onFailure { eventChannel.trySend("Demo-Daten konnten nicht geladen werden.") }
@@ -542,9 +606,6 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     companion object {
-        const val CHAT_GENERAL = "general"
-        const val CHAT_PLANT_PREFIX = "plant:"
-        const val CHAT_DEFAULT = "default"
         private const val API_RETRY_INTERVAL_MS = 10_000L
     }
 }

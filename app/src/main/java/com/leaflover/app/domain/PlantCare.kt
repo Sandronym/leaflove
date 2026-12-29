@@ -55,8 +55,11 @@ fun wateringWeek(today: LocalDate): List<LocalDate> {
 }
 
 /** Horizontally slidable calendar window around today (one week back, two weeks ahead). */
-fun wateringCalendarDays(today: LocalDate): List<LocalDate> =
-    (-7L..13L).map { today.plusDays(it) }
+fun wateringCalendarDays(
+    today: LocalDate,
+    daysBack: Long = 7,
+    daysAhead: Long = 13,
+): List<LocalDate> = (-daysBack..daysAhead).map { today.plusDays(it) }
 
 /** Normalises a selected day so past overdue plants still show up on "today". */
 fun plantsDueOnDate(
@@ -69,7 +72,7 @@ fun plantsDueOnDate(
         if (selectedEpochDay == todayEpochDay) {
             due <= todayEpochDay
         } else {
-            due == selectedEpochDay
+            selectedEpochDay > todayEpochDay && isWateringDay(plant, selectedEpochDay)
         }
     }
 }

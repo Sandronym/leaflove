@@ -35,6 +35,9 @@ interface PlantDao {
     @Query("UPDATE plants SET snoozedUntilEpochMs = :untilEpochMs WHERE id = :plantId")
     suspend fun setSnooze(plantId: Long, untilEpochMs: Long?)
 
+    @Query("DELETE FROM plants WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Query("DELETE FROM plants")
     suspend fun deleteAll()
 }
@@ -62,6 +65,9 @@ interface ReminderDao {
     @Query("UPDATE reminders SET dueAtEpochMs = :dueAtEpochMs, enabled = 1 WHERE id = :id")
     suspend fun updateDueById(id: Long, dueAtEpochMs: Long): Int
 
+    @Query("DELETE FROM reminders WHERE id = :id")
+    suspend fun delete(id: Long)
+
     @Query("DELETE FROM reminders")
     suspend fun deleteAll()
 }
@@ -80,6 +86,27 @@ interface MessageDao {
     @Insert
     suspend fun insertAll(messages: List<MessageEntity>)
 
+    @Query("DELETE FROM messages WHERE scopeType = :scopeType AND scopeKey = :scopeKey")
+    suspend fun deleteScope(scopeType: String, scopeKey: String)
+
     @Query("DELETE FROM messages")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface VacationDao {
+    @Query("SELECT * FROM vacations ORDER BY startEpochDay ASC, id ASC")
+    fun observeAll(): Flow<List<VacationEntity>>
+
+    @Query("SELECT * FROM vacations ORDER BY startEpochDay ASC, id ASC")
+    suspend fun getAll(): List<VacationEntity>
+
+    @Insert
+    suspend fun insert(vacation: VacationEntity): Long
+
+    @Query("DELETE FROM vacations WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM vacations")
     suspend fun deleteAll()
 }

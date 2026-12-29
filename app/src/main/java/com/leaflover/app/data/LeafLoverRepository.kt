@@ -1,7 +1,7 @@
 package com.leaflover.app.data
 
-import com.leaflover.app.domain.PlantSpecies
-import com.leaflover.app.domain.plantImageFor
+import com.leaflover.app.domain.PLANNER_VACATION
+import com.leaflover.app.domain.rescheduledWateringDay
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.room.withTransaction
@@ -15,6 +15,9 @@ import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.PlantDocReply
 import com.leaflover.app.domain.nextWateringEpochDay
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -33,7 +36,48 @@ data class NewPlantDraft(
     val substrate: String = "Aroid-Mix",
     val fertilizeDays: Int = 14,
     val germanName: String? = null,
+    val potSizeCm: Int? = null,
+    val leafCount: Int? = null,
+    val leafSizeCm: Int? = null,
 )
+
+/** Everything the edit screen can change; watering dates stay untouched. */
+data class PlantEdit(
+    val nickname: String,
+    val scientificName: String,
+    val germanName: String?,
+    val room: String,
+    val potType: String,
+    val potSizeCm: Int?,
+    val substrate: String,
+    val light: String,
+    val leafCount: Int?,
+    val leafSizeCm: Int?,
+    val waterAmountMl: Int,
+    val waterIntervalDays: Int,
+    val fertilizeDays: Int,
+    val toxicToPets: Boolean,
+    val imageRes: String,
+    val heroImageRes: String,
+)
+
+fun PlantEntity.toEdit(): PlantEdit = PlantEdit(
+    nickname, scientificName, germanName, room, potType, potSizeCm, substrate, light,
+    leafCount, leafSizeCm, waterAmountMl, waterIntervalDays, fertilizeDays, toxicToPets,
+    imageRes, heroImageRes,
+)
+
+/** A rename or deletion the server has not been told about yet. */
+data class FleetOp(val op: String, val name: String, val to: String? = null) {
+    companion object {
+        const val DELETE = "delete"
+        const val RENAME = "rename"
+    }
+}
+
+class NameTakenException(name: String) : IllegalArgumentException("$name gibt es schon.")
+
+fun plantPhotoDir(context: Context): File = File(context.filesDir, "plant_photos").apply { mkdirs() }
 
 class LeafLoverRepository(
     context: Context,
@@ -48,10 +92,12 @@ class LeafLoverRepository(
     private val plantDao = db.plantDao()
     private val reminderDao = db.reminderDao()
     private val messageDao = db.messageDao()
+    private val vacationDao = db.vacationDao()
 
     val plants: Flow<List<PlantEntity>> = plantDao.observeAll()
     val reminders: Flow<List<ReminderEntity>> = reminderDao.observeAll()
     val messages: Flow<List<MessageEntity>> = messageDao.observeAll()
+    val vacations: Flow<List<VacationEntity>> = vacationDao.observeAll()
 
     fun todayEpochDay(nowMs: Long = nowProvider()): Long =
         Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate().toEpochDay()
@@ -79,22 +125,202 @@ class LeafLoverRepository(
         seedDemoData()
     }
 
-    /** Names of plants removed here that the server has not been told about. */
-    fun deletedPlantNames(): Set<String> =
-        statePrefs.getStringSet(KEY_DELETED_PLANTS, null).orEmpty().toSet()
+    /** Renames and deletions done here, oldest first, until the server knows them. */
+    fun pendingOps(): List<FleetOp> {
+        // Version 1.5.0 stored only the names of deleted plants.
+        val legacy = statePrefs.getStringSet(KEY_DELETED_PLANTS, null).orEmpty()
+            .map { FleetOp(FleetOp.DELETE, it) }
+        val array = JSONArray(statePrefs.getString(KEY_FLEET_OPS, null) ?: "[]")
+        return legacy + List(array.length()) {
+            val item = array.getJSONObject(it)
+            FleetOp(item.getString("op"), item.getString("name"), item.optString("to").ifEmpty { null })
+        }
+    }
 
-    fun forgetDeletedPlantNames(names: Set<String>) {
-        statePrefs.edit().putStringSet(KEY_DELETED_PLANTS, deletedPlantNames() - names).apply()
+    private fun storeOps(ops: List<FleetOp>) {
+        val array = JSONArray(
+            ops.map { JSONObject().put("op", it.op).put("name", it.name).put("to", it.to.orEmpty()) },
+        )
+        statePrefs.edit().remove(KEY_DELETED_PLANTS).putString(KEY_FLEET_OPS, array.toString()).apply()
+    }
+
+    /** Drops the oldest [count] operations after the server has processed them. */
+    fun forgetOps(count: Int) = storeOps(pendingOps().drop(count))
+
+    fun changesToConfirm(): Set<String> =
+        statePrefs.getStringSet(KEY_APPLIED_CHANGES, null).orEmpty().toSet()
+
+    fun forgetConfirmed(ids: Set<String>) {
+        statePrefs.edit().putStringSet(KEY_APPLIED_CHANGES, changesToConfirm() - ids).apply()
+    }
+
+    private suspend fun findPlant(name: String): PlantEntity? =
+        plantDao.getAll().firstOrNull { it.nickname.equals(name, ignoreCase = true) }
+
+    /** Takes over an edit made by the bot; repeating it does no harm. */
+    suspend fun applyServerChange(change: ServerChange) {
+        val plant = findPlant(change.nickname)
+        if (plant != null) {
+            val fields = change.fields
+            when (change.op) {
+                FleetOp.DELETE -> removePlant(plant)
+                FleetOp.RENAME -> {
+                    val name = fields["nickname"].orEmpty()
+                    val other = findPlant(name)
+                    if (name.isNotBlank() && (other == null || other.id == plant.id)) {
+                        plantDao.update(plant.copy(nickname = name))
+                    }
+                }
+                else -> {
+                    fun number(key: String) = fields[key]?.toIntOrNull()?.takeIf { it > 0 }
+                    val species = fields["scientific_name"]
+                    storeEdit(
+                        plant,
+                        plant.toEdit().copy(
+                            scientificName = species ?: plant.scientificName,
+                            germanName = if (species == null) plant.germanName else null,
+                            room = fields["room"] ?: plant.room,
+                            light = fields["light_level"] ?: plant.light,
+                            substrate = fields["substrate_type"] ?: plant.substrate,
+                            potType = fields["pot_material"] ?: plant.potType,
+                            potSizeCm = number("pot_size_cm") ?: plant.potSizeCm,
+                            leafCount = number("leaf_count") ?: plant.leafCount,
+                            leafSizeCm = number("leaf_size_cm") ?: plant.leafSizeCm,
+                            waterAmountMl = number("water_amount_ml") ?: plant.waterAmountMl,
+                            waterIntervalDays = number("water_interval_days") ?: plant.waterIntervalDays,
+                            fertilizeDays = number("fertilizer_interval_days") ?: plant.fertilizeDays,
+                            toxicToPets = fields["toxicity_pets"]?.let { it == "giftig" } ?: plant.toxicToPets,
+                        ),
+                    )
+                }
+            }
+        }
+        statePrefs.edit()
+            .putStringSet(KEY_APPLIED_CHANGES, changesToConfirm() + change.id.toString())
+            .apply()
+    }
+
+    /** Saves the edit screen. Throws [NameTakenException] for a duplicate name. */
+    suspend fun editPlant(plantId: Long, edit: PlantEdit) {
+        val plant = plantDao.getById(plantId) ?: return
+        val name = edit.nickname.trim()
+        val other = findPlant(name)
+        if (other != null && other.id != plantId) throw NameTakenException(name)
+        storeEdit(plant, edit.copy(nickname = name))
+        if (name != plant.nickname) {
+            storeOps(pendingOps() + FleetOp(FleetOp.RENAME, plant.nickname, name))
+        }
+    }
+
+    private suspend fun storeEdit(plant: PlantEntity, edit: PlantEdit) {
+        val next = if (edit.waterIntervalDays == plant.waterIntervalDays) {
+            plant.nextWateringEpochDay
+        } else {
+            rescheduledWateringDay(
+                nextWateringEpochDay = plant.nextWateringEpochDay,
+                lastWateredEpochDay = plant.lastWateredEpochDay,
+                oldInterval = plant.waterIntervalDays,
+                newInterval = edit.waterIntervalDays,
+                todayEpochDay = todayEpochDay(),
+            )
+        }
+        db.withTransaction {
+            plantDao.update(
+                plant.copy(
+                    nickname = edit.nickname,
+                    scientificName = edit.scientificName,
+                    germanName = edit.germanName,
+                    room = edit.room,
+                    potType = edit.potType,
+                    potSizeCm = edit.potSizeCm,
+                    substrate = edit.substrate,
+                    light = edit.light,
+                    leafCount = edit.leafCount,
+                    leafSizeCm = edit.leafSizeCm,
+                    waterAmountMl = edit.waterAmountMl,
+                    waterIntervalDays = edit.waterIntervalDays,
+                    fertilizeDays = edit.fertilizeDays,
+                    toxicToPets = edit.toxicToPets,
+                    imageRes = edit.imageRes,
+                    heroImageRes = edit.heroImageRes,
+                    nextWateringEpochDay = next,
+                ),
+            )
+            if (next != plant.nextWateringEpochDay) {
+                upsertReminderDue(plant.id, epochMsAt(next, WATERING_HOUR))
+            }
+        }
+    }
+
+    suspend fun deletePlant(plantId: Long): PlantEntity? {
+        val plant = plantDao.getById(plantId) ?: return null
+        removePlant(plant)
+        storeOps(pendingOps() + FleetOp(FleetOp.DELETE, plant.nickname))
+        return plant
+    }
+
+    private suspend fun removePlant(plant: PlantEntity) = db.withTransaction {
+        val scope = MessageScopes.plant(plant.id)
+        messageDao.deleteScope(scope.type.wire, scope.key)
+        // Reminders go with the plant (foreign key).
+        plantDao.delete(plant.id)
+    }
+
+    suspend fun addPlannerEntry(plantId: Long, kind: String, note: String, epochDay: Long) {
+        reminderDao.insert(
+            ReminderEntity(
+                plantId = plantId,
+                kind = kind,
+                dueAtEpochMs = epochMsAt(epochDay, PLANNER_HOUR),
+                createdAtEpochMs = nowProvider(),
+                note = note.trim().take(120),
+            ),
+        )
+    }
+
+    suspend fun deleteReminder(id: Long) = reminderDao.delete(id)
+
+    suspend fun addVacation(startEpochDay: Long, endEpochDay: Long) {
+        vacationDao.insert(
+            VacationEntity(startEpochDay = startEpochDay, endEpochDay = maxOf(startEpochDay, endEpochDay)),
+        )
+    }
+
+    suspend fun deleteVacation(id: Long) = vacationDao.delete(id)
+
+    suspend fun currentPlannerEvents(): List<PlannerEntry> {
+        val names = plantDao.getAll().associate { it.id to it.nickname }
+        val dates = reminderDao.getAll().filter { it.kind != ReminderKind.WATER }.map {
+            val day = Instant.ofEpochMilli(it.dueAtEpochMs).atZone(zoneId).toLocalDate()
+            PlannerEntry(it.kind, names[it.plantId], it.note, day.toString(), null)
+        }
+        val trips = vacationDao.getAll().map {
+            PlannerEntry(
+                PLANNER_VACATION, null, null,
+                LocalDate.ofEpochDay(it.startEpochDay).toString(),
+                LocalDate.ofEpochDay(it.endEpochDay).toString(),
+            )
+        }
+        return dates + trips
+    }
+
+    /** Removes photos no plant uses any more, e.g. after a cancelled edit. */
+    suspend fun deleteUnusedPhotos() {
+        val used = plantDao.getAll().flatMap { listOf(it.imageRes, it.heroImageRes) }.toSet()
+        plantPhotoDir(appContext).listFiles().orEmpty()
+            .filter { it.absolutePath !in used }
+            .forEach { it.delete() }
     }
 
     suspend fun clearAllData() {
-        val names = plantDao.getAll().map { it.nickname }
-        statePrefs.edit().putStringSet(KEY_DELETED_PLANTS, deletedPlantNames() + names).apply()
+        storeOps(pendingOps() + plantDao.getAll().map { FleetOp(FleetOp.DELETE, it.nickname) })
         db.withTransaction {
             messageDao.deleteAll()
             reminderDao.deleteAll()
             plantDao.deleteAll()
+            vacationDao.deleteAll()
         }
+        deleteUnusedPhotos()
     }
 
     suspend fun insertMessage(message: MessageEntity): Long = messageDao.insert(message)
@@ -152,19 +378,6 @@ class LeafLoverRepository(
 
     suspend fun allPlants(): List<PlantEntity> = plantDao.getAll()
 
-    suspend fun setSpecies(plantId: Long, species: PlantSpecies) {
-        val plant = plantDao.getById(plantId) ?: return
-        val image = if (plant.imageRes == "plant_generic") plantImageFor(species.scientificName) else plant.imageRes
-        plantDao.update(
-            plant.copy(
-                scientificName = species.scientificName,
-                germanName = species.germanName,
-                imageRes = image,
-                heroImageRes = if (image == plant.imageRes) plant.heroImageRes else image,
-            ),
-        )
-    }
-
     suspend fun addPlant(draft: NewPlantDraft): Long {
         val now = nowProvider()
         val today = todayEpochDay(now)
@@ -190,7 +403,11 @@ class LeafLoverRepository(
             nextWateringEpochDay = next,
             ownYear = year,
             createdAtEpochMs = now,
+            potSizeCm = draft.potSizeCm,
+            leafCount = draft.leafCount,
+            leafSizeCm = draft.leafSizeCm,
         )
+        if (findPlant(plant.nickname) != null) throw NameTakenException(plant.nickname)
         return db.withTransaction {
             val id = plantDao.insert(plant)
             reminderDao.insert(
@@ -477,6 +694,9 @@ class LeafLoverRepository(
     companion object {
         private const val STATE_PREFS = "leavelover_state"
         private const val KEY_DELETED_PLANTS = "deleted_plants"
+        private const val KEY_FLEET_OPS = "fleet_ops"
+        private const val KEY_APPLIED_CHANGES = "applied_changes"
+        private const val PLANNER_HOUR = 9
         private const val KEY_SEEDED_ONCE = "seeded_once"
         private const val WATERING_HOUR = 18
     }

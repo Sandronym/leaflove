@@ -8,14 +8,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PlantEntity::class, ReminderEntity::class, MessageEntity::class],
-    version = 5,
+    entities = [PlantEntity::class, ReminderEntity::class, MessageEntity::class, VacationEntity::class],
+    version = 6,
     exportSchema = false,
 )
 abstract class LeafLoverDatabase : RoomDatabase() {
     abstract fun plantDao(): PlantDao
     abstract fun reminderDao(): ReminderDao
     abstract fun messageDao(): MessageDao
+    abstract fun vacationDao(): VacationDao
 
     companion object {
         // Old spelling on purpose: renaming the file would lose existing data.
@@ -54,6 +55,19 @@ abstract class LeafLoverDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE plants ADD COLUMN potSizeCm INTEGER")
+                db.execSQL("ALTER TABLE plants ADD COLUMN leafCount INTEGER")
+                db.execSQL("ALTER TABLE plants ADD COLUMN leafSizeCm INTEGER")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS vacations (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "startEpochDay INTEGER NOT NULL, endEpochDay INTEGER NOT NULL)",
+                )
+            }
+        }
+
         @Volatile
         private var instance: LeafLoverDatabase? = null
 
@@ -63,7 +77,7 @@ abstract class LeafLoverDatabase : RoomDatabase() {
                     context.applicationContext,
                     LeafLoverDatabase::class.java,
                     DB_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

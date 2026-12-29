@@ -52,8 +52,12 @@ import com.leaflover.app.ui.components.RemindersDialog
 import com.leaflover.app.ui.components.VacationCheckDialog
 import com.leaflover.app.ui.findActivity
 import com.leaflover.app.ui.openExternalUrl
-import com.leaflover.app.domain.ChatMode
-import com.leaflover.app.ui.screens.ChatScreen
+import androidx.compose.runtime.CompositionLocalProvider
+import com.leaflover.app.domain.plannerEvents
+import com.leaflover.app.ui.components.LocalOpenSettings
+import com.leaflover.app.ui.screens.PlantChatScreen
+import com.leaflover.app.ui.screens.PlantEditScreen
+import com.leaflover.app.ui.screens.DocScreen
 import com.leaflover.app.ui.screens.FleetScreen
 import com.leaflover.app.ui.screens.PlantDetailScreen
 import com.leaflover.app.ui.screens.SettingsScreen
@@ -96,9 +100,11 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     val pagerScope = rememberCoroutineScope()
     val tabs = MainTab.entries
 
-    var selectedTab by rememberSaveable { mutableStateOf(MainTab.FLEET) }
+    var selectedTab by rememberSaveable { mutableStateOf(MainTab.FAMILY) }
     var detailPlantId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var chatModeName by rememberSaveable { mutableStateOf(ChatMode.CHAT.name) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var plantChatOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var shopCategoryKey by rememberSaveable { mutableStateOf(SHOP_CATEGORIES.first().key) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
     var showRemindersDialog by remember { mutableStateOf(false) }
@@ -124,10 +130,10 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         }
     }
 
-    val chatMode = remember(chatModeName) {
-        runCatching { ChatMode.valueOf(chatModeName) }.getOrDefault(ChatMode.CHAT)
-    }
     val detailPlant = detailPlantId?.let { id -> uiState.plants.firstOrNull { it.id == id } }
+    val plannerEvents = remember(uiState.plants, uiState.reminders, uiState.vacations) {
+        plannerEvents(uiState.plants, uiState.reminders, uiState.vacations)
+    }
     val imeVisible = WindowInsets.isImeVisible
 
     LaunchedEffect(Unit) {
@@ -148,14 +154,25 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         }
     }
 
+    // Editing and chat belong to the opened plant.
+    LaunchedEffect(detailPlantId) {
+        if (detailPlantId == null) {
+            editing = false
+            plantChatOpen = false
+        }
+    }
+
     // Back leads to the fleet first; only a quick second press closes the app.
     BackHandler {
         val now = SystemClock.elapsedRealtime()
         val pressedTwice = now - lastBackPressMs < BACK_EXIT_WINDOW_MS
         lastBackPressMs = now
         when {
+            settingsOpen -> settingsOpen = false
+            editing -> editing = false
+            plantChatOpen -> plantChatOpen = false
             detailPlantId != null -> detailPlantId = null
-            selectedTab != MainTab.FLEET -> selectedTab = MainTab.FLEET
+            selectedTab != MainTab.FAMILY -> selectedTab = MainTab.FAMILY
             pressedTwice -> context.findActivity()?.finish()
             else -> viewModel.postEvent("Zum Schließen nochmal Zurück drücken.")
         }
@@ -167,7 +184,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     }
 
     LaunchedEffect(selectedTab) {
-        if (selectedTab == MainTab.SHOP) viewModel.refreshProducts()
+        if (selectedTab == MainTab.MARKET) viewModel.refreshProducts()
     }
 
     val openShopUrl: (String) -> Unit = { url ->
@@ -178,7 +195,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
 
     val openShopCategory: (String) -> Unit = { key ->
         shopCategoryKey = (shopCategoryByKey(key) ?: SHOP_CATEGORIES.first()).key
-        selectedTab = MainTab.SHOP
+        detailPlantId = null
+        selectedTab = MainTab.MARKET
     }
 
     val openWillhaben: (String) -> Unit = { query ->
@@ -187,7 +205,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         }
     }
 
-    val showBottomBar = detailPlant == null && !(selectedTab == MainTab.CHAT && imeVisible)
+    val showBottomBar = !settingsOpen && detailPlant == null && !(selectedTab == MainTab.DOC && imeVisible)
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -196,7 +214,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = if (detailPlant != null) 84.dp else 0.dp),
+                modifier = Modifier.padding(bottom = if (settingsOpen || detailPlant != null) 84.dp else 0.dp),
             ) { data ->
                 Snackbar(
                     snackbarData = data,
@@ -230,30 +248,75 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            if (detailPlant != null) {
+            if (settingsOpen) {
+                SettingsScreen(
+                    settings = uiState.settings,
+                    apiConnection = apiConnection,
+                    plantCount = uiState.plants.size,
+                    messageCount = uiState.messages.size,
+                    onTelegramChange = viewModel::setTelegramConnected,
+                    onRemindersChange = viewModel::setRemindersEnabled,
+                    onQuietHoursChange = viewModel::setQuietHoursEnabled,
+                    onApiBaseUrlChange = viewModel::setApiBaseUrl,
+                    onTelegramBotUsernameChange = viewModel::setTelegramBotUsername,
+                    onCheckApi = viewModel::checkApiConnection,
+                    onClearAllData = viewModel::clearAllData,
+                    onRestoreDemoData = viewModel::restoreDemoData,
+                    onBack = { settingsOpen = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (detailPlant != null && editing) {
+                PlantEditScreen(
+                    plant = detailPlant,
+                    otherNames = uiState.plants.filter { it.id != detailPlant.id }
+                        .map { it.nickname.lowercase() }.toSet(),
+                    onBack = { editing = false },
+                    onSave = {
+                        viewModel.savePlant(detailPlant.id, it)
+                        editing = false
+                    },
+                    onDelete = {
+                        viewModel.deletePlant(detailPlant.id)
+                        detailPlantId = null
+                    },
+                    onImportPhoto = viewModel::importPlantPhoto,
+                    onSuggestCare = viewModel::suggestCare,
+                    onNotice = viewModel::postEvent,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (detailPlant != null && plantChatOpen) {
+                PlantChatScreen(
+                    plant = detailPlant,
+                    messages = uiState.messages,
+                    pendingPhotoPath = pendingPhotoPath,
+                    onBack = { plantChatOpen = false },
+                    onSendMessage = { viewModel.sendMessage(it, detailPlant.id) },
+                    onAttachPhoto = viewModel::attachPhoto,
+                    onClearPendingPhoto = viewModel::clearPendingPhoto,
+                    onOpenProduct = openShopCategory,
+                    onOpenUrl = openShopUrl,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (detailPlant != null) {
                 PlantDetailScreen(
                     plant = detailPlant,
                     todayEpochDay = uiState.todayEpochDay,
                     onBack = { detailPlantId = null },
-                    onOpenChat = {
-                        viewModel.openChatForPlant(detailPlant.id)
-                        chatModeName = ChatMode.CHAT.name
-                        detailPlantId = null
-                        selectedTab = MainTab.CHAT
-                    },
+                    onOpenChat = { plantChatOpen = true },
                     onWatered = { viewModel.markWatered(detailPlant.id) },
                     onNotice = { viewModel.postEvent(it) },
-                    onSetSpecies = { viewModel.setSpecies(detailPlant.id, it) },
+                    onEdit = { editing = true },
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
+                CompositionLocalProvider(LocalOpenSettings provides { settingsOpen = true }) {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
                     key = { tabs[it].name },
                 ) { page ->
                     when (tabs[page]) {
-                        MainTab.FLEET -> FleetScreen(
+                        MainTab.FAMILY -> FleetScreen(
                             plants = uiState.plants,
                             todayEpochDay = uiState.todayEpochDay,
                             onPlantClick = { detailPlantId = it },
@@ -266,30 +329,26 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        MainTab.WATERING -> WateringPlanScreen(
+                        MainTab.PLANNER -> WateringPlanScreen(
                             plants = uiState.plants,
+                            events = plannerEvents,
                             todayEpochDay = uiState.todayEpochDay,
                             onPlantClick = { detailPlantId = it },
                             onWatered = viewModel::markWatered,
                             onSnoozeEvening = viewModel::snoozeToEvening,
                             onSnoozeLater = viewModel::snoozeLater,
                             onOpenReminders = { showRemindersDialog = true },
-                            onOpenVacationCheck = { showVacationDialog = true },
+                            onAddVacation = viewModel::addVacation,
+                            onAddEntry = viewModel::addPlannerEntry,
+                            onDeleteEvent = viewModel::deletePlannerEvent,
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        MainTab.CHAT -> ChatScreen(
+                        MainTab.DOC -> DocScreen(
                             plants = uiState.plants,
                             messages = uiState.messages,
-                            channel = uiState.chatChannel,
-                            selectedPlant = uiState.selectedChatPlant,
                             pendingPhotoPath = pendingPhotoPath,
-                            mode = chatMode,
-                            onModeChange = { chatModeName = it.name },
-                            onSelectPlant = viewModel::selectChatPlant,
-                            onSendMessage = { text, plantDocMode ->
-                                viewModel.sendMessage(text, plantDocMode)
-                            },
+                            onSendMessage = { viewModel.sendMessage(it) },
                             onAttachPhoto = viewModel::attachPhoto,
                             onClearPendingPhoto = viewModel::clearPendingPhoto,
                             onOpenProduct = openShopCategory,
@@ -297,7 +356,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             modifier = Modifier.fillMaxSize(),
                         )
 
-                        MainTab.SHOP -> ShopScreen(
+                        MainTab.MARKET -> ShopScreen(
                             products = products,
                             categoryKey = shopCategoryKey,
                             onSelectCategory = { shopCategoryKey = it },
@@ -307,23 +366,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             onOpenWillhaben = openWillhaben,
                             modifier = Modifier.fillMaxSize(),
                         )
-
-                        MainTab.SETTINGS -> SettingsScreen(
-                            settings = uiState.settings,
-                            apiConnection = apiConnection,
-                            plantCount = uiState.plants.size,
-                            messageCount = uiState.messages.size,
-                            onTelegramChange = viewModel::setTelegramConnected,
-                            onRemindersChange = viewModel::setRemindersEnabled,
-                            onQuietHoursChange = viewModel::setQuietHoursEnabled,
-                            onApiBaseUrlChange = viewModel::setApiBaseUrl,
-                            onTelegramBotUsernameChange = viewModel::setTelegramBotUsername,
-                            onCheckApi = viewModel::checkApiConnection,
-                            onClearAllData = viewModel::clearAllData,
-                            onRestoreDemoData = viewModel::restoreDemoData,
-                            modifier = Modifier.fillMaxSize(),
-                        )
                     }
+                }
                 }
             }
         }

@@ -127,28 +127,3 @@ private fun SpeciesRow(title: String, subtitle: String, onClick: () -> Unit) {
         if (subtitle.isNotEmpty()) Text(subtitle, color = Sage, fontSize = 12.sp)
     }
 }
-
-@Composable
-fun SpeciesDialog(
-    current: String,
-    currentGermanName: String?,
-    onDismiss: () -> Unit,
-    onSave: (PlantSpecies) -> Unit,
-) {
-    var species by remember {
-        mutableStateOf(current.ifBlank { null }?.let { PlantSpecies(it, currentGermanName) })
-    }
-    ForestDialog(onDismiss = onDismiss, title = "Art festlegen") {
-        SpeciesPicker(selected = species, onSelect = { species = it })
-        Spacer(Modifier.height(14.dp))
-        PillButton(
-            text = "Speichern",
-            onClick = {
-                species?.let(onSave)
-                onDismiss()
-            },
-            enabled = species != null && species?.scientificName != current,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}

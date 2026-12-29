@@ -1,8 +1,6 @@
 package com.leaflover.app.ui.screens
 
-import com.leaflover.app.domain.PlantSpecies
 import com.leaflover.app.domain.speciesLabel
-import com.leaflover.app.ui.components.SpeciesDialog
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -36,7 +34,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.Pets
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material.icons.outlined.WaterDrop
@@ -92,19 +90,10 @@ fun PlantDetailScreen(
     onOpenChat: () -> Unit,
     onWatered: () -> Unit,
     onNotice: (String) -> Unit,
-    onSetSpecies: (PlantSpecies) -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var showSpeciesDialog by rememberSaveable(plant.id) { mutableStateOf(false) }
-    if (showSpeciesDialog) {
-        SpeciesDialog(
-            current = plant.scientificName,
-            currentGermanName = plant.germanName,
-            onDismiss = { showSpeciesDialog = false },
-            onSave = onSetSpecies,
-        )
-    }
     var careExpanded by rememberSaveable(plant.id) { mutableStateOf(false) }
 
     val shareLineage: () -> Unit = {
@@ -159,22 +148,6 @@ fun PlantDetailScreen(
                         backgroundColor = ForestBg.copy(alpha = 0.74f),
                         borderColor = Color.Transparent,
                     )
-                    Spacer(Modifier.weight(1f))
-                    CircleIconButton(
-                        icon = Icons.Outlined.ChatBubbleOutline,
-                        onClick = onOpenChat,
-                        contentDescription = "Chat öffnen",
-                        backgroundColor = ForestBg.copy(alpha = 0.74f),
-                        borderColor = Color.Transparent,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    CircleIconButton(
-                        icon = Icons.Outlined.Settings,
-                        onClick = { showSpeciesDialog = true },
-                        contentDescription = "Art festlegen",
-                        backgroundColor = ForestBg.copy(alpha = 0.74f),
-                        borderColor = Color.Transparent,
-                    )
                 }
             }
 
@@ -184,17 +157,28 @@ fun PlantDetailScreen(
                     .padding(horizontal = 20.dp)
                     .padding(top = 18.dp),
             ) {
-                Text(
-                    text = plant.nickname,
-                    color = Cream,
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 36.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = plant.nickname,
+                        color = Cream,
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 36.sp,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    CircleIconButton(
+                        icon = Icons.Outlined.Edit,
+                        onClick = onEdit,
+                        contentDescription = "${plant.nickname} bearbeiten",
+                        size = 38.dp,
+                        iconSize = 18.dp,
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "${speciesLabel(plant.scientificName, plant.germanName)} · ${plant.room}",
-                    modifier = Modifier.clickable { showSpeciesDialog = true },
+                    modifier = Modifier.clickable(onClick = onEdit),
                     color = Gold,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Medium,
@@ -207,7 +191,11 @@ fun PlantDetailScreen(
                 ) {
                     DetailFactChip(Icons.Outlined.WaterDrop, "${plant.waterAmountMl} ml")
                     DetailFactChip(Icons.Outlined.CalendarMonth, "alle ${plant.waterIntervalDays} Tage")
-                    DetailFactChip(Icons.Outlined.LocalFlorist, plant.potType)
+                    DetailFactChip(
+                        Icons.Outlined.LocalFlorist,
+                        listOfNotNull(plant.potType, plant.potSizeCm?.let { "$it cm" }).joinToString(" · "),
+                    )
+                    leafLabel(plant)?.let { DetailFactChip(Icons.Outlined.Spa, it) }
                     DetailFactChip(
                         Icons.Outlined.Pets,
                         if (plant.toxicToPets) "giftig (Haustiere)" else "haustierfreundlich",
@@ -253,18 +241,31 @@ fun PlantDetailScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 PillButton(
-                    text = "Als gegossen markieren (${plant.waterAmountMl} ml)",
+                    text = "Gegossen (${plant.waterAmountMl} ml)",
                     onClick = onWatered,
-                    modifier = Modifier.weight(1.35f),
+                    modifier = Modifier.weight(1.1f),
                     height = 50.dp,
                     horizontalPadding = 10.dp,
                     fontSize = 13.sp,
                     maxLines = 2,
                 )
+                Spacer(Modifier.width(10.dp))
+                CircleIconButton(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    onClick = onOpenChat,
+                    contentDescription = "Mit ${plant.nickname} chatten",
+                    size = 50.dp,
+                    iconSize = 23.dp,
+                )
             }
         }
     }
 }
+
+private fun leafLabel(plant: PlantEntity): String? = listOfNotNull(
+    plant.leafCount?.let { if (it == 1) "1 Blatt" else "$it Blätter" },
+    plant.leafSizeCm?.let { "ca. $it cm" },
+).joinToString(" · ").ifEmpty { null }
 
 @Composable
 private fun DetailFactChip(icon: ImageVector, text: String) {
@@ -451,7 +452,8 @@ private fun CareDetailsCard(
                 DetailInfoRow("Licht", plant.light)
                 DetailInfoRow("Düngung", "alle ${plant.fertilizeDays} Tage")
                 DetailInfoRow("Gießen", "${plant.waterAmountMl} ml alle ${plant.waterIntervalDays} Tage")
-                DetailInfoRow("Topf", plant.potType)
+                DetailInfoRow("Topf", listOfNotNull(plant.potType, plant.potSizeCm?.let { "$it cm" }).joinToString(" · "))
+                leafLabel(plant)?.let { DetailInfoRow("Blätter", it) }
                 DetailInfoRow(
                     "Haustiere",
                     if (plant.toxicToPets) "giftig – außer Reichweite stellen" else "ungefährlich",
