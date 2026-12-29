@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -134,7 +135,7 @@ fun DocScreen(
     val visible = remember(messages) { docMessages(messages) }
     val plantsById = remember(plants) { plants.associateBy { it.id.toString() } }
     Column(modifier.fillMaxSize().background(ForestBg)) {
-        ScreenHeader(title = "Plant Doc", modifier = Modifier.statusBarsPadding())
+        ScreenHeader(title = "Plant Doc", showDivider = false, modifier = Modifier.statusBarsPadding())
         Conversation(
             messages = visible,
             plantOf = { message ->
@@ -146,6 +147,7 @@ fun DocScreen(
             placeholder = "Frag den Doc …",
             prompts = DOC_PROMPTS,
             footnote = AI_DISCLAIMER,
+            showPromptButton = false,
             pendingPhotoPath = pendingPhotoPath,
             onSendMessage = onSendMessage,
             onAttachPhoto = onAttachPhoto,
@@ -175,6 +177,7 @@ fun PlantChatScreen(
         ScreenHeader(
             title = plant.nickname,
             onBack = onBack,
+            showDivider = false,
             modifier = Modifier.statusBarsPadding(),
         ) {
             PlantAvatar(imageRes = plant.imageRes, size = 42.dp)
@@ -193,6 +196,7 @@ fun PlantChatScreen(
                 "Wer bist du?",
             ),
             footnote = null,
+            showPromptButton = true,
             pendingPhotoPath = pendingPhotoPath,
             onSendMessage = onSendMessage,
             onAttachPhoto = onAttachPhoto,
@@ -219,6 +223,7 @@ private fun ColumnScope.Conversation(
     placeholder: String,
     prompts: List<String>,
     footnote: String?,
+    showPromptButton: Boolean,
     pendingPhotoPath: String?,
     onSendMessage: (String) -> Unit,
     onAttachPhoto: (Uri) -> Unit,
@@ -252,7 +257,7 @@ private fun ColumnScope.Conversation(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 26.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(messages, key = { it.id }) { message ->
@@ -267,18 +272,25 @@ private fun ColumnScope.Conversation(
                     }
                 }
             }
-        }
-        if (footnote != null) {
-            Text(
-                text = footnote,
-                color = SageDim,
-                fontSize = 10.sp,
-                lineHeight = 13.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            // Soft edges: the chat seems to run under the header and the input bar.
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .background(Brush.verticalGradient(listOf(ForestBg, Color.Transparent))),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, ForestHeader))),
             )
         }
         ChatInputArea(
+            footnote = footnote,
+            showPromptButton = showPromptButton,
             input = input,
             onInputChange = { input = it },
             placeholder = placeholder,
@@ -685,6 +697,8 @@ private fun HealthCard(
 
 @Composable
 private fun ChatInputArea(
+    footnote: String?,
+    showPromptButton: Boolean,
     input: String,
     onInputChange: (String) -> Unit,
     placeholder: String,
@@ -703,7 +717,16 @@ private fun ChatInputArea(
             .fillMaxWidth()
             .background(ForestHeader),
     ) {
-        HorizontalDivider(color = ForestDivider, thickness = 1.dp)
+        if (footnote != null) {
+            Text(
+                text = footnote,
+                color = Sage,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (pendingPhotoPath != null) {
             Row(
                 modifier = Modifier
@@ -780,16 +803,18 @@ private fun ChatInputArea(
                 size = 34.dp,
                 iconSize = 19.dp,
             )
-            CircleIconButton(
-                icon = Icons.Outlined.AddCircleOutline,
-                onClick = onToggleSuggestions,
-                contentDescription = "Schnellantworten",
-                tint = Gold,
-                backgroundColor = Color.Transparent,
-                borderColor = Color.Transparent,
-                size = 34.dp,
-                iconSize = 19.dp,
-            )
+            if (showPromptButton) {
+                CircleIconButton(
+                    icon = Icons.Outlined.AddCircleOutline,
+                    onClick = onToggleSuggestions,
+                    contentDescription = "Schnellantworten",
+                    tint = Gold,
+                    backgroundColor = Color.Transparent,
+                    borderColor = Color.Transparent,
+                    size = 34.dp,
+                    iconSize = 19.dp,
+                )
+            }
             Spacer(Modifier.width(2.dp))
             val inputShape = RoundedCornerShape(20.dp)
             BasicTextField(
