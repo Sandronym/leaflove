@@ -109,10 +109,9 @@ Build-Maschine nahtlos über ältere Versionen installiert werden können.
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leaflove`
 2. Obtainium lädt das APK-Asset (`LeafLover-v1.10.0.apk`) aus dem Release.
-3. Optional für KI-Funktionen: über langes Drücken auf das Logo den
-   **Service-Backroom** öffnen (oder API-Key-Sichtbarkeit für normale Nutzer
-   aktivieren) und unter *System* einen eigenen API-Key aus dem
-   [Google AI Studio](https://aistudio.google.com/apikey) hinterlegen.
+3. Optional für KI-Funktionen: unter *Einstellungen → PlantDoc KI (Gemini)*
+   einen eigenen API-Key aus dem [Google AI Studio](https://aistudio.google.com/apikey)
+   hinterlegen (bei Bedarf später über den Backroom ausblendbar).
 
 ## Produkt-Scraper (optional, zum Aktualisieren des Market-Katalogs)
 

@@ -53,7 +53,7 @@ data class BackroomChatEntry(
 data class BackroomConfig(
     val capabilities: BackroomCapabilities = BackroomCapabilities(),
     val skills: List<AiLearnedSkill> = emptyList(),
-    val hideApiKeyInUserSettings: Boolean = true,
+    val hideApiKeyInUserSettings: Boolean = false,
     val showHausmeisterButton: Boolean = true,
     val adminCredentialHash: String = BackroomAuth.DEFAULT_CREDENTIAL_HASH,
 )
@@ -255,7 +255,7 @@ fun decodeBackroomConfig(json: String?): BackroomConfig {
         BackroomConfig(
             capabilities = caps,
             skills = skills,
-            hideApiKeyInUserSettings = root.optBoolean("hide_api_key_in_user_settings", true),
+            hideApiKeyInUserSettings = root.optBoolean("hide_api_key_in_user_settings", false),
             showHausmeisterButton = root.optBoolean("show_hausmeister_button", true),
             adminCredentialHash = root.optString("admin_credential_hash").trim()
                 .ifBlank { BackroomAuth.DEFAULT_CREDENTIAL_HASH },

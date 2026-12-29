@@ -52,6 +52,9 @@ class BackroomTest {
 
     @Test
     fun backroomConfigRoundTripsJson() {
+        assertFalse(BackroomConfig().hideApiKeyInUserSettings)
+        assertFalse(decodeBackroomConfig("{}").hideApiKeyInUserSettings)
+
         val original = BackroomConfig(
             capabilities = BackroomCapabilities(
                 docCreateReminders = false,
@@ -65,7 +68,7 @@ class BackroomTest {
                 AiLearnedSkill(1L, "Haustier-Check", AiSkillTarget.DOC, "Immer auf Katzen-Giftigkeit prüfen.", true),
                 AiLearnedSkill(2L, "Humorvoll", AiSkillTarget.PLANTS, "Etwas frecher antworten.", false),
             ),
-            hideApiKeyInUserSettings = false,
+            hideApiKeyInUserSettings = true,
             showHausmeisterButton = false,
             adminCredentialHash = BackroomAuth.hashCredentials("admin", "custom42"),
         )
