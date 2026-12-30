@@ -217,6 +217,64 @@ object WateringSchedule {
     }
 
     /**
+     * Precomputes the exact set of epoch days in `[todayEpochDay..endEpochDay]` on which at least
+     * one plant is due for watering. Runs in O(plants × occurrences) ONCE instead of recomputing
+     * per calendar cell on every scroll frame.
+     */
+    fun collectScheduledDays(
+        plants: List<PlantEntity>,
+        todayEpochDay: Long,
+        endEpochDay: Long,
+        preferredDays: Set<Int> = emptySet(),
+        vacations: List<VacationEntity> = emptyList(),
+    ): Set<Long> {
+        if (plants.isEmpty() || endEpochDay < todayEpochDay) return emptySet()
+        val result = HashSet<Long>(256)
+        val hasRules = preferredDays.isNotEmpty() || vacations.isNotEmpty()
+        for (plant in plants) {
+            val due = plant.nextWateringEpochDay
+            if (due <= todayEpochDay) {
+                result.add(todayEpochDay)
+            }
+            val interval = maxOf(1, plant.waterIntervalDays).toLong()
+            if (!hasRules) {
+                var day = if (due < todayEpochDay) {
+                    // Advance past today to the first scheduled occurrence after today
+                    val delta = todayEpochDay - due
+                    due + ((delta / interval) + 1L) * interval
+                } else {
+                    due
+                }
+                while (day <= endEpochDay) {
+                    if (day >= todayEpochDay) result.add(day)
+                    day += interval
+                }
+            } else {
+                var cursor = due
+                if (cursor in todayEpochDay..endEpochDay) {
+                    result.add(cursor)
+                }
+                var steps = 0
+                while (cursor < endEpochDay && steps++ < 220) {
+                    val next = computeNextWateringDay(
+                        baseEpochDay = cursor,
+                        intervalDays = interval.toInt(),
+                        preferredDays = preferredDays,
+                        vacations = vacations,
+                        todayEpochDay = todayEpochDay,
+                    )
+                    if (next <= cursor) break
+                    cursor = next
+                    if (cursor in todayEpochDay..endEpochDay) {
+                        result.add(cursor)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /**
      * Parses German chat intent for setting preferred watering days, e.g.
      * "ich gieße immer am liebsten am Montag" or "Gießtage Montag und Donnerstag".
      * Returns null if the message does not ask to set watering days, or a Set (possibly empty to reset).

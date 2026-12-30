@@ -48,11 +48,29 @@ class HausmeisterStore(
     private val zipFile = File(dir, ZIP_FILE_NAME)
     private val mutex = Mutex()
 
-    private val _entries = MutableStateFlow(loadSync())
+    private val _entries = MutableStateFlow<List<HausmeisterEntry>>(emptyList())
     val entries: StateFlow<List<HausmeisterEntry>> = _entries.asStateFlow()
+    @Volatile
+    private var loaded = false
 
-    init {
-        runCatching { writeTextFileSync(_entries.value) }
+    /** Loads saved notes off the UI thread (safe to call multiple times). */
+    suspend fun preload() {
+        if (loaded) return
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (!loaded) {
+                    _entries.value = loadSync()
+                    loaded = true
+                }
+            }
+        }
+    }
+
+    private fun ensureLoadedLocked() {
+        if (!loaded) {
+            _entries.value = loadSync()
+            loaded = true
+        }
     }
 
     private fun loadSync(): List<HausmeisterEntry> = runCatching {
@@ -71,6 +89,7 @@ class HausmeisterStore(
         val cleanScreen = screen.trim().ifBlank { "App" }
         return withContext(Dispatchers.IO) {
             mutex.withLock {
+                ensureLoadedLocked()
                 val current = _entries.value
                 val nextId = (current.maxOfOrNull { it.id } ?: 0L) + 1L
                 val entry = HausmeisterEntry(

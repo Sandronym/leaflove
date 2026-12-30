@@ -159,7 +159,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ReminderNotifications.ensureChannel(this)
-        ReminderNotifications.scheduleNextAsync(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
@@ -171,24 +170,22 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Isolated state holder so typing in the Doc bar never recomposes LeafLoverRoot or other tabs. */
+private class DocInputHolder {
+    var text by mutableStateOf("")
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
+    // Only collect root-wide flows here; chat messages, Hausmeister, Backroom, API status,
+    // and thinking states are collected inside their narrow destination screens to prevent
+    // root-level recomposition storms.
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val pendingPhotoPath by viewModel.pendingPhotoPath.collectAsStateWithLifecycle()
-    val apiConnection by viewModel.apiConnection.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
     val suppliers by viewModel.suppliers.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
-    val hausmeisterEntries by viewModel.hausmeisterEntries.collectAsStateWithLifecycle()
-    val troublesEntries by viewModel.troublesEntries.collectAsStateWithLifecycle()
     val backroomConfig by viewModel.backroomConfig.collectAsStateWithLifecycle()
-    val backroomTrainerChat by viewModel.backroomTrainerChat.collectAsStateWithLifecycle()
-    val scraperState by viewModel.scraperState.collectAsStateWithLifecycle()
-    val trainerBusy by viewModel.trainerBusy.collectAsStateWithLifecycle()
-    val personaTrainingBusy by viewModel.personaTrainingBusy.collectAsStateWithLifecycle()
-    val docThinking by viewModel.docThinking.collectAsStateWithLifecycle()
-    val plantChatThinkingId by viewModel.plantChatThinkingId.collectAsStateWithLifecycle()
 
     val activeTheme = remember(uiState.settings.themeKey) {
         AppThemeId.fromKey(uiState.settings.themeKey)
@@ -217,7 +214,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     var showMarketSearch by remember { mutableStateOf(false) }
     var showBackroomLogin by remember { mutableStateOf(false) }
     var plannerSelectedDay by rememberSaveable { mutableLongStateOf(uiState.todayEpochDay) }
-    var docInput by rememberSaveable { mutableStateOf("") }
+    val docInputHolder = remember { DocInputHolder() }
 
     var overlayRootOrigin by remember { mutableStateOf(Offset.Zero) }
     var anchoredOverlay by remember { mutableStateOf<AnchoredOverlay?>(null) }
@@ -405,7 +402,10 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .onGloballyPositioned { overlayRootOrigin = it.positionInRoot() },
+                .onGloballyPositioned {
+                    val pos = it.positionInRoot()
+                    if (pos != overlayRootOrigin) overlayRootOrigin = pos
+                },
         ) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -455,6 +455,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                         LocalShowHausmeister provides backroomConfig.showHausmeisterButton,
                     ) {
                         if (hausmeisterOpen) {
+                            val hausmeisterEntries by viewModel.hausmeisterEntries.collectAsStateWithLifecycle()
+                            val troublesEntries by viewModel.troublesEntries.collectAsStateWithLifecycle()
                             HausmeisterScreen(
                                 originScreen = hausmeisterOrigin,
                                 entries = hausmeisterEntries,
@@ -470,6 +472,13 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (backroomOpen) {
+                            val backroomTrainerChat by viewModel.backroomTrainerChat.collectAsStateWithLifecycle()
+                            val scraperState by viewModel.scraperState.collectAsStateWithLifecycle()
+                            val trainerBusy by viewModel.trainerBusy.collectAsStateWithLifecycle()
+                            val personaTrainingBusy by viewModel.personaTrainingBusy.collectAsStateWithLifecycle()
+                            val apiConnection by viewModel.apiConnection.collectAsStateWithLifecycle()
+                            val messages by viewModel.messages.collectAsStateWithLifecycle()
+                            val troublesEntries by viewModel.troublesEntries.collectAsStateWithLifecycle()
                             BackroomScreen(
                                 products = products,
                                 suppliers = suppliers,
@@ -483,7 +492,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 settings = uiState.settings,
                                 apiConnection = apiConnection,
                                 plantCount = uiState.plants.size,
-                                messageCount = uiState.messages.size,
+                                messageCount = messages.size,
                                 troublesCount = troublesEntries.size,
                                 onAddProduct = viewModel::addProduct,
                                 onUpdateProduct = viewModel::updateProduct,
@@ -527,11 +536,13 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (settingsOpen) {
+                            val apiConnection by viewModel.apiConnection.collectAsStateWithLifecycle()
+                            val messages by viewModel.messages.collectAsStateWithLifecycle()
                             SettingsScreen(
                                 settings = uiState.settings,
                                 apiConnection = apiConnection,
                                 plantCount = uiState.plants.size,
-                                messageCount = uiState.messages.size,
+                                messageCount = messages.size,
                                 hideSensitiveSettings = backroomConfig.hideApiKeyInUserSettings,
                                 onSelectTheme = viewModel::setThemeKey,
                                 onSelectWateringDays = viewModel::setPreferredWateringDays,
@@ -605,9 +616,12 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (detailPlant != null && plantChatOpen) {
+                            val messages by viewModel.messages.collectAsStateWithLifecycle()
+                            val plantChatThinkingId by viewModel.plantChatThinkingId.collectAsStateWithLifecycle()
+                            val pendingPhotoPath by viewModel.pendingPhotoPath.collectAsStateWithLifecycle()
                             PlantChatScreen(
                                 plant = detailPlant,
-                                messages = uiState.messages,
+                                messages = messages,
                                 isThinking = plantChatThinkingId == detailPlant.id,
                                 pendingPhotoPath = pendingPhotoPath,
                                 onBack = { plantChatOpen = false },
@@ -658,6 +672,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 ) {
                                     HorizontalPager(
                                         state = pagerState,
+                                        beyondViewportPageCount = 1,
                                         modifier = Modifier.fillMaxSize(),
                                         key = { tabs[it].name },
                                     ) { page ->
@@ -701,15 +716,19 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                                 modifier = Modifier.fillMaxSize(),
                                             )
 
-                                            MainTab.DOC -> DocScreen(
-                                                plants = uiState.plants,
-                                                messages = uiState.messages,
-                                                isThinking = docThinking,
-                                                onPickPrompt = { docInput = it },
-                                                onOpenProduct = openShopCategory,
-                                                onOpenUrl = openShopUrl,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
+                                            MainTab.DOC -> {
+                                                val docMessagesState by viewModel.messages.collectAsStateWithLifecycle()
+                                                val docThinking by viewModel.docThinking.collectAsStateWithLifecycle()
+                                                DocScreen(
+                                                    plants = uiState.plants,
+                                                    messages = docMessagesState,
+                                                    isThinking = docThinking,
+                                                    onPickPrompt = { docInputHolder.text = it },
+                                                    onOpenProduct = openShopCategory,
+                                                    onOpenUrl = openShopUrl,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            }
 
                                             MainTab.MARKET -> ShopScreen(
                                                 products = products,
@@ -727,17 +746,19 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                     }
 
                                     // Shared stationary floating buttons + Doc floating input bar.
+                                    // Reads docInputHolder & pendingPhotoPath inside its own scope so typing or attaching
+                                    // a photo NEVER recomposes LeafLoverRoot, Header, BottomBar, or HorizontalPager!
                                     MainTabFloatingOverlay(
                                         selectedTab = selectedTab,
-                                        docInput = docInput,
-                                        onDocInputChange = { docInput = it },
-                                        pendingPhotoPath = pendingPhotoPath,
+                                        docInputHolder = docInputHolder,
+                                        pendingPhotoPathFlow = viewModel.pendingPhotoPath,
                                         onPickDocPhoto = { docPhotoPicker.open() },
                                         onClearPendingPhoto = viewModel::clearPendingPhoto,
                                         onSendDoc = {
-                                            if (docInput.isNotBlank() || pendingPhotoPath != null) {
-                                                viewModel.sendMessage(docInput)
-                                                docInput = ""
+                                            val current = docInputHolder.text
+                                            if (current.isNotBlank() || viewModel.pendingPhotoPath.value != null) {
+                                                viewModel.sendMessage(current)
+                                                docInputHolder.text = ""
                                             }
                                         },
                                         onOpenAddPlant = { showAddPlant = true },
@@ -835,9 +856,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
 @Composable
 private fun MainTabFloatingOverlay(
     selectedTab: MainTab,
-    docInput: String,
-    onDocInputChange: (String) -> Unit,
-    pendingPhotoPath: String?,
+    docInputHolder: DocInputHolder,
+    pendingPhotoPathFlow: kotlinx.coroutines.flow.StateFlow<String?>,
     onPickDocPhoto: () -> Unit,
     onClearPendingPhoto: () -> Unit,
     onSendDoc: () -> Unit,
@@ -847,6 +867,9 @@ private fun MainTabFloatingOverlay(
     onOpenReminders: () -> Unit,
     onOpenMarketSearch: () -> Unit,
 ) {
+    val pendingPhotoPath by pendingPhotoPathFlow.collectAsStateWithLifecycle()
+    val docInput = docInputHolder.text
+    val onDocInputChange: (String) -> Unit = { docInputHolder.text = it }
     val docCanSend = docInput.isNotBlank() || pendingPhotoPath != null
     val showPlus = selectedTab == MainTab.FAMILY || selectedTab == MainTab.PLANNER
 
@@ -928,14 +951,16 @@ private fun MainTabFloatingOverlay(
                         .fillMaxWidth()
                         .padding(end = 34.dp),
                 ) {
-                    if (pendingPhotoPath != null) {
+                    val currentPhoto = pendingPhotoPath
+                    if (currentPhoto != null) {
                         Box(
                             modifier = Modifier
                                 .padding(bottom = 8.dp)
                                 .size(64.dp),
                         ) {
                             ChatPhoto(
-                                photoKey = pendingPhotoPath,
+                                photoKey = currentPhoto,
+                                maxEdgePx = 192,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(RoundedCornerShape(14.dp))

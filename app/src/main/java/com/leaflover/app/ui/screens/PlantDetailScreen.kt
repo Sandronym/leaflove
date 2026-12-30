@@ -109,7 +109,8 @@ fun PlantDetailScreen(
 ) {
     val context = LocalContext.current
     var careExpanded by rememberSaveable(plant.id) { mutableStateOf(false) }
-    var waterButtonBounds by remember { mutableStateOf(Rect.Zero) }
+    // Non-state ref: updated on layout/scroll without triggering Compose recompositions.
+    val waterButtonBounds = remember { object { var rect: Rect = Rect.Zero } }
     val hasPreferredDays = preferredWateringDays.isNotEmpty()
 
     val shareLineage: () -> Unit = {
@@ -157,7 +158,7 @@ fun PlantDetailScreen(
                         .height(276.dp),
                 ) {
                     Image(
-                        painter = rememberPlantPainter(plant.heroImageRes),
+                        painter = rememberPlantPainter(plant.heroImageRes, maxEdgePx = 960),
                         contentDescription = plant.nickname,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -250,9 +251,9 @@ fun PlantDetailScreen(
                 FloatingRoundButton(
                     icon = WateringCanIcon,
                     contentDescription = "${plant.nickname} gießen",
-                    onClick = { onOpenWaterPicker(plant, waterButtonBounds) },
+                    onClick = { onOpenWaterPicker(plant, waterButtonBounds.rect) },
                     filled = true,
-                    modifier = Modifier.onGloballyPositioned { coords -> waterButtonBounds = coords.boundsInRoot() },
+                    modifier = Modifier.onGloballyPositioned { coords -> waterButtonBounds.rect = coords.boundsInRoot() },
                 )
                 FloatingRoundButton(
                     icon = Icons.Outlined.ChatBubbleOutline,

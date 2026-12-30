@@ -85,17 +85,21 @@ fun plantsDueOnDate(
     }
 }
 
+private val FMT_DAY_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("d. MMM", Locale.GERMAN)
+private val FMT_FULL_WEEKDAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE", Locale.GERMAN)
+
+private val SHORT_WEEKDAYS_NO_DOT = arrayOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
 fun nextWateringDateLabel(nextWateringEpochDay: Long, todayEpochDay: Long): String {
     val days = nextWateringEpochDay - todayEpochDay
     val date = LocalDate.ofEpochDay(nextWateringEpochDay)
-    val formatter = DateTimeFormatter.ofPattern("d. MMM", Locale.GERMAN)
     return when {
         days < 0 -> "Heute überfällig"
         days == 0L -> "Heute"
-        days == 1L -> "Morgen, ${date.format(formatter)}"
+        days == 1L -> "Morgen, ${date.format(FMT_DAY_MONTH)}"
         else -> {
-            val weekday = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.GERMAN))
-            "$weekday, ${date.format(formatter)}"
+            val weekday = date.format(FMT_FULL_WEEKDAY)
+            "$weekday, ${date.format(FMT_DAY_MONTH)}"
         }
     }
 }
@@ -116,12 +120,15 @@ fun effectiveWateringEpochDay(
     return maxOf(nextWateringEpochDay, snoozedDay ?: nextWateringEpochDay)
 }
 
-/** Short weekday label for the week strip, e.g. "Mo". */
+/** Short weekday label for the week strip, e.g. "Mo" (zero DateTimeFormatter allocation). */
 fun shortWeekdayLabel(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("EE", Locale.GERMAN)).trimEnd('.')
+    SHORT_WEEKDAYS_NO_DOT[(date.dayOfWeek.value - 1).coerceIn(0, 6)]
 
-fun dayOfMonthLabel(date: LocalDate): String =
-    date.format(DateTimeFormatter.ofPattern("dd", Locale.GERMAN))
+/** Two-digit day-of-month label, e.g. "07" (zero DateTimeFormatter allocation). */
+fun dayOfMonthLabel(date: LocalDate): String {
+    val d = date.dayOfMonth
+    return if (d < 10) "0$d" else d.toString()
+}
 
 private val SHORT_WEEKDAYS_AT = mapOf(
     DayOfWeek.MONDAY to "Mo.",

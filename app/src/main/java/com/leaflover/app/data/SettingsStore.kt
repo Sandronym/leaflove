@@ -59,8 +59,31 @@ class SettingsStore(context: Context) {
 
     fun setGeminiApiKey(value: String) {
         val cleaned = value.trim()
-        prefs.edit().putString(KEY_GEMINI_API_KEY, cleaned).apply()
+        prefs.edit()
+            .putString(KEY_GEMINI_API_KEY, cleaned)
+            .remove(KEY_GEMINI_VERIFIED_AT)
+            .apply()
         _settings.value = _settings.value.copy(geminiApiKey = cleaned)
+    }
+
+    fun markGeminiVerified(model: String, nowMs: Long = System.currentTimeMillis()) {
+        val cleaned = model.trim().ifBlank { AppSettings.DEFAULT_GEMINI_MODEL }
+        prefs.edit()
+            .putString(KEY_GEMINI_MODEL, cleaned)
+            .putLong(KEY_GEMINI_VERIFIED_AT, nowMs)
+            .apply()
+        _settings.value = _settings.value.copy(geminiModel = cleaned)
+    }
+
+    /** Avoids waking the cellular/Wi-Fi modem on every cold start when Gemini was verified within [ttlMs]. */
+    fun needsGeminiStartupCheck(
+        nowMs: Long = System.currentTimeMillis(),
+        ttlMs: Long = GEMINI_VERIFY_TTL_MS,
+    ): Boolean {
+        val current = _settings.value
+        if (!current.aiEnabled || !current.hasGeminiKey) return false
+        val last = prefs.getLong(KEY_GEMINI_VERIFIED_AT, 0L)
+        return last <= 0L || (nowMs - last) >= ttlMs
     }
 
     fun setGeminiModel(value: String) {
@@ -102,6 +125,8 @@ class SettingsStore(context: Context) {
         private const val LEGACY_KEY_TELEGRAM = "telegram_connected"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"
         private const val KEY_GEMINI_MODEL = "gemini_model"
+        private const val KEY_GEMINI_VERIFIED_AT = "gemini_verified_at_ms"
+        private const val GEMINI_VERIFY_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
         private const val KEY_REMINDERS = "reminders_enabled"
         private const val KEY_QUIET_HOURS = "quiet_hours_enabled"
         private const val KEY_PREFERRED_SHOP = "preferred_shop"

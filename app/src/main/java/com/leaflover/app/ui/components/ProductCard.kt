@@ -1,6 +1,5 @@
 package com.leaflover.app.ui.components
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,7 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -159,18 +158,18 @@ fun ProductThumbnail(
 ) {
     val context = LocalContext.current
     val imageUrl = product.imageUrl
-    var bitmap by remember(imageUrl) {
-        mutableStateOf<Bitmap?>(imageUrl?.let { ProductImageCache.peek(it) })
+    var imageBitmap by remember(imageUrl) {
+        mutableStateOf<ImageBitmap?>(imageUrl?.let { ProductImageCache.peek(it) })
     }
 
     LaunchedEffect(imageUrl) {
-        if (imageUrl != null && bitmap == null) {
-            bitmap = ProductImageCache.load(context, imageUrl)
+        if (imageUrl != null && imageBitmap == null) {
+            imageBitmap = ProductImageCache.load(context, imageUrl)
         }
     }
 
     val shape = RoundedCornerShape(14.dp)
-    val loaded = bitmap
+    val loaded = imageBitmap
     Box(
         modifier = modifier
             .size(size)
@@ -181,7 +180,7 @@ fun ProductThumbnail(
     ) {
         if (loaded != null) {
             Image(
-                bitmap = loaded.asImageBitmap(),
+                bitmap = loaded,
                 contentDescription = product.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

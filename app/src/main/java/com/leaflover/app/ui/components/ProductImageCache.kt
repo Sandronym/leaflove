@@ -4,80 +4,157 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Lightweight zero-dependency image cache (memory LRU + disk cache) for scraped
- * Austrian shop product thumbnails. Downsamples bitmaps to <= 220px edge to keep
- * memory footprint minimal.
+ * Lightweight, thermal- and battery-friendly image cache (memory LRU + disk cache)
+ * for Austrian shop product thumbnails:
+ * - Caches [ImageBitmap] directly (avoids repeated `asImageBitmap()` per recomposition)
+ * - Caps concurrent network downloads to 4 via [Semaphore] (prevents modem/CPU spikes)
+ * - Deduplicates in-flight URLs and negative-caches broken URLs for 15 minutes
+ * - Decodes cached disk files directly without allocating intermediate byte arrays
+ * - Supports low-concurrency background preloading for the visible Market category
  */
 object ProductImageCache {
-    private const val MAX_CACHE_KB = 6 * 1024 // 6 MB in-memory bitmap cache
-    private const val MAX_THUMB_PX = 220
+    private const val MAX_CACHE_KB = 8 * 1024 // 8 MB in-memory ImageBitmap cache
+    private const val MAX_THUMB_PX = 240
     private const val DIR_NAME = "product_images"
+    private const val FAILED_URL_TTL_MS = 15 * 60 * 1000L
 
-    private val memoryCache = object : LruCache<String, Bitmap>(MAX_CACHE_KB) {
-        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val networkSemaphore = Semaphore(4)
+    private val preloadSemaphore = Semaphore(2)
+
+    private val memoryCache = object : LruCache<String, ImageBitmap>(MAX_CACHE_KB) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            ((value.width.toLong() * value.height.toLong() * 4L) / 1024L).toInt().coerceAtLeast(1)
     }
 
-    fun peek(url: String): Bitmap? = memoryCache.get(url)
+    private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
+    private val failedUrls = ConcurrentHashMap<String, Long>()
+
+    fun peek(url: String): ImageBitmap? = memoryCache.get(url.trim())
 
     fun clearCache(context: Context) {
         memoryCache.evictAll()
+        failedUrls.clear()
         runCatching {
             File(context.applicationContext.cacheDir, DIR_NAME).deleteRecursively()
         }
     }
 
-    suspend fun load(context: Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(context: Context, url: String): ImageBitmap? {
         val cleanUrl = url.trim()
-        memoryCache.get(cleanUrl)?.let { return@withContext it }
+        if (cleanUrl.isEmpty()) return null
+        memoryCache.get(cleanUrl)?.let { return it }
 
-        if (cleanUrl.startsWith("/")) {
-            val localFile = File(cleanUrl)
-            if (!localFile.exists() || !localFile.isFile) return@withContext null
-            val bytes = runCatching { localFile.readBytes() }.getOrNull() ?: return@withContext null
-            val bitmap = decodeDownsampled(bytes, MAX_THUMB_PX) ?: return@withContext null
-            memoryCache.put(cleanUrl, bitmap)
-            return@withContext bitmap
+        val now = System.currentTimeMillis()
+        failedUrls[cleanUrl]?.let { failedAt ->
+            if (now - failedAt < FAILED_URL_TTL_MS) return null
+            failedUrls.remove(cleanUrl)
         }
 
-        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) return@withContext null
+        val existing = inFlight[cleanUrl]
+        if (existing != null) return existing.await()
 
-        val cacheDir = File(context.applicationContext.cacheDir, DIR_NAME).apply { mkdirs() }
-        val diskFile = File(cacheDir, sha256Hex(cleanUrl) + ".img")
-
-        val bytes = if (diskFile.exists() && diskFile.length() > 0L) {
-            runCatching { diskFile.readBytes() }.getOrNull()
-        } else {
-            val downloaded = downloadBytes(cleanUrl)
-            if (downloaded != null && downloaded.isNotEmpty()) {
-                runCatching { diskFile.writeBytes(downloaded) }
+        val appContext = context.applicationContext
+        val created = ioScope.async {
+            memoryCache.get(cleanUrl)?.let { return@async it }
+            if (cleanUrl.startsWith("/")) {
+                val localFile = File(cleanUrl)
+                if (!localFile.exists() || !localFile.isFile) {
+                    failedUrls[cleanUrl] = System.currentTimeMillis()
+                    return@async null
+                }
+                val decoded = decodeFileDownsampled(localFile.absolutePath, MAX_THUMB_PX) ?: return@async null
+                memoryCache.put(cleanUrl, decoded)
+                return@async decoded
             }
-            downloaded
-        } ?: return@withContext null
 
-        val bitmap = decodeDownsampled(bytes, MAX_THUMB_PX) ?: run {
-            // Corrupt/HTML response cached on disk -> clean up.
-            runCatching { diskFile.delete() }
-            return@withContext null
+            if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) return@async null
+
+            val cacheDir = File(appContext.cacheDir, DIR_NAME).apply { mkdirs() }
+            val diskFile = File(cacheDir, sha256Hex(cleanUrl) + ".img")
+
+            if (diskFile.exists() && diskFile.length() > 0L) {
+                val fromDisk = decodeFileDownsampled(diskFile.absolutePath, MAX_THUMB_PX)
+                if (fromDisk != null) {
+                    memoryCache.put(cleanUrl, fromDisk)
+                    return@async fromDisk
+                }
+                runCatching { diskFile.delete() }
+            }
+
+            val downloaded = networkSemaphore.withPermit { downloadBytes(cleanUrl) }
+            if (downloaded == null || downloaded.isEmpty()) {
+                failedUrls[cleanUrl] = System.currentTimeMillis()
+                return@async null
+            }
+            val decoded = decodeDownsampled(downloaded, MAX_THUMB_PX)
+            if (decoded == null) {
+                failedUrls[cleanUrl] = System.currentTimeMillis()
+                return@async null
+            }
+            runCatching { diskFile.writeBytes(downloaded) }
+            memoryCache.put(cleanUrl, decoded)
+            decoded
         }
-        memoryCache.put(cleanUrl, bitmap)
-        bitmap
+
+        val winner = inFlight.putIfAbsent(cleanUrl, created) ?: created
+        if (winner !== created) {
+            created.cancel()
+            return winner.await()
+        }
+        return try {
+            winner.await()
+        } finally {
+            inFlight.remove(cleanUrl, winner)
+        }
+    }
+
+    /**
+     * Gently pre-warms up to [limit] product thumbnails off the UI thread.
+     * Disk-cached thumbnails are decoded immediately; network fetches stay throttled.
+     */
+    fun preload(context: Context, urls: Collection<String>, limit: Int = 10) {
+        val appContext = context.applicationContext
+        val candidates = urls.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && peek(it) == null }
+            .distinct()
+            .take(limit)
+            .toList()
+        if (candidates.isEmpty()) return
+        ioScope.launch {
+            candidates.forEach { url ->
+                preloadSemaphore.withPermit {
+                    runCatching { load(appContext, url) }
+                }
+            }
+        }
     }
 
     private fun downloadBytes(urlString: String, redirectsLeft: Int = 3): ByteArray? = runCatching {
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 6_000
-            readTimeout = 10_000
+            connectTimeout = 5_000
+            readTimeout = 8_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "LeafLoverAndroid/1.9")
+            setRequestProperty("User-Agent", "LeafLoverAndroid/1.14")
             setRequestProperty("Accept", "image/webp,image/*,*/*;q=0.8")
         }
         try {
@@ -113,7 +190,23 @@ object ProductImageCache {
         }
     }.getOrNull()
 
-    private fun decodeDownsampled(bytes: ByteArray, maxEdge: Int): Bitmap? = runCatching {
+    private fun decodeFileDownsampled(filePath: String, maxEdge: Int): ImageBitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(filePath, bounds)
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        if (longest <= 0) return@runCatching null
+        var sample = 1
+        while (longest / (sample * 2) >= maxEdge) sample *= 2
+        BitmapFactory.decodeFile(
+            filePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            },
+        )?.asImageBitmap()
+    }.getOrNull()
+
+    private fun decodeDownsampled(bytes: ByteArray, maxEdge: Int): ImageBitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val longest = maxOf(bounds.outWidth, bounds.outHeight)
@@ -124,8 +217,11 @@ object ProductImageCache {
             bytes,
             0,
             bytes.size,
-            BitmapFactory.Options().apply { inSampleSize = sample },
-        )
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            },
+        )?.asImageBitmap()
     }.getOrNull()
 
     private fun sha256Hex(value: String): String {

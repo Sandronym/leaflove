@@ -164,11 +164,35 @@ class BackroomStore(context: Context) {
     private val chatFile = File(dir, CHAT_FILE)
     private val mutex = Mutex()
 
-    private val _config = MutableStateFlow(loadConfigSync())
+    private val _config = MutableStateFlow(BackroomConfig())
     val config: StateFlow<BackroomConfig> = _config.asStateFlow()
 
-    private val _trainerChat = MutableStateFlow(loadChatSync())
+    private val _trainerChat = MutableStateFlow<List<BackroomChatEntry>>(emptyList())
     val trainerChat: StateFlow<List<BackroomChatEntry>> = _trainerChat.asStateFlow()
+    @Volatile
+    private var loaded = false
+
+    /** Loads Backroom config and trainer chat off the UI thread (safe to call multiple times). */
+    suspend fun preload() {
+        if (loaded) return
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (!loaded) {
+                    _config.value = loadConfigSync()
+                    _trainerChat.value = loadChatSync()
+                    loaded = true
+                }
+            }
+        }
+    }
+
+    private fun ensureLoadedLocked() {
+        if (!loaded) {
+            _config.value = loadConfigSync()
+            _trainerChat.value = loadChatSync()
+            loaded = true
+        }
+    }
 
     private fun loadConfigSync(): BackroomConfig = runCatching {
         if (configFile.exists()) decodeBackroomConfig(configFile.readText(Charsets.UTF_8)) else BackroomConfig()
@@ -181,6 +205,7 @@ class BackroomStore(context: Context) {
     suspend fun updateConfig(transform: (BackroomConfig) -> BackroomConfig): BackroomConfig =
         withContext(Dispatchers.IO) {
             mutex.withLock {
+                ensureLoadedLocked()
                 val updated = transform(_config.value)
                 dir.mkdirs()
                 configFile.writeText(encodeBackroomConfig(updated), Charsets.UTF_8)

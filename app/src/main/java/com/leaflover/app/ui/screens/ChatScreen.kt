@@ -1,6 +1,5 @@
 package com.leaflover.app.ui.screens
 
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -92,6 +91,7 @@ import com.leaflover.app.domain.SHOP_CATEGORIES
 import com.leaflover.app.domain.shopCategoryByKey
 import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.CircleIconButton
+import com.leaflover.app.ui.components.LocalBitmapCache
 import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PlantAvatar
 import com.leaflover.app.ui.components.ProductCard
@@ -950,23 +950,41 @@ private fun PlantChatInputArea(
 fun ChatPhoto(
     photoKey: String,
     modifier: Modifier = Modifier,
+    maxEdgePx: Int = 640,
 ) {
-    val bitmap = remember(photoKey) {
-        runCatching {
-            val file = File(photoKey.removePrefix("file://"))
-            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
-        }.getOrNull()
+    val cleanPath = remember(photoKey) { photoKey.removePrefix("file://").trim() }
+    val isLocalFile = cleanPath.startsWith("/")
+    var bitmap by remember(cleanPath, maxEdgePx) {
+        mutableStateOf(if (isLocalFile) LocalBitmapCache.peek(cleanPath, maxEdgePx) else null)
     }
-    if (bitmap != null) {
+    LaunchedEffect(cleanPath, maxEdgePx) {
+        if (isLocalFile && bitmap == null) {
+            bitmap = LocalBitmapCache.load(cleanPath, maxEdgePx)
+        }
+    }
+    val loaded = bitmap
+    if (loaded != null) {
         Image(
-            bitmap = bitmap.asImageBitmap(),
+            bitmap = loaded,
             contentDescription = "Angehängtes Pflanzenfoto",
             contentScale = ContentScale.Crop,
             modifier = modifier,
         )
+    } else if (isLocalFile) {
+        Box(
+            modifier = modifier.background(ForestSurfaceHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.PhotoCamera,
+                contentDescription = null,
+                tint = SageDim,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     } else {
         Image(
-            painter = rememberPlantPainter(photoKey),
+            painter = rememberPlantPainter(photoKey, maxEdgePx = maxEdgePx),
             contentDescription = "Pflanzenfoto",
             contentScale = ContentScale.Crop,
             modifier = modifier,

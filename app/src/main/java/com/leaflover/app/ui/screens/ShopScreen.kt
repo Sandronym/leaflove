@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -54,6 +56,7 @@ import com.leaflover.app.domain.shopCategoryByKey
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ProductCard
+import com.leaflover.app.ui.components.ProductImageCache
 import com.leaflover.app.ui.components.SectionLabel
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
@@ -84,9 +87,19 @@ fun ShopScreen(
     val isPlants = category.key == PLANT_CATEGORY.key
     val showWillhaben = showsWillhaben(category.key, selectedShopKey, activeShops)
     val selectedShop = activeShops.firstOrNull { it.key == selectedShopKey }
+    val context = LocalContext.current
     val visibleProducts = remember(products, category, selectedShop, selectedShopKey) {
         // Willhaben on its own shows only the search, the shops show their plants.
         if (selectedShopKey == WILLHABEN_KEY) emptyList() else filterProducts(products, category.key, selectedShop)
+    }
+    LaunchedEffect(visibleProducts) {
+        if (visibleProducts.isNotEmpty()) {
+            ProductImageCache.preload(
+                context = context,
+                urls = visibleProducts.mapNotNull { it.imageUrl },
+                limit = 10,
+            )
+        }
     }
     var plantQuery by rememberSaveable { mutableStateOf("") }
 

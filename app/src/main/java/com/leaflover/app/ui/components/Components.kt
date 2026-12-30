@@ -55,15 +55,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -96,11 +100,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.leaflover.app.R
-import android.graphics.BitmapFactory
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import com.leaflover.app.ui.theme.ChipAmberBg
 import com.leaflover.app.ui.theme.ChipAmberText
@@ -141,23 +143,40 @@ val LocalShowHausmeister = staticCompositionLocalOf { true }
 
 enum class StatusTone { GREEN, AMBER }
 
-/** Painter for a bundled picture name or for the path of the user's own photo. */
+/** Zero-allocation static lookup for bundled plant drawables (avoids reflection via getIdentifier). */
+private fun bundledPlantDrawableRes(imageRes: String): Int = when (imageRes) {
+    "plant_brian" -> R.drawable.plant_brian
+    "hero_brian" -> R.drawable.hero_brian
+    "plant_freddy" -> R.drawable.plant_freddy
+    "plant_luna" -> R.drawable.plant_luna
+    "plant_generic", "" -> R.drawable.plant_generic
+    else -> R.drawable.plant_generic
+}
+
+/**
+ * Painter for a bundled picture name or a local user photo path.
+ * Never decodes bitmaps on the UI thread: checks [LocalBitmapCache] in O(1) first and
+ * decodes downsampled copies off-thread on cache miss.
+ */
 @Composable
-fun rememberPlantPainter(imageRes: String): Painter {
-    val context = LocalContext.current
+fun rememberPlantPainter(
+    imageRes: String,
+    maxEdgePx: Int = 480,
+): Painter {
     if (imageRes.startsWith("/")) {
-        val photo = remember(imageRes) {
-            runCatching { BitmapFactory.decodeFile(imageRes) }.getOrNull()?.let { BitmapPainter(it.asImageBitmap()) }
+        val cached = LocalBitmapCache.peek(imageRes, maxEdgePx)
+        val loaded by produceState(initialValue = cached, key1 = imageRes, key2 = maxEdgePx) {
+            if (value == null) {
+                value = LocalBitmapCache.load(imageRes, maxEdgePx)
+            }
         }
-        return photo ?: painterResource(R.drawable.plant_generic)
-    }
-    val resId = remember(imageRes, context) {
-        val id = if (imageRes.isBlank()) 0 else {
-            context.resources.getIdentifier(imageRes, "drawable", context.packageName)
+        val bitmap = loaded
+        if (bitmap != null) {
+            return remember(bitmap) { BitmapPainter(bitmap) }
         }
-        if (id != 0) id else R.drawable.plant_generic
+        return painterResource(R.drawable.plant_generic)
     }
-    return painterResource(resId)
+    return painterResource(bundledPlantDrawableRes(imageRes))
 }
 
 /**
@@ -183,15 +202,18 @@ fun LogoMark(
     val bounceScale = remember { Animatable(1f) }
     var reactionNonce by remember { mutableIntStateOf(0) }
 
-    // Subtle spontaneous blink so the mascot feels gently alive.
-    LaunchedEffect(interactive) {
+    // Subtle spontaneous blink paused automatically whenever the app is not RESUMED (0 background wakeups).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(interactive, lifecycleOwner) {
         if (!interactive) return@LaunchedEffect
-        while (true) {
-            delay(17_500L)
-            if (eyeClose.value < 0.05f) {
-                eyeClose.animateTo(1f, tween(95))
-                delay(80L)
-                eyeClose.animateTo(0f, tween(130))
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(17_500L)
+                if (eyeClose.value < 0.05f) {
+                    eyeClose.animateTo(1f, tween(95))
+                    delay(80L)
+                    eyeClose.animateTo(0f, tween(130))
+                }
             }
         }
     }
@@ -243,105 +265,97 @@ fun LogoMark(
         Modifier
     }
 
-    Canvas(
+    Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = bounceScale.value
                 scaleY = bounceScale.value
             }
-            .then(gestureMod),
-    ) {
-        val w = size.width
-        val h = size.height
-        val strokePx = (w * 0.048f).coerceAtLeast(1.8f)
-        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            .then(gestureMod)
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val strokePx = (w * 0.048f).coerceAtLeast(1.8f)
+                val stroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val eyeStroke = Stroke(width = strokePx * 0.92f, cap = StrokeCap.Round)
+                val stemPivot = Offset(w * 0.50f, h * 0.37f)
 
-        // Sprouting stem + two leaves at the top (pivoted around stem base so they wiggle happily).
-        rotate(degrees = leafWiggle.value, pivot = Offset(w * 0.50f, h * 0.37f)) {
-            // Stem curve
-            val stemPath = Path().apply {
-                moveTo(w * 0.51f, h * 0.39f)
-                quadraticTo(w * 0.50f, h * 0.33f, w * 0.495f, h * 0.31f)
-            }
-            drawPath(stemPath, color = accent, style = stroke)
-
-            // Left larger leaf
-            val leftLeaf = Path().apply {
-                moveTo(w * 0.495f, h * 0.31f)
-                cubicTo(w * 0.32f, h * 0.31f, w * 0.24f, h * 0.19f, w * 0.255f, h * 0.06f)
-                cubicTo(w * 0.40f, h * 0.06f, w * 0.505f, h * 0.16f, w * 0.495f, h * 0.31f)
-                close()
-            }
-            drawPath(leftLeaf, color = fillSheen)
-            drawPath(leftLeaf, color = accent, style = stroke)
-
-            // Left leaf vein
-            val vein = Path().apply {
-                moveTo(w * 0.49f, h * 0.30f)
-                quadraticTo(w * 0.43f, h * 0.22f, w * 0.365f, h * 0.165f)
-            }
-            drawPath(vein, color = accent, style = stroke)
-
-            // Right smaller leaf
-            val rightLeaf = Path().apply {
-                moveTo(w * 0.505f, h * 0.31f)
-                cubicTo(w * 0.51f, h * 0.19f, w * 0.59f, h * 0.12f, w * 0.705f, h * 0.13f)
-                cubicTo(w * 0.705f, h * 0.25f, w * 0.625f, h * 0.315f, w * 0.505f, h * 0.31f)
-                close()
-            }
-            drawPath(rightLeaf, color = fillSheen)
-            drawPath(rightLeaf, color = accent, style = stroke)
-        }
-
-        // Speech-bubble head outline (open slightly around stem top just like logo_gold.png).
-        val headPath = Path().apply {
-            moveTo(w * 0.35f, h * 0.355f)
-            cubicTo(w * 0.18f, h * 0.38f, w * 0.12f, h * 0.52f, w * 0.135f, h * 0.66f)
-            cubicTo(w * 0.145f, h * 0.755f, w * 0.21f, h * 0.815f, w * 0.28f, h * 0.835f)
-            lineTo(w * 0.28f, h * 0.94f)
-            lineTo(w * 0.415f, h * 0.855f)
-            lineTo(w * 0.63f, h * 0.855f)
-            cubicTo(w * 0.795f, h * 0.855f, w * 0.875f, h * 0.74f, w * 0.875f, h * 0.60f)
-            cubicTo(w * 0.875f, h * 0.455f, w * 0.785f, h * 0.365f, w * 0.645f, h * 0.355f)
-        }
-        drawPath(headPath, color = accent, style = stroke)
-
-        // Eyes: morph smoothly from cute ovals (eyeClose=0) to satisfied happy closed arcs (eyeClose=1).
-        val close = eyeClose.value.coerceIn(0f, 1f)
-        val eyeCenters = listOf(Offset(w * 0.375f, h * 0.57f), Offset(w * 0.625f, h * 0.57f))
-        if (close < 0.62f) {
-            val openRatio = (1f - close / 0.62f).coerceIn(0.15f, 1f)
-            val rx = w * 0.036f
-            val ry = h * 0.044f * openRatio
-            eyeCenters.forEach { c ->
-                drawOval(
-                    color = accent,
-                    topLeft = Offset(c.x - rx, c.y - ry),
-                    size = Size(rx * 2f, ry * 2f),
-                )
-            }
-        } else {
-            // Happy closed-eye upward smile arcs (⌒ ⌒)
-            val arcLift = h * 0.032f * ((close - 0.62f) / 0.38f).coerceIn(0.35f, 1f)
-            val halfSpan = w * 0.052f
-            val eyeStroke = Stroke(width = strokePx * 0.92f, cap = StrokeCap.Round)
-            eyeCenters.forEach { c ->
-                val arcPath = Path().apply {
-                    moveTo(c.x - halfSpan, c.y + arcLift * 0.35f)
-                    quadraticTo(c.x, c.y - arcLift * 1.15f, c.x + halfSpan, c.y + arcLift * 0.35f)
+                // Precompute all static geometry once per layout size (zero per-frame Path allocations).
+                val stemPath = Path().apply {
+                    moveTo(w * 0.51f, h * 0.39f)
+                    quadraticTo(w * 0.50f, h * 0.33f, w * 0.495f, h * 0.31f)
                 }
-                drawPath(arcPath, color = accent, style = eyeStroke)
-            }
-        }
+                val leftLeaf = Path().apply {
+                    moveTo(w * 0.495f, h * 0.31f)
+                    cubicTo(w * 0.32f, h * 0.31f, w * 0.24f, h * 0.19f, w * 0.255f, h * 0.06f)
+                    cubicTo(w * 0.40f, h * 0.06f, w * 0.505f, h * 0.16f, w * 0.495f, h * 0.31f)
+                    close()
+                }
+                val vein = Path().apply {
+                    moveTo(w * 0.49f, h * 0.30f)
+                    quadraticTo(w * 0.43f, h * 0.22f, w * 0.365f, h * 0.165f)
+                }
+                val rightLeaf = Path().apply {
+                    moveTo(w * 0.505f, h * 0.31f)
+                    cubicTo(w * 0.51f, h * 0.19f, w * 0.59f, h * 0.12f, w * 0.705f, h * 0.13f)
+                    cubicTo(w * 0.705f, h * 0.25f, w * 0.625f, h * 0.315f, w * 0.505f, h * 0.31f)
+                    close()
+                }
+                val headPath = Path().apply {
+                    moveTo(w * 0.35f, h * 0.355f)
+                    cubicTo(w * 0.18f, h * 0.38f, w * 0.12f, h * 0.52f, w * 0.135f, h * 0.66f)
+                    cubicTo(w * 0.145f, h * 0.755f, w * 0.21f, h * 0.815f, w * 0.28f, h * 0.835f)
+                    lineTo(w * 0.28f, h * 0.94f)
+                    lineTo(w * 0.415f, h * 0.855f)
+                    lineTo(w * 0.63f, h * 0.855f)
+                    cubicTo(w * 0.795f, h * 0.855f, w * 0.875f, h * 0.74f, w * 0.875f, h * 0.60f)
+                    cubicTo(w * 0.875f, h * 0.455f, w * 0.785f, h * 0.365f, w * 0.645f, h * 0.355f)
+                }
+                val leftEye = Offset(w * 0.375f, h * 0.57f)
+                val rightEye = Offset(w * 0.625f, h * 0.57f)
+                val dynamicArc = Path()
+                val dynamicSmile = Path()
 
-        // Warm smile (widens slightly when eyes are happily closed!)
-        val smileExtra = close * w * 0.014f
-        val smilePath = Path().apply {
-            moveTo(w * 0.415f - smileExtra, h * 0.665f)
-            quadraticTo(w * 0.50f, h * (0.735f + close * 0.015f), w * 0.585f + smileExtra, h * 0.665f)
-        }
-        drawPath(smilePath, color = accent, style = stroke)
-    }
+                onDrawBehind {
+                    rotate(degrees = leafWiggle.value, pivot = stemPivot) {
+                        drawPath(stemPath, color = accent, style = stroke)
+                        drawPath(leftLeaf, color = fillSheen)
+                        drawPath(leftLeaf, color = accent, style = stroke)
+                        drawPath(vein, color = accent, style = stroke)
+                        drawPath(rightLeaf, color = fillSheen)
+                        drawPath(rightLeaf, color = accent, style = stroke)
+                    }
+                    drawPath(headPath, color = accent, style = stroke)
+
+                    val close = eyeClose.value.coerceIn(0f, 1f)
+                    if (close < 0.62f) {
+                        val openRatio = (1f - close / 0.62f).coerceIn(0.15f, 1f)
+                        val rx = w * 0.036f
+                        val ry = h * 0.044f * openRatio
+                        val eyeSize = Size(rx * 2f, ry * 2f)
+                        drawOval(color = accent, topLeft = Offset(leftEye.x - rx, leftEye.y - ry), size = eyeSize)
+                        drawOval(color = accent, topLeft = Offset(rightEye.x - rx, rightEye.y - ry), size = eyeSize)
+                    } else {
+                        val arcLift = h * 0.032f * ((close - 0.62f) / 0.38f).coerceIn(0.35f, 1f)
+                        val halfSpan = w * 0.052f
+                        dynamicArc.reset()
+                        dynamicArc.moveTo(leftEye.x - halfSpan, leftEye.y + arcLift * 0.35f)
+                        dynamicArc.quadraticTo(leftEye.x, leftEye.y - arcLift * 1.15f, leftEye.x + halfSpan, leftEye.y + arcLift * 0.35f)
+                        drawPath(dynamicArc, color = accent, style = eyeStroke)
+                        dynamicArc.reset()
+                        dynamicArc.moveTo(rightEye.x - halfSpan, rightEye.y + arcLift * 0.35f)
+                        dynamicArc.quadraticTo(rightEye.x, rightEye.y - arcLift * 1.15f, rightEye.x + halfSpan, rightEye.y + arcLift * 0.35f)
+                        drawPath(dynamicArc, color = accent, style = eyeStroke)
+                    }
+
+                    val smileExtra = close * w * 0.014f
+                    dynamicSmile.reset()
+                    dynamicSmile.moveTo(w * 0.415f - smileExtra, h * 0.665f)
+                    dynamicSmile.quadraticTo(w * 0.50f, h * (0.735f + close * 0.015f), w * 0.585f + smileExtra, h * 0.665f)
+                    drawPath(dynamicSmile, color = accent, style = stroke)
+                }
+            },
+    )
 }
 
 @Composable
@@ -367,7 +381,7 @@ fun PlantAvatar(
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            painter = rememberPlantPainter(imageRes),
+            painter = rememberPlantPainter(imageRes, maxEdgePx = 240),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -586,19 +600,6 @@ fun SharedMainHeader(
                 modifier = Modifier
                     .weight(1f)
                     .clipToBounds()
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                0.0f to Color.Transparent,
-                                0.06f to Color.Black,
-                                0.90f to Color.Black,
-                                1.0f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {

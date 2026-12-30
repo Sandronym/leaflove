@@ -51,11 +51,22 @@ class TroublesStore(
     private val txtFile = File(dir, TXT_FILE_NAME)
     private val mutex = Mutex()
 
-    private val _entries = MutableStateFlow(loadSync())
+    private val _entries = MutableStateFlow<List<TroubleEntry>>(emptyList())
     val entries: StateFlow<List<TroubleEntry>> = _entries.asStateFlow()
+    @Volatile
+    private var loaded = false
 
-    init {
-        runCatching { writeTextFileSync(_entries.value) }
+    /** Loads saved trouble entries off the UI thread (safe to call multiple times). */
+    suspend fun preload() {
+        if (loaded) return
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                if (!loaded) {
+                    _entries.value = loadSync()
+                    loaded = true
+                }
+            }
+        }
     }
 
     private fun loadSync(): List<TroubleEntry> = runCatching {
@@ -70,6 +81,10 @@ class TroublesStore(
         reason: String,
     ): TroubleEntry = withContext(Dispatchers.IO) {
         mutex.withLock {
+            if (!loaded) {
+                _entries.value = loadSync()
+                loaded = true
+            }
             val current = _entries.value
             val nextId = (current.maxOfOrNull { it.id } ?: 0L) + 1L
             val entry = TroubleEntry(

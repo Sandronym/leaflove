@@ -75,9 +75,11 @@ import com.leaflover.app.domain.plantDocReplyFor
 import com.leaflover.app.domain.plantImageFor
 import com.leaflover.app.domain.plannerEvents
 import com.leaflover.app.notifications.ReminderNotifications
+import com.leaflover.app.ui.components.LocalBitmapCache
 import com.leaflover.app.ui.components.ProductImageCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +87,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -109,7 +113,6 @@ data class ScraperUiState(
 data class LeafLoverUiState(
     val plants: List<PlantEntity> = emptyList(),
     val reminders: List<ReminderEntity> = emptyList(),
-    val messages: List<MessageEntity> = emptyList(),
     val vacations: List<VacationEntity> = emptyList(),
     val settings: AppSettings = AppSettings(),
     val todayEpochDay: Long = LocalDate.now().toEpochDay(),
@@ -164,17 +167,22 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private val eventChannel = Channel<String>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
 
+    /**
+     * Kept separate from [uiState] so incoming/outgoing chat messages NEVER trigger
+     * recomposition of Family, Planer, Market, or planner event recalculation.
+     */
+    val messages: StateFlow<List<MessageEntity>> = repository.messages
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val uiState: StateFlow<LeafLoverUiState> = combine(
         repository.plants,
         repository.reminders,
-        repository.messages,
         repository.vacations,
         settingsStore.settings,
-    ) { plants, reminders, messages, vacations, settings ->
+    ) { plants, reminders, vacations, settings ->
         LeafLoverUiState(
             plants = plants,
             reminders = reminders,
-            messages = messages,
             vacations = vacations,
             settings = settings,
             todayEpochDay = LocalDate.now().toEpochDay(),
@@ -182,6 +190,17 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LeafLoverUiState())
 
     init {
+        // 1. Preload all file-backed stores in parallel off the UI thread (zero main-thread disk reads at startup).
+        viewModelScope.launch(Dispatchers.IO) {
+            val backroomJob = async { runCatching { backroomStore.preload() } }
+            val hausmeisterJob = async { runCatching { hausmeisterStore.preload() } }
+            val troublesJob = async { runCatching { troublesStore.preload() } }
+            backroomJob.await()
+            hausmeisterJob.await()
+            troublesJob.await()
+        }
+
+        // 2. Seed DB, schedule reminders once, and only ping Gemini if the 6h verification TTL expired.
         viewModelScope.launch {
             runCatching { repository.ensureSeedData() }
                 .onFailure { postEvent("Daten konnten nicht geladen werden.") }
@@ -189,14 +208,57 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             runCatching { ReminderNotifications.scheduleNext(getApplication()) }
             val currentSettings = settingsStore.settings.value
             if (currentSettings.aiEnabled && currentSettings.hasGeminiKey) {
-                checkGeminiConnection(silent = true)
+                if (settingsStore.needsGeminiStartupCheck()) {
+                    checkGeminiConnection(silent = true)
+                } else {
+                    _apiConnection.value = ApiConnectionState(
+                        checking = false,
+                        connected = true,
+                        model = currentSettings.geminiModel,
+                        message = "Verbunden · ${currentSettings.geminiModel}",
+                    )
+                }
             }
         }
-        viewModelScope.launch {
-            _products.value = runCatching { productStore.load() }.getOrDefault(emptyList())
-            _suppliers.value = runCatching { productStore.loadSuppliers() }.getOrDefault(GARDEN_SHOPS)
-            _categories.value = runCatching { productStore.loadCategories() }
+
+        // 3. Load Market catalog off UI thread and gently pre-warm initial category thumbnails.
+        viewModelScope.launch(Dispatchers.IO) {
+            val loadedProducts = runCatching { productStore.load() }.getOrDefault(emptyList())
+            val loadedSuppliers = runCatching { productStore.loadSuppliers() }.getOrDefault(GARDEN_SHOPS)
+            val loadedCategories = runCatching { productStore.loadCategories() }
                 .getOrDefault(ProductStore.defaultShopCategories())
+            _products.value = loadedProducts
+            _suppliers.value = loadedSuppliers
+            _categories.value = loadedCategories
+
+            val initialCategory = loadedCategories.firstOrNull()?.key
+            val initialThumbUrls = loadedProducts
+                .asSequence()
+                .filter { initialCategory == null || it.category == initialCategory }
+                .mapNotNull { it.imageUrl }
+                .take(10)
+                .toList()
+            if (initialThumbUrls.isNotEmpty()) {
+                ProductImageCache.preload(getApplication(), initialThumbUrls, limit = 10)
+            }
+        }
+
+        // 4. Preload local user plant photos into LocalBitmapCache whenever the plant list changes
+        // so Family, Planer & PlantDetail render user photos on frame 0 with 0ms UI-thread decoding.
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.plants
+                .map { list ->
+                    list.flatMap { p ->
+                        listOfNotNull(
+                            p.imageRes.takeIf { it.startsWith("/") }?.let { it to 240 },
+                            p.heroImageRes.takeIf { it.startsWith("/") }?.let { it to 960 },
+                        )
+                    }
+                }
+                .distinctUntilChanged()
+                .collect { targets ->
+                    LocalBitmapCache.preload(targets)
+                }
         }
     }
 
@@ -221,10 +283,11 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         val isPlantChat = plant != null
         val settings = settingsStore.settings.value
         val brConfig = backroomStore.config.value
+        val allMessages = messages.value
         val priorHistory = if (plant != null) {
-            plantChatMessages(snapshot.messages, plant)
+            plantChatMessages(allMessages, plant)
         } else {
-            docMessages(snapshot.messages)
+            docMessages(allMessages)
         }
 
         viewModelScope.launch {
@@ -663,7 +726,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val health = geminiClient.verifyApiKey(settings.geminiApiKey, settings.geminiModel)
             _apiConnection.value = health.toState()
             if (health.ok && !health.model.isNullOrBlank()) {
-                settingsStore.setGeminiModel(health.model)
+                settingsStore.markGeminiVerified(health.model)
                 if (!silent) eventChannel.trySend("Gemini verbunden (${health.model}). ✨")
             } else if (!silent && !health.error.isNullOrBlank()) {
                 eventChannel.trySend(health.error)
@@ -1247,7 +1310,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearProductImageCache() {
         ProductImageCache.clearCache(getApplication())
-        postEvent("Produktbild-Cache geleert.")
+        LocalBitmapCache.clear()
+        postEvent("Bild-Cache geleert.")
     }
 
     fun setGeminiModelOverride(model: String) {
