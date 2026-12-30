@@ -26,6 +26,7 @@ import com.leaflover.app.data.MarketAiSearchResult
 import com.leaflover.app.data.MessageEntity
 import com.leaflover.app.data.NameTakenException
 import com.leaflover.app.data.NewPlantDraft
+import com.leaflover.app.data.PhotoPlantRecognition
 import com.leaflover.app.data.PlantEdit
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.ProductStore
@@ -63,6 +64,7 @@ import com.leaflover.app.domain.ShopCategory
 import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.ToxicityKnowledge
 import com.leaflover.app.domain.WateringSchedule
+import com.leaflover.app.domain.localFleetDocFallback
 import com.leaflover.app.domain.apiPlantChatReplyFor
 import com.leaflover.app.domain.geminiPlantDocReplyFor
 import com.leaflover.app.domain.hiddenPriorityFor
@@ -583,11 +585,12 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     else -> {
                         delay(180)
-                        plantDocReplyFor(
-                            input = effectiveText,
-                            context = null,
-                            hasPhoto = hasPhoto,
-                        )
+                        localFleetDocFallback(effectiveText, allPlants)
+                            ?: plantDocReplyFor(
+                                input = effectiveText,
+                                context = null,
+                                hasPhoto = hasPhoto,
+                            )
                     }
                 }
 
@@ -1292,6 +1295,26 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         val remote = geminiClient.suggestCare(settings.geminiApiKey, settings.geminiModel, facts)
         if (remote != null) return remote
         return offlineToxicity?.let { mapOf(CareField.TOXIC_TO_PETS to it) }
+    }
+
+    /** Recognizes botanical species & care needs directly from a plant photo via Gemini Vision. */
+    suspend fun identifyPlantFromPhoto(photoPath: String, facts: CareFacts): PhotoPlantRecognition {
+        val settings = settingsStore.settings.value
+        if (!settings.aiEnabled || !settings.hasGeminiKey) {
+            return PhotoPlantRecognition(
+                error = "Für Foto-Erkennung bitte Gemini API-Key in den Einstellungen hinterlegen.",
+            )
+        }
+        val res = geminiClient.identifyPlantFromPhoto(
+            apiKey = settings.geminiApiKey,
+            model = settings.geminiModel,
+            photoPath = photoPath,
+            facts = facts,
+        )
+        if (res.usedModel != null && res.usedModel != settings.geminiModel) {
+            settingsStore.setGeminiModel(res.usedModel)
+        }
+        return res
     }
 
     /** Stores a small and a large copy; returns their paths or null. */

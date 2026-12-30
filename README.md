@@ -13,7 +13,7 @@ ohne eigenen Server und ohne Telegram-Bot.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.12.0` (versionCode `18`)
+- **Version:** `1.13.0` (versionCode `19`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -26,13 +26,15 @@ fixierte **Floating-Aktionsleiste** unten rechts.
 
 1. **Family (warmer Home-Look)** – freundliche Begrüßung und weiche, warme Karten
    für deine grüne Familie. Neue Pflanzen und Bearbeiten nutzen exakt **dasselbe
-   Fenster**, in dem der Doc sofort nach Wahl der botanischen Art Pflegewerte **und
-   Giftigkeit für Haustiere** prüft und vorschlägt (inkl. Kamera & Galerie). In der
-   Detailansicht liegt der goldene **Wasser-Button** unten rechts direkt über dem
-   schwebenden **Chat-Button** (im Look der Lupe); der **Ableger-Stammbaum** zeigt
-   alle Ableger-Pflanzen dynamisch an und teilt über ein dezentes Drei-Punkte-Menü
-   ein strukturiertes Format (`[LEAFLOVER-LINEAGE-V1]`), das andere Pflanzen-Chats
-   direkt einlesen können.
+   Fenster**, in dem der Doc sofort nach dem **Aufnehmen/Auswählen eines Fotos**
+   (oder Wahl der botanischen Art) **Gattung/Art, Pflegewerte und Giftigkeit für
+   Haustiere** erkennt und automatisch vorschlägt. Die Detailansicht nutzt denselben
+   Kopf wie *Family* (Kurzklick auf das LeafLover-Logo führt zurück zu *Family*)
+   und verzichtet auf die alte Fußzeile für maximalen Platz. Der goldene
+   **Wasser-Button** liegt unten rechts direkt über dem schwebenden **Chat-Button**;
+   der **Ableger-Stammbaum** zeigt alle Ableger-Pflanzen dynamisch an und teilt über
+   ein dezentes Drei-Punkte-Menü ein strukturiertes Format (`[LEAFLOVER-LINEAGE-V1]`),
+   das andere Pflanzen-Chats direkt einlesen können.
 2. **Planer (klarer Aufgaben-Look) & Gießtage-Logik** – unterscheidet sich visuell
    klar als Aufgaben-Board mit Status-Streifen und kompaktem Kalenderstreifen.
    Unter *Einstellungen → Gießtage* oder direkt per Chat (*„ich gieße am liebsten
@@ -87,13 +89,13 @@ Voraussetzungen: JDK 17/21 und Android SDK (`ANDROID_HOME` gesetzt).
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeafLover-v1.12.0.apk` bereitgestellt).
+GitHub-Release als `LeafLover-v1.13.0.apk` bereitgestellt).
 
 ### Installation per Obtainium
 
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leaflove`
-2. Obtainium lädt das APK-Asset (`LeafLover-v1.12.0.apk`) aus dem Release.
+2. Obtainium lädt das APK-Asset (`LeafLover-v1.13.0.apk`) aus dem Release.
 3. Optional für KI-Funktionen: unter *Einstellungen → PlantDoc KI (Gemini)*
    einen eigenen API-Key aus dem [Google AI Studio](https://aistudio.google.com/apikey)
    hinterlegen (bei Bedarf später über den Backroom ausblendbar).

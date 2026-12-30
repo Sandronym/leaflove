@@ -70,15 +70,13 @@ import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.domain.LineageCodec
 import com.leaflover.app.domain.WateringSchedule
-import com.leaflover.app.domain.shortWateringDateLabel
 import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.ForestCard
-import com.leaflover.app.ui.components.LocalOpenHausmeister
-import com.leaflover.app.ui.components.LocalOpenSettings
-import com.leaflover.app.ui.components.LocalShowHausmeister
+import com.leaflover.app.ui.components.MainTab
 import com.leaflover.app.ui.components.PlantAvatar
+import com.leaflover.app.ui.components.SharedMainHeader
 import com.leaflover.app.ui.components.WateringCanIcon
 import com.leaflover.app.ui.components.rememberPlantPainter
 import com.leaflover.app.ui.theme.ChipGreenBg
@@ -101,6 +99,7 @@ fun PlantDetailScreen(
     todayEpochDay: Long,
     preferredWateringDays: Set<Int>,
     onBack: () -> Unit,
+    onOpenBackroom: () -> Unit = {},
     onOpenPlant: (Long) -> Unit,
     onOpenChat: () -> Unit,
     onOpenWaterPicker: (PlantEntity, Rect) -> Unit,
@@ -127,197 +126,141 @@ fun PlantDetailScreen(
         }
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(ForestBg),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 186.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(300.dp),
-            ) {
-                Image(
-                    painter = rememberPlantPainter(plant.heroImageRes),
-                    contentDescription = plant.nickname,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)),
-                )
-            }
+        // Exact same stationary header as the Family screen; short-tap on smiley returns to Family.
+        SharedMainHeader(
+            selectedTab = MainTab.FAMILY,
+            onLogoClick = onBack,
+            onLogoLongPress = onOpenBackroom,
+            modifier = Modifier.statusBarsPadding(),
+        )
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 16.dp),
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(bottom = 132.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = plant.nickname,
-                        color = Cream,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 36.sp,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    CircleIconButton(
-                        icon = Icons.Outlined.Edit,
-                        onClick = onEdit,
-                        contentDescription = "${plant.nickname} bearbeiten",
-                        size = 38.dp,
-                        iconSize = 18.dp,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${speciesLabel(plant.scientificName, plant.germanName)} · ${plant.room}",
-                    modifier = Modifier.clickable(onClick = onEdit),
-                    color = Gold,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 22.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    maxLines = 2,
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(276.dp),
                 ) {
-                    DetailFactChip(Icons.Outlined.WaterDrop, "${plant.waterAmountMl} ml")
-                    DetailFactChip(
-                        Icons.Outlined.CalendarMonth,
-                        WateringSchedule.intervalChipLabel(plant.waterIntervalDays, hasPreferredDays),
-                    )
-                    DetailFactChip(
-                        Icons.Outlined.LocalFlorist,
-                        listOfNotNull(plant.potType, plant.potSizeCm?.let { "$it cm" }).joinToString(" · "),
-                    )
-                    leafLabel(plant)?.let { DetailFactChip(Icons.Outlined.Spa, it) }
-                    DetailFactChip(
-                        Icons.Outlined.Pets,
-                        if (plant.toxicToPets) "giftig (Tiere)" else "tierfreundlich",
+                    Image(
+                        painter = rememberPlantPainter(plant.heroImageRes),
+                        contentDescription = plant.nickname,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
                     )
                 }
-                Spacer(Modifier.height(16.dp))
-                CareDetailsCard(
-                    plant = plant,
-                    hasPreferredDays = hasPreferredDays,
-                    expanded = careExpanded,
-                    onToggle = { careExpanded = !careExpanded },
-                )
-                Spacer(Modifier.height(14.dp))
-                LineageCard(
-                    plant = plant,
-                    allPlants = allPlants,
-                    onOpenPlant = onOpenPlant,
-                    onShare = shareLineage,
-                )
-            }
-        }
 
-        // Pinned top bar: Back, Hausmeister & Settings stay put while scrolling down.
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircleIconButton(
-                icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                onClick = onBack,
-                contentDescription = "Zurück",
-                backgroundColor = ForestBg.copy(alpha = 0.78f),
-                borderColor = ForestCardBorder.copy(alpha = 0.5f),
-            )
-            Spacer(Modifier.weight(1f))
-            if (LocalShowHausmeister.current) {
-                CircleIconButton(
-                    icon = Icons.Outlined.Handyman,
-                    onClick = LocalOpenHausmeister.current,
-                    contentDescription = "Hausmeister",
-                    backgroundColor = ForestBg.copy(alpha = 0.78f),
-                    borderColor = ForestCardBorder.copy(alpha = 0.5f),
-                )
-                Spacer(Modifier.width(8.dp))
-            }
-            CircleIconButton(
-                icon = Icons.Outlined.Settings,
-                onClick = LocalOpenSettings.current,
-                contentDescription = "Einstellungen",
-                backgroundColor = ForestBg.copy(alpha = 0.78f),
-                borderColor = ForestCardBorder.copy(alpha = 0.5f),
-            )
-        }
-
-        // Slim centered bottom bar: "Nächste Gießung:" + "Di. 22. Jän.".
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(ForestHeader)
-                .drawBehind {
-                    drawLine(
-                        color = ForestDivider,
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, 0f),
-                        strokeWidth = 1.dp.toPx(),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 16.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = plant.nickname,
+                            color = Cream,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 36.sp,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        CircleIconButton(
+                            icon = Icons.Outlined.Edit,
+                            onClick = onEdit,
+                            contentDescription = "${plant.nickname} bearbeiten",
+                            size = 38.dp,
+                            iconSize = 18.dp,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${speciesLabel(plant.scientificName, plant.germanName)} · ${plant.room}",
+                        modifier = Modifier.clickable(onClick = onEdit),
+                        color = Gold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 22.sp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        maxLines = 2,
+                    ) {
+                        DetailFactChip(Icons.Outlined.WaterDrop, "${plant.waterAmountMl} ml")
+                        DetailFactChip(
+                            Icons.Outlined.CalendarMonth,
+                            WateringSchedule.intervalChipLabel(plant.waterIntervalDays, hasPreferredDays),
+                        )
+                        DetailFactChip(
+                            Icons.Outlined.LocalFlorist,
+                            listOfNotNull(plant.potType, plant.potSizeCm?.let { "$it cm" }).joinToString(" · "),
+                        )
+                        leafLabel(plant)?.let { DetailFactChip(Icons.Outlined.Spa, it) }
+                        DetailFactChip(
+                            Icons.Outlined.Pets,
+                            if (plant.toxicToPets) "giftig (Tiere)" else "tierfreundlich",
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    CareDetailsCard(
+                        plant = plant,
+                        hasPreferredDays = hasPreferredDays,
+                        expanded = careExpanded,
+                        onToggle = { careExpanded = !careExpanded },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    LineageCard(
+                        plant = plant,
+                        allPlants = allPlants,
+                        onOpenPlant = onOpenPlant,
+                        onShare = shareLineage,
                     )
                 }
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 7.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "Nächste Gießung:",
-                color = Sage,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = shortWateringDateLabel(plant.nextWateringEpochDay),
-                color = Cream,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 19.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
+            }
 
-        // Bottom-right floating action stack:
-        // Top = Water Drop button (gold filled), Bottom = Chat button directly underneath in the Lupe look.
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 62.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            FloatingRoundButton(
-                icon = WateringCanIcon,
-                contentDescription = "${plant.nickname} gießen",
-                onClick = { onOpenWaterPicker(plant, waterButtonBounds) },
-                filled = true,
-                modifier = Modifier.onGloballyPositioned { coords -> waterButtonBounds = coords.boundsInRoot() },
-            )
-            FloatingRoundButton(
-                icon = Icons.Outlined.ChatBubbleOutline,
-                contentDescription = "Mit ${plant.nickname} chatten",
-                onClick = onOpenChat,
-                filled = false,
-            )
+            // Bottom-right floating action stack:
+            // Top = Watering Can button (gold filled), Bottom = Chat button directly underneath.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                FloatingRoundButton(
+                    icon = WateringCanIcon,
+                    contentDescription = "${plant.nickname} gießen",
+                    onClick = { onOpenWaterPicker(plant, waterButtonBounds) },
+                    filled = true,
+                    modifier = Modifier.onGloballyPositioned { coords -> waterButtonBounds = coords.boundsInRoot() },
+                )
+                FloatingRoundButton(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    contentDescription = "Mit ${plant.nickname} chatten",
+                    onClick = onOpenChat,
+                    filled = false,
+                )
+            }
         }
     }
 }

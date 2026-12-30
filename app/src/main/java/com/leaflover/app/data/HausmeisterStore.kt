@@ -310,3 +310,28 @@ fun formatHausmeisterNotesText(
         }
     }
 }
+
+/**
+ * 12 friendly generic caretaker acknowledgements shown purely in the Hausmeister chat UI
+ * for a pleasant conversational feel. Never persisted to JSON or exported to `.txt` / `.zip`.
+ */
+val HAUSMEISTER_GENERIC_REPLIES: List<String> = listOf(
+    "Alles klar, verstehe! Danke für dein Feedback – ich schaue, was sich richten lässt.",
+    "Notiert! Vielen Dank fürs Bescheidgeben, ich nehme mir das beim nächsten Rundgang vor.",
+    "Super Hinweis, danke dir! Ich hab's mir direkt auf meinen Werkbank-Zettel geschrieben.",
+    "Verstanden! Danke fürs genaue Hinschauen – ich kümmere mich darum.",
+    "Danke für die Rückmeldung! Klingt nachvollziehbar, ich schau mir das in Ruhe an.",
+    "Ist angekommen! Danke dir – ich prüfe, wie wir das sauber lösen können.",
+    "Sehr hilfreich, danke! Ich packe das direkt mit auf meine To-do-Liste.",
+    "Guter Punkt! Danke fürs Melden, ich sehe nach, was sich da verbessern lässt.",
+    "Hab ich mir gemerkt – danke für deinen Tipp! Ich schaue bald drüber.",
+    "Top, danke für den Hinweis! Ich behalte das im Blick und schaue, was machbar ist.",
+    "Verstehe, das ergibt Sinn. Danke dir – ich werfe beim nächsten Update einen Blick drauf.",
+    "Danke fürs Feedback! Liegt schon griffbereit im Werkzeugkasten – ich schau's mir an.",
+)
+
+/** Deterministically picks a varied UI-only Hausmeister reply for an entry without repeating adjacent replies. */
+fun hausmeisterReplyFor(entryId: Long): String {
+    val idx = Math.floorMod(((entryId - 1L) * 7L).toInt(), HAUSMEISTER_GENERIC_REPLIES.size)
+    return HAUSMEISTER_GENERIC_REPLIES[idx]
+}

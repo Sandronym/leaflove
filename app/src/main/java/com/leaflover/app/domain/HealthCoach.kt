@@ -331,7 +331,7 @@ fun plantDocReplyFor(
         else -> if (context != null) {
             "Notiert! Für $name: ${context.waterAmountMl} ml alle ${context.waterIntervalDays} Tage, Standort ${context.light.lowercase()}, Substrat ${context.substrate}. Beschreibe gern ein konkretes Symptom, wenn du eine Gesundheits-Einschätzung möchtest."
         } else {
-            "Allgemeiner Tipp: Die meisten Zimmerpflanzen vertragen es besser, kurz anzutrocknen, als dauerhaft im Wasser zu stehen. Wähle oben eine Pflanze aus, damit ich konkret auf sie eingehen kann."
+            "Allgemeiner Tipp: Die meisten Zimmerpflanzen vertragen es besser, kurz anzutrocknen, als dauerhaft im Wasser zu stehen. Nenne mir gerne den Namen deiner Pflanze oder beschreibe ein Symptom."
         }
     }
     return PlantDocReply(
@@ -340,6 +340,63 @@ fun plantDocReplyFor(
         healthRelevant = false,
         priority = HiddenPriority.NORMAL,
     )
+}
+
+private val SPECIES_QUERY_WORDS = listOf("gattung", "art", "botanisch", "welche pflanze", "was ist", "was für eine")
+private val CREATE_PLANT_INTENT_WORDS = listOf("neu an", "neu anlegen", "anlegen", "hinzufügen", "hinzufuegen", "erstelle")
+
+/**
+ * Fleet-aware offline fallback for PlantDoc when Gemini is temporarily unavailable (e.g. HTTP 503 or offline).
+ * Answers species/genus/care lookups directly from the user's saved plants and gives clear guidance
+ * for plant-creation intents instead of a generic watering tip.
+ */
+fun localFleetDocFallback(
+    input: String,
+    plants: List<com.leaflover.app.data.PlantEntity>,
+): PlantDocReply? {
+    val normalized = input.trim().lowercase(Locale.GERMAN)
+    if (normalized.isEmpty()) return null
+
+    // 1. Direct lookup if the message mentions a known plant from the user's family.
+    val matchedPlant = plants.firstOrNull { plant ->
+        val nick = plant.nickname.trim().lowercase(Locale.GERMAN)
+        nick.length >= 2 && Regex("\\b${Regex.escape(nick)}\\b").containsMatchIn(normalized)
+    }
+    if (matchedPlant != null && (normalized.containsAny(SPECIES_QUERY_WORDS) || !isHealthRelevant(input))) {
+        val label = speciesLabel(matchedPlant.scientificName, matchedPlant.germanName)
+        val genus = matchedPlant.scientificName.trim().substringBefore(" ").takeIf { it.isNotBlank() }
+        val text = if (normalized.containsAny(SPECIES_QUERY_WORDS)) {
+            buildString {
+                append("${matchedPlant.nickname} ist bei dir als $label eingetragen")
+                if (genus != null && matchedPlant.scientificName.contains(" ")) {
+                    append(" (Gattung: $genus)")
+                }
+                append(" – Standort: ${matchedPlant.room}, Gießen: ${matchedPlant.waterAmountMl} ml alle ${matchedPlant.waterIntervalDays} Tage. 🌿")
+            }
+        } else {
+            "${matchedPlant.nickname} ($label) steht im Raum ${matchedPlant.room}: ${matchedPlant.waterAmountMl} ml alle ${matchedPlant.waterIntervalDays} Tage, Licht: ${matchedPlant.light}, Substrat: ${matchedPlant.substrate}. 🌿"
+        }
+        return PlantDocReply(
+            kind = MessageKind.TEXT,
+            text = text,
+            healthRelevant = false,
+            priority = HiddenPriority.NORMAL,
+        )
+    }
+
+    // 2. Graceful offline notice when the user asked the Doc to create a new plant while Gemini is down.
+    if (normalized.containsAny(CREATE_PLANT_INTENT_WORDS) &&
+        (normalized.contains("pflanze") || normalized.contains("ableger") || normalized.contains("als "))
+    ) {
+        return PlantDocReply(
+            kind = MessageKind.TEXT,
+            text = "Google Gemini war gerade kurz nicht erreichbar, deshalb konnte ich die neue Pflanze nicht automatisch anlegen. Versuch es gleich nochmal – oder tippe in der Family auf „+“, dort erkenne ich Art & Bedürfnisse auch direkt per Foto. 🌱",
+            healthRelevant = false,
+            priority = HiddenPriority.NORMAL,
+        )
+    }
+
+    return null
 }
 
 private fun healthCard(

@@ -171,6 +171,7 @@ fun rememberPlantPainter(imageRes: String): Painter {
 fun LogoMark(
     modifier: Modifier = Modifier,
     interactive: Boolean = false,
+    onClick: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
 ) {
     val accent = Gold
@@ -219,12 +220,13 @@ fun LogoMark(
     }
 
     val interactionSource = remember { MutableInteractionSource() }
-    val gestureMod = if (interactive || onLongPress != null) {
+    val gestureMod = if (interactive || onClick != null || onLongPress != null) {
         Modifier.combinedClickable(
             interactionSource = interactionSource,
             indication = null,
             onClick = {
                 reactionNonce++
+                onClick?.invoke()
             },
             onLongClick = onLongPress?.let { open ->
                 {
@@ -561,6 +563,7 @@ fun FloatingRoundButton(
 @Composable
 fun SharedMainHeader(
     selectedTab: MainTab,
+    onLogoClick: (() -> Unit)? = null,
     onLogoLongPress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -575,6 +578,7 @@ fun SharedMainHeader(
             LogoMark(
                 modifier = Modifier.size(42.dp),
                 interactive = true,
+                onClick = onLogoClick,
                 onLongPress = onLogoLongPress,
             )
             Spacer(Modifier.width(6.dp))

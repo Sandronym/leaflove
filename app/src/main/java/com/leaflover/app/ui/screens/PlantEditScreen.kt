@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leaflover.app.data.PhotoPlantRecognition
 import com.leaflover.app.data.PlantEdit
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.domain.CareFacts
@@ -58,6 +60,7 @@ import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.PlantSpecies
 import com.leaflover.app.domain.personaForNickname
 import com.leaflover.app.domain.plantImageFor
+import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.ForestTextField
 import com.leaflover.app.ui.components.GoldSwitch
@@ -101,6 +104,9 @@ fun PlantEditScreen(
     onSave: (PlantEdit) -> Unit,
     onDelete: (() -> Unit)? = null,
     onImportPhoto: suspend (Uri) -> Pair<String, String>?,
+    onIdentifyPhoto: suspend (String, CareFacts) -> PhotoPlantRecognition = { _, _ ->
+        PhotoPlantRecognition(error = "Foto-Erkennung nicht aktiv.")
+    },
     onSuggestCare: suspend (CareFacts) -> Map<CareField, CareSuggestion>?,
     onNotice: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -144,6 +150,8 @@ fun PlantEditScreen(
     var typedChanges by remember(stateKey) { mutableIntStateOf(0) }
     var docState by remember(stateKey) { mutableStateOf(DocState.IDLE) }
     var suggestions by remember(stateKey) { mutableStateOf<Map<CareField, CareSuggestion>>(emptyMap()) }
+    var photoRecognizing by remember(stateKey) { mutableStateOf(false) }
+    var photoRecognition by remember(stateKey) { mutableStateOf<PhotoPlantRecognition?>(null) }
 
     LaunchedEffect(stateKey, typedChanges) {
         if (facts.scientificName.isBlank()) {
@@ -158,7 +166,44 @@ fun PlantEditScreen(
         docState = if (result == null) DocState.OFFLINE else DocState.READY
     }
 
+    val applySuggestionMap: (Map<CareField, CareSuggestion>) -> Unit = { map ->
+        map[CareField.POT]?.value?.takeIf { it.isNotBlank() }?.let { pot = it }
+        map[CareField.SUBSTRATE]?.value?.takeIf { it.isNotBlank() }?.let { substrate = it }
+        map[CareField.LIGHT]?.value?.takeIf { it.isNotBlank() }?.let { light = it }
+        map[CareField.WATER_AMOUNT]?.value?.takeIf { it.isNotBlank() }?.let { amount = it }
+        map[CareField.WATER_INTERVAL]?.value?.takeIf { it.isNotBlank() }?.let { interval = it }
+        map[CareField.FERTILIZE]?.value?.takeIf { it.isNotBlank() }?.let { fertilize = it }
+        map[CareField.TOXIC_TO_PETS]?.value?.let { v -> toxic = v.equals("true", ignoreCase = true) }
+    }
+
     val scope = rememberCoroutineScope()
+    val runPhotoIdentification: (String, Boolean) -> Unit = { photoPath, autoApplyIfEmpty ->
+        scope.launch {
+            photoRecognizing = true
+            photoRecognition = null
+            val res = onIdentifyPhoto(photoPath, facts)
+            photoRecognizing = false
+            photoRecognition = res
+            if (res.scientificName.isNotBlank()) {
+                if (res.suggestions.isNotEmpty()) {
+                    suggestions = res.suggestions
+                    docState = DocState.READY
+                }
+                val shouldAutoApply = autoApplyIfEmpty && (isCreateMode || scientificName.isBlank())
+                if (shouldAutoApply) {
+                    scientificName = res.scientificName
+                    germanName = res.germanName
+                    if (res.suggestions.isNotEmpty()) {
+                        applySuggestionMap(res.suggestions)
+                    }
+                    onNotice("Doc erkennt: ${speciesLabel(res.scientificName, res.germanName)} – Bedürfnisse vorausgefüllt ✨")
+                }
+            } else if (!res.error.isNullOrBlank()) {
+                onNotice(res.error)
+            }
+        }
+    }
+
     val photoPicker = rememberPhotoSourceController(
         title = "Pflanzenfoto hinzufügen",
         onPicked = { uri ->
@@ -169,6 +214,8 @@ fun PlantEditScreen(
                 } else {
                     imageRes = photo.first
                     heroImageRes = photo.second
+                    // Automatically recognize species & care needs from the newly captured/picked photo!
+                    runPhotoIdentification(photo.second, true)
                 }
             }
         },
@@ -184,13 +231,7 @@ fun PlantEditScreen(
         amountValue != null && intervalValue != null && fertilizeValue != null
 
     val applyAllSuggestions: () -> Unit = {
-        suggestions[CareField.POT]?.value?.takeIf { it.isNotBlank() }?.let { pot = it }
-        suggestions[CareField.SUBSTRATE]?.value?.takeIf { it.isNotBlank() }?.let { substrate = it }
-        suggestions[CareField.LIGHT]?.value?.takeIf { it.isNotBlank() }?.let { light = it }
-        suggestions[CareField.WATER_AMOUNT]?.value?.takeIf { it.isNotBlank() }?.let { amount = it }
-        suggestions[CareField.WATER_INTERVAL]?.value?.takeIf { it.isNotBlank() }?.let { interval = it }
-        suggestions[CareField.FERTILIZE]?.value?.takeIf { it.isNotBlank() }?.let { fertilize = it }
-        suggestions[CareField.TOXIC_TO_PETS]?.value?.let { v -> toxic = v.equals("true", ignoreCase = true) }
+        applySuggestionMap(suggestions)
         onNotice("Alle Doc-Vorschläge übernommen.")
     }
 
@@ -263,6 +304,102 @@ fun PlantEditScreen(
                             borderColor = if (key == imageRes) Gold else ForestCardBorder,
                         )
                         Text(label, color = Sage, fontSize = 11.sp)
+                    }
+                }
+            }
+
+            // Live PlantDoc photo-recognition banner (species + care needs directly from photo).
+            val hasCustomPhoto = heroImageRes.startsWith("/")
+            if (photoRecognizing || photoRecognition != null || hasCustomPhoto) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ForestSurface)
+                        .border(1.dp, Gold.copy(alpha = if (photoRecognizing || photoRecognition?.scientificName?.isNotBlank() == true) 0.55f else 0.25f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (photoRecognizing) {
+                            CircularProgressIndicator(
+                                color = Gold,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        } else {
+                            Icon(StethoscopeIcon, contentDescription = null, tint = Gold, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        val rec = photoRecognition
+                        Text(
+                            text = when {
+                                photoRecognizing -> "Plant Doc erkennt Gattung & Bedürfnisse vom Foto …"
+                                rec != null && rec.scientificName.isNotBlank() ->
+                                    "Doc erkennt: ${speciesLabel(rec.scientificName, rec.germanName)}"
+                                rec != null && !rec.error.isNullOrBlank() -> rec.error
+                                else -> "Foto per Plant Doc analysieren (Gattung & Bedürfnisse)"
+                            },
+                            color = if (photoRecognition?.scientificName?.isNotBlank() == true) GoldBright else Cream,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    val rec = photoRecognition
+                    if (!photoRecognizing && rec != null && rec.scientificName.isNotBlank()) {
+                        rec.confidenceNote?.takeIf { it.isNotBlank() }?.let { note ->
+                            Text(
+                                text = "$note (KI-Einschätzung ohne Gewähr.)",
+                                color = Sage,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                            )
+                        }
+                        val matchesCurrent = scientificName.equals(rec.scientificName, ignoreCase = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!matchesCurrent) {
+                                PillButton(
+                                    text = "Gattung & Bedürfnisse übernehmen",
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    onClick = {
+                                        scientificName = rec.scientificName
+                                        germanName = rec.germanName
+                                        if (rec.suggestions.isNotEmpty()) {
+                                            suggestions = rec.suggestions
+                                            applySuggestionMap(rec.suggestions)
+                                            docState = DocState.READY
+                                        }
+                                        onNotice("Gattung & Doc-Bedürfnisse übernommen ✨")
+                                    },
+                                    filled = true,
+                                    height = 34.dp,
+                                    fontSize = 11.5.sp,
+                                )
+                            } else if (hasCustomPhoto) {
+                                PillButton(
+                                    text = "Foto erneut prüfen",
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    onClick = { runPhotoIdentification(heroImageRes, false) },
+                                    filled = false,
+                                    contentColor = GoldBright,
+                                    borderColor = Gold.copy(alpha = 0.55f),
+                                    height = 32.dp,
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                        }
+                    } else if (!photoRecognizing && hasCustomPhoto) {
+                        PillButton(
+                            text = "Gattung & Bedürfnisse per Foto erkennen",
+                            icon = Icons.Outlined.AutoAwesome,
+                            onClick = { runPhotoIdentification(heroImageRes, isCreateMode || scientificName.isBlank()) },
+                            filled = false,
+                            contentColor = GoldBright,
+                            borderColor = Gold.copy(alpha = 0.55f),
+                            height = 34.dp,
+                            fontSize = 11.5.sp,
+                        )
                     }
                 }
             }

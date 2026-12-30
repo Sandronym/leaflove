@@ -578,6 +578,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 },
                                 onDelete = null,
                                 onImportPhoto = viewModel::importPlantPhoto,
+                                onIdentifyPhoto = viewModel::identifyPlantFromPhoto,
                                 onSuggestCare = viewModel::suggestCare,
                                 onNotice = viewModel::postEvent,
                                 modifier = Modifier.fillMaxSize(),
@@ -598,6 +599,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                     detailPlantId = null
                                 },
                                 onImportPhoto = viewModel::importPlantPhoto,
+                                onIdentifyPhoto = viewModel::identifyPlantFromPhoto,
                                 onSuggestCare = viewModel::suggestCare,
                                 onNotice = viewModel::postEvent,
                                 modifier = Modifier.fillMaxSize(),
@@ -624,6 +626,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 todayEpochDay = uiState.todayEpochDay,
                                 preferredWateringDays = uiState.settings.preferredWateringDays,
                                 onBack = { detailPlantId = null },
+                                onOpenBackroom = { showBackroomLogin = true },
                                 onOpenPlant = { targetId -> detailPlantId = targetId },
                                 onOpenChat = { plantChatOpen = true },
                                 onOpenWaterPicker = { plant, bounds ->

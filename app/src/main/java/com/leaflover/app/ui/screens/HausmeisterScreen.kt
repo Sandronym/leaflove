@@ -76,6 +76,7 @@ import androidx.core.content.FileProvider
 import com.leaflover.app.BuildConfig
 import com.leaflover.app.data.HausmeisterEntry
 import com.leaflover.app.data.HausmeisterStore
+import com.leaflover.app.data.hausmeisterReplyFor
 import com.leaflover.app.data.hausmeisterZipAttachmentRef
 import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.ForestDialog
@@ -287,14 +288,19 @@ fun HausmeisterScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(entries, key = { it.id }) { entry ->
-                            HausmeisterBubble(
-                                entry = entry,
-                                onEdit = {
-                                    editingEntry = entry
-                                    editDraft = entry.text
-                                },
-                                onDelete = { onDeleteNote(entry.id) },
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                HausmeisterBubble(
+                                    entry = entry,
+                                    onEdit = {
+                                        editingEntry = entry
+                                        editDraft = entry.text
+                                    },
+                                    onDelete = { onDeleteNote(entry.id) },
+                                )
+                                HausmeisterReplyBubble(
+                                    text = hausmeisterReplyFor(entry.id),
+                                )
+                            }
                         }
                     }
                 }
@@ -648,6 +654,64 @@ private fun HausmeisterBubble(
                     modifier = Modifier
                         .size(16.dp)
                         .clickable(onClick = onDelete),
+                )
+            }
+        }
+    }
+}
+
+/** UI-only caretaker acknowledgement bubble for conversational feel (never exported to .txt / .zip). */
+@Composable
+private fun HausmeisterReplyBubble(text: String) {
+    val replyShape = RoundedCornerShape(
+        topStart = 4.dp,
+        topEnd = 18.dp,
+        bottomStart = 18.dp,
+        bottomEnd = 18.dp,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(ForestSurfaceHigh)
+                .border(1.dp, Gold.copy(alpha = 0.45f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Handyman,
+                contentDescription = null,
+                tint = Gold,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Spacer(Modifier.width(7.dp))
+        Column(
+            modifier = Modifier
+                .widthIn(max = 296.dp)
+                .clip(replyShape)
+                .background(ForestSurface, replyShape)
+                .border(1.dp, ForestCardBorder, replyShape)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = "Hausmeister",
+                color = GoldBright,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            SelectionContainer {
+                Text(
+                    text = text,
+                    color = Cream.copy(alpha = 0.92f),
+                    fontSize = 13.5.sp,
+                    lineHeight = 18.sp,
                 )
             }
         }
