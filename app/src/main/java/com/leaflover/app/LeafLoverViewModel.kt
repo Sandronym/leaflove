@@ -55,8 +55,10 @@ import com.leaflover.app.domain.MessageScopes
 import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.PlantCareContext
 import com.leaflover.app.domain.PlantDocReply
+import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.PlannerEvent
 import com.leaflover.app.domain.PromptGatekeeper
+import com.leaflover.app.domain.ScriptDistiller
 import com.leaflover.app.domain.ShopCategory
 import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.ToxicityKnowledge
@@ -140,6 +142,9 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _trainerBusy = MutableStateFlow(false)
     val trainerBusy: StateFlow<Boolean> = _trainerBusy.asStateFlow()
+
+    private val _personaTrainingBusy = MutableStateFlow(false)
+    val personaTrainingBusy: StateFlow<Boolean> = _personaTrainingBusy.asStateFlow()
 
     private val _docThinking = MutableStateFlow(false)
     val docThinking: StateFlow<Boolean> = _docThinking.asStateFlow()
@@ -1024,6 +1029,131 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun deleteLearnedSkill(id: Long) {
         viewModelScope.launch { backroomStore.deleteSkill(id) }
+    }
+
+    // --- Backroom Persona Studio (Text-Template & Film-Script Distillation) ---
+
+    suspend fun readTextDocument(uri: Uri): Pair<String, String>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolver = getApplication<Application>().contentResolver
+            var displayName = "skript.txt"
+            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        cursor.getString(idx)?.trim()?.takeIf { it.isNotEmpty() }?.let { displayName = it }
+                    }
+                }
+            }
+            val content = resolver.openInputStream(uri)?.use { stream ->
+                val bytes = stream.readBytes()
+                val limited = if (bytes.size > 400_000) bytes.copyOf(400_000) else bytes
+                String(limited, Charsets.UTF_8)
+            } ?: return@runCatching null
+            displayName to content
+        }.getOrNull()
+    }
+
+    suspend fun trainPersonaFromText(
+        requestedName: String,
+        characterName: String,
+        rawText: String,
+        extraNotes: String,
+        sourceFileName: String? = null,
+    ): PlantPersona? {
+        val cleanText = rawText.trim()
+        if (cleanText.isEmpty() || _personaTrainingBusy.value) return null
+        _personaTrainingBusy.value = true
+        return try {
+            val extraction = ScriptDistiller.extractSample(
+                rawText = cleanText,
+                characterName = characterName.trim().ifBlank { null },
+            )
+            val sourceHint = buildString {
+                if (!sourceFileName.isNullOrBlank()) append(sourceFileName)
+                if (characterName.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(characterName.trim())
+                }
+                if (isEmpty()) append("Textvorlage")
+            }
+            val settings = settingsStore.settings.value
+            if (settings.aiEnabled && settings.hasGeminiKey) {
+                val res = geminiClient.distillPersonaFromText(
+                    apiKey = settings.geminiApiKey,
+                    model = settings.geminiModel,
+                    requestedName = requestedName,
+                    characterName = characterName,
+                    sampleText = extraction.sampleText,
+                    extraNotes = extraNotes,
+                    sourceHint = sourceHint,
+                )
+                if (res.usedModel != null && res.usedModel != settings.geminiModel) {
+                    settingsStore.setGeminiModel(res.usedModel)
+                }
+                if (res.persona != null) {
+                    val info = if (extraction.filteredByCharacter) {
+                        "Stil aus ${extraction.matchedLines} Zeilen für „${characterName.trim()}“ extrahiert ✨"
+                    } else {
+                        "Stil-Profil aus Textvorlage erstellt ✨"
+                    }
+                    postEvent(info)
+                    return res.persona
+                } else if (res.error != null) {
+                    postEvent("${res.error} (Offline-Entwurf erstellt)")
+                }
+            } else {
+                postEvent("Offline-Entwurf erstellt (mit Gemini API-Key erfolgt tiefe Stil-Analyse).")
+            }
+            val key = slugifyKey(requestedName.ifBlank { characterName }.ifBlank { "skript_persona" })
+                .ifBlank { "persona_${System.currentTimeMillis() % 100000}" }
+            ScriptDistiller.buildOfflineFallbackPersona(
+                key = key,
+                requestedName = requestedName,
+                characterName = characterName.trim().ifBlank { null },
+                sample = extraction,
+                extraNotes = extraNotes.trim().ifBlank { null },
+            ).copy(sourceHint = sourceHint)
+        } finally {
+            _personaTrainingBusy.value = false
+        }
+    }
+
+    fun savePersona(persona: PlantPersona) {
+        viewModelScope.launch {
+            val saved = backroomStore.upsertPersona(persona)
+            if (saved != null) postEvent("Persönlichkeit „${saved.label}“ gespeichert. 🎭")
+        }
+    }
+
+    fun deletePersona(key: String) {
+        viewModelScope.launch {
+            val ok = backroomStore.deletePersona(key)
+            if (ok) {
+                postEvent("Persönlichkeit entfernt.")
+            } else {
+                postEvent("Mindestens eine Persönlichkeit muss bleiben.")
+            }
+        }
+    }
+
+    fun resetDefaultPersonas() {
+        viewModelScope.launch {
+            backroomStore.resetDefaultPersonas()
+            postEvent("12 Standard-Persönlichkeiten wiederhergestellt.")
+        }
+    }
+
+    fun assignPlantPersona(plantId: Long, personaKey: String?) {
+        viewModelScope.launch {
+            val updated = runCatching { repository.setPlantPersona(plantId, personaKey) }.getOrNull()
+            if (updated != null) {
+                val personaLabel = personaKey?.let { key ->
+                    backroomStore.config.value.personas.firstOrNull { it.key.equals(key, ignoreCase = true) }?.label
+                } ?: "Automatisch"
+                postEvent("${updated.nickname}: Persönlichkeit „$personaLabel“ gesetzt. 🎭")
+            }
+        }
     }
 
     fun sendBackroomTrainerMessage(rawText: String) {

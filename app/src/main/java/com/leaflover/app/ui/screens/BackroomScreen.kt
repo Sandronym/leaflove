@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inventory2
@@ -97,7 +98,9 @@ import com.leaflover.app.data.AiSkillTarget
 import com.leaflover.app.data.AppSettings
 import com.leaflover.app.data.BackroomChatEntry
 import com.leaflover.app.data.BackroomConfig
+import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.domain.GardenShop
+import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.ShopCategory
 import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.ui.components.ProductThumbnail
@@ -111,7 +114,8 @@ private const val GOOGLE_AI_STUDIO_BACKROOM_URL = "https://aistudio.google.com/a
 private enum class BackroomTab(val label: String, val icon: ImageVector) {
     PRODUCTS("PRODUKTE", Icons.Outlined.Inventory2),
     CATALOG("KATALOG", Icons.Outlined.Storefront),
-    TRAINER("KI-TRAINER", Icons.Outlined.AutoAwesome),
+    PERSONAS("PERSONAS", Icons.Outlined.Face),
+    TRAINER("TRAINER", Icons.Outlined.AutoAwesome),
     SYSTEM("SYSTEM", Icons.Outlined.Tune),
 }
 
@@ -286,10 +290,12 @@ fun BackroomScreen(
     products: List<ShopProduct>,
     suppliers: List<GardenShop>,
     categories: List<ShopCategory>,
+    plants: List<PlantEntity>,
     config: BackroomConfig,
     trainerChat: List<BackroomChatEntry>,
     scraperState: ScraperUiState,
     trainerBusy: Boolean,
+    personaTrainingBusy: Boolean,
     settings: AppSettings,
     apiConnection: ApiConnectionState,
     plantCount: Int,
@@ -313,6 +319,12 @@ fun BackroomScreen(
     onDeleteSkill: (Long) -> Unit,
     onSendTrainerMessage: (String) -> Unit,
     onClearTrainerChat: () -> Unit,
+    onReadTextDocument: suspend (Uri) -> Pair<String, String>?,
+    onTrainPersonaFromText: suspend (String, String, String, String, String?) -> PlantPersona?,
+    onSavePersona: (PlantPersona) -> Unit,
+    onDeletePersona: (String) -> Unit,
+    onResetDefaultPersonas: () -> Unit,
+    onAssignPlantPersona: (Long, String?) -> Unit,
     onClearTroubles: () -> Unit,
     onOpenHausmeister: (String) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
@@ -485,7 +497,7 @@ fun BackroomScreen(
                         color = if (selected) IndustrialColors.AmberBright else IndustrialColors.TextMuted,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 9.5.sp,
+                        fontSize = 8.5.sp,
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -528,6 +540,20 @@ fun BackroomScreen(
                     onAddCategoryClick = { showAddCategory = true },
                     onDeleteCategory = onDeleteCategory,
                     onScrapeCategory = { onTriggerScraper(null, it) },
+                )
+
+                BackroomTab.PERSONAS -> BackroomPersonasTab(
+                    personas = config.personas,
+                    plants = plants,
+                    trainingBusy = personaTrainingBusy,
+                    apiConnected = apiConnection.connected,
+                    onReadTextDocument = onReadTextDocument,
+                    onTrainPersonaFromText = onTrainPersonaFromText,
+                    onSavePersona = onSavePersona,
+                    onDeletePersona = onDeletePersona,
+                    onResetDefaults = onResetDefaultPersonas,
+                    onAssignPlantPersona = onAssignPlantPersona,
+                    onNotice = onNotice,
                 )
 
                 BackroomTab.TRAINER -> BackroomTrainerTab(
@@ -1934,7 +1960,7 @@ private fun IndustrialConfirmDialog(
 }
 
 @Composable
-private fun IndustrialDialog(
+internal fun IndustrialDialog(
     title: String,
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
@@ -2005,7 +2031,7 @@ private fun HazardStripeBar(height: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun IndustrialPanel(
+internal fun IndustrialPanel(
     title: String,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
@@ -2103,7 +2129,7 @@ private fun IndustrialSwitch(
 }
 
 @Composable
-private fun IndustrialButton(
+internal fun IndustrialButton(
     text: String,
     onClick: () -> Unit,
     primary: Boolean,
@@ -2157,7 +2183,7 @@ private fun IndustrialButton(
 }
 
 @Composable
-private fun IndustrialIconBtn(
+internal fun IndustrialIconBtn(
     icon: ImageVector,
     desc: String,
     tint: Color,
@@ -2177,7 +2203,7 @@ private fun IndustrialIconBtn(
 }
 
 @Composable
-private fun IndustrialChip(
+internal fun IndustrialChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -2198,7 +2224,7 @@ private fun IndustrialChip(
 }
 
 @Composable
-private fun IndustrialTextField(
+internal fun IndustrialTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,

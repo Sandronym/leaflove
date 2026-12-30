@@ -7,9 +7,26 @@ data class PlantPersona(
     val key: String,
     val label: String,
     val promptStyle: String,
-)
+    val speechTraits: String = "",
+    val exampleLines: List<String> = emptyList(),
+    val sourceHint: String? = null,
+    val isCustom: Boolean = false,
+) {
+    /** Compact system-prompt representation (style + optional traits & few-shot examples). */
+    fun toPromptBlock(): String = buildString {
+        appendLine("Persönlichkeit ($label): $promptStyle")
+        if (speechTraits.isNotBlank()) {
+            appendLine("Sprachmuster & Eigenheiten: $speechTraits")
+        }
+        val cleanExamples = exampleLines.map { it.trim() }.filter { it.isNotEmpty() }.take(6)
+        if (cleanExamples.isNotEmpty()) {
+            appendLine("Typische Beispiel-Sätze (orientiere dich eng an diesem Tonfall & Rhythmus):")
+            cleanExamples.forEach { appendLine("  - $it") }
+        }
+    }.trimEnd()
+}
 
-/** Twelve distinct German plant personalities for direct first-person plant chats. */
+/** Twelve distinct built-in German plant personalities for direct first-person plant chats. */
 val PLANT_PERSONAS = listOf(
     PlantPersona(
         key = "dramatisch",
@@ -73,20 +90,37 @@ val PLANT_PERSONAS = listOf(
     ),
 )
 
-private val PERSONAS_BY_KEY = PLANT_PERSONAS.associateBy { it.key }
+/**
+ * Resolves the active personality for [plant]:
+ * 1. Explicit [PlantEntity.personaKey] if present in [catalog]
+ * 2. Deterministic fallback by nickname across [catalog] (or [PLANT_PERSONAS] if empty).
+ */
+fun personaForPlant(
+    plant: PlantEntity,
+    catalog: List<PlantPersona> = PLANT_PERSONAS,
+): PlantPersona {
+    val activeCatalog = catalog.ifEmpty { PLANT_PERSONAS }
+    val explicitKey = plant.personaKey?.trim()?.takeIf { it.isNotEmpty() }
+    if (explicitKey != null) {
+        activeCatalog.firstOrNull { it.key.equals(explicitKey, ignoreCase = true) }?.let { return it }
+    }
+    return personaForNickname(plant.nickname, activeCatalog)
+}
 
-/** Assigns a consistent personality to each plant based on its nickname. */
-fun personaForPlant(plant: PlantEntity): PlantPersona = personaForNickname(plant.nickname)
-
-fun personaForNickname(nickname: String): PlantPersona {
+fun personaForNickname(
+    nickname: String,
+    catalog: List<PlantPersona> = PLANT_PERSONAS,
+): PlantPersona {
+    val activeCatalog = catalog.ifEmpty { PLANT_PERSONAS }
+    val byKey = activeCatalog.associateBy { it.key }
     val normalized = nickname.trim().lowercase(Locale.GERMAN)
     return when (normalized) {
-        "brian" -> PERSONAS_BY_KEY.getValue("dramatisch")
-        "luna" -> PERSONAS_BY_KEY.getValue("poetisch")
-        "freddy" -> PERSONAS_BY_KEY.getValue("cool")
+        "brian" -> byKey["dramatisch"] ?: activeCatalog.first()
+        "luna" -> byKey["poetisch"] ?: activeCatalog.first()
+        "freddy" -> byKey["cool"] ?: activeCatalog.first()
         else -> {
-            val index = Math.floorMod(normalized.hashCode(), PLANT_PERSONAS.size)
-            PLANT_PERSONAS[index]
+            val index = Math.floorMod(normalized.hashCode(), activeCatalog.size)
+            activeCatalog[index]
         }
     }
 }

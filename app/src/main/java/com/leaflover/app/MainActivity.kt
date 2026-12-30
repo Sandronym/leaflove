@@ -186,6 +186,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     val backroomTrainerChat by viewModel.backroomTrainerChat.collectAsStateWithLifecycle()
     val scraperState by viewModel.scraperState.collectAsStateWithLifecycle()
     val trainerBusy by viewModel.trainerBusy.collectAsStateWithLifecycle()
+    val personaTrainingBusy by viewModel.personaTrainingBusy.collectAsStateWithLifecycle()
     val docThinking by viewModel.docThinking.collectAsStateWithLifecycle()
     val plantChatThinkingId by viewModel.plantChatThinkingId.collectAsStateWithLifecycle()
 
@@ -473,10 +474,12 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 products = products,
                                 suppliers = suppliers,
                                 categories = categories,
+                                plants = uiState.plants,
                                 config = backroomConfig,
                                 trainerChat = backroomTrainerChat,
                                 scraperState = scraperState,
                                 trainerBusy = trainerBusy,
+                                personaTrainingBusy = personaTrainingBusy,
                                 settings = uiState.settings,
                                 apiConnection = apiConnection,
                                 plantCount = uiState.plants.size,
@@ -500,6 +503,12 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 onDeleteSkill = viewModel::deleteLearnedSkill,
                                 onSendTrainerMessage = viewModel::sendBackroomTrainerMessage,
                                 onClearTrainerChat = viewModel::clearBackroomTrainerChat,
+                                onReadTextDocument = viewModel::readTextDocument,
+                                onTrainPersonaFromText = viewModel::trainPersonaFromText,
+                                onSavePersona = viewModel::savePersona,
+                                onDeletePersona = viewModel::deletePersona,
+                                onResetDefaultPersonas = viewModel::resetDefaultPersonas,
+                                onAssignPlantPersona = viewModel::assignPlantPersona,
                                 onClearTroubles = viewModel::clearTroubles,
                                 onOpenHausmeister = { origin ->
                                     hausmeisterOrigin = origin
@@ -541,6 +550,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             PlantEditScreen(
                                 plant = null,
                                 otherNames = uiState.plants.map { it.nickname.lowercase() }.toSet(),
+                                personas = backroomConfig.personas,
                                 onBack = { showAddPlant = false },
                                 onSave = { edit ->
                                     viewModel.addPlant(
@@ -561,6 +571,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                             potSizeCm = edit.potSizeCm,
                                             leafCount = edit.leafCount,
                                             leafSizeCm = edit.leafSizeCm,
+                                            personaKey = edit.personaKey,
                                         ),
                                     )
                                     showAddPlant = false
@@ -576,6 +587,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 plant = detailPlant,
                                 otherNames = uiState.plants.filter { it.id != detailPlant.id }
                                     .map { it.nickname.lowercase() }.toSet(),
+                                personas = backroomConfig.personas,
                                 onBack = { editing = false },
                                 onSave = {
                                     viewModel.savePlant(detailPlant.id, it)

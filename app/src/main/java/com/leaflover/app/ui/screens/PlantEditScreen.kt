@@ -25,7 +25,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +53,10 @@ import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.domain.CareFacts
 import com.leaflover.app.domain.CareField
 import com.leaflover.app.domain.CareSuggestion
+import com.leaflover.app.domain.PLANT_PERSONAS
+import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.PlantSpecies
+import com.leaflover.app.domain.personaForNickname
 import com.leaflover.app.domain.plantImageFor
 import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.ForestTextField
@@ -90,6 +96,7 @@ private enum class DocState { IDLE, LOADING, READY, OFFLINE }
 fun PlantEditScreen(
     plant: PlantEntity?,
     otherNames: Set<String>,
+    personas: List<PlantPersona> = PLANT_PERSONAS,
     onBack: () -> Unit,
     onSave: (PlantEdit) -> Unit,
     onDelete: (() -> Unit)? = null,
@@ -100,6 +107,7 @@ fun PlantEditScreen(
 ) {
     val isCreateMode = plant == null
     val stateKey = plant?.id ?: -1L
+    val activePersonas = personas.ifEmpty { PLANT_PERSONAS }
 
     var nickname by rememberSaveable(stateKey) { mutableStateOf(plant?.nickname.orEmpty()) }
     var scientificName by rememberSaveable(stateKey) { mutableStateOf(plant?.scientificName.orEmpty()) }
@@ -117,6 +125,8 @@ fun PlantEditScreen(
     var toxic by rememberSaveable(stateKey) { mutableStateOf(plant?.toxicToPets ?: false) }
     var imageRes by rememberSaveable(stateKey) { mutableStateOf(plant?.imageRes ?: "plant_generic") }
     var heroImageRes by rememberSaveable(stateKey) { mutableStateOf(plant?.heroImageRes ?: "plant_generic") }
+    var personaKey by rememberSaveable(stateKey) { mutableStateOf(plant?.personaKey) }
+    var showPersonaPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     val facts = CareFacts(
@@ -285,6 +295,39 @@ fun PlantEditScreen(
                 label = "Raum",
                 modifier = Modifier.fillMaxWidth(),
             )
+            val resolvedPersona = remember(personaKey, nickname, activePersonas) {
+                personaKey?.let { key -> activePersonas.firstOrNull { it.key.equals(key, ignoreCase = true) } }
+                    ?: personaForNickname(nickname.ifBlank { "Pflanze" }, activePersonas)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ForestSurface)
+                    .border(1.dp, ForestCardBorder, RoundedCornerShape(16.dp))
+                    .clickable { showPersonaPicker = true }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Face, contentDescription = null, tint = Gold, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Persönlichkeit (Pflanzen-Chat)", color = Sage, fontSize = 11.sp)
+                    Text(
+                        text = if (personaKey.isNullOrBlank()) {
+                            "Automatisch (${resolvedPersona.label})"
+                        } else {
+                            resolvedPersona.label
+                        },
+                        color = Cream,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = Gold)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField("Topf Ø (cm)", potSize, Modifier.weight(1f)) {
                     potSize = it
@@ -468,11 +511,96 @@ fun PlantEditScreen(
                             toxicToPets = toxic,
                             imageRes = imageRes,
                             heroImageRes = heroImageRes,
+                            personaKey = personaKey,
                         ),
                     )
                 },
                 modifier = Modifier.weight(1f),
                 enabled = canSave,
+            )
+        }
+    }
+
+    if (showPersonaPicker) {
+        val autoPersona = personaForNickname(nickname.ifBlank { "Pflanze" }, activePersonas)
+        ForestDialog(onDismiss = { showPersonaPicker = false }, title = "Persönlichkeit wählen") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val isAutoSelected = personaKey.isNullOrBlank()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ForestSurface)
+                        .border(
+                            if (isAutoSelected) 1.5.dp else 1.dp,
+                            if (isAutoSelected) Gold else ForestCardBorder,
+                            RoundedCornerShape(14.dp),
+                        )
+                        .clickable {
+                            personaKey = null
+                            showPersonaPicker = false
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Automatisch (${autoPersona.label})", color = Cream, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Passend zum Namen der Pflanze", color = Sage, fontSize = 11.5.sp)
+                    }
+                    if (isAutoSelected) {
+                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Gold, modifier = Modifier.size(19.dp))
+                    }
+                }
+                activePersonas.forEach { persona ->
+                    val selected = personaKey.equals(persona.key, ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ForestSurface)
+                            .border(
+                                if (selected) 1.5.dp else 1.dp,
+                                if (selected) Gold else ForestCardBorder,
+                                RoundedCornerShape(14.dp),
+                            )
+                            .clickable {
+                                personaKey = persona.key
+                                showPersonaPicker = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = persona.label + if (persona.isCustom) " ✨" else "",
+                                color = Cream,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = persona.promptStyle,
+                                color = Sage,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (selected) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Gold, modifier = Modifier.size(19.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            PillButton(
+                text = "Schließen",
+                onClick = { showPersonaPicker = false },
+                modifier = Modifier.fillMaxWidth(),
+                filled = false,
+                contentColor = Sage,
+                borderColor = ForestCardBorder,
             )
         }
     }

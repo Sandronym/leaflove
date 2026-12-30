@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PlantEntity::class, ReminderEntity::class, MessageEntity::class, VacationEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class LeafLoverDatabase : RoomDatabase() {
@@ -68,6 +68,12 @@ abstract class LeafLoverDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE plants ADD COLUMN personaKey TEXT")
+            }
+        }
+
         @Volatile
         private var instance: LeafLoverDatabase? = null
 
@@ -77,7 +83,14 @@ abstract class LeafLoverDatabase : RoomDatabase() {
                     context.applicationContext,
                     LeafLoverDatabase::class.java,
                     DB_NAME,
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                )
                     .build()
                     .also { instance = it }
             }

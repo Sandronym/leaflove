@@ -1,6 +1,8 @@
 package com.leaflover.app.data
 
 import android.content.Context
+import com.leaflover.app.domain.PLANT_PERSONAS
+import com.leaflover.app.domain.PlantPersona
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +58,7 @@ data class BackroomChatEntry(
 
 data class BackroomConfig(
     val skills: List<AiLearnedSkill> = defaultUnifiedRules(),
+    val personas: List<PlantPersona> = PLANT_PERSONAS,
     val hideApiKeyInUserSettings: Boolean = false,
     val showHausmeisterButton: Boolean = true,
     val adminCredentialHash: String = BackroomAuth.DEFAULT_CREDENTIAL_HASH,
@@ -252,6 +255,56 @@ class BackroomStore(context: Context) {
         }
     }
 
+    suspend fun upsertPersona(persona: PlantPersona): PlantPersona? {
+        val cleanLabel = persona.label.trim()
+        val cleanStyle = persona.promptStyle.trim()
+        if (cleanLabel.isEmpty() || cleanStyle.isEmpty()) return null
+        val key = persona.key.trim().ifBlank {
+            slugifyKey(cleanLabel).ifBlank { "persona_${System.currentTimeMillis() % 100000}" }
+        }
+        val normalized = persona.copy(
+            key = key,
+            label = cleanLabel.take(42),
+            promptStyle = cleanStyle.take(700),
+            speechTraits = persona.speechTraits.trim().take(360),
+            exampleLines = persona.exampleLines.map { it.trim() }.filter { it.isNotEmpty() }.take(8),
+            sourceHint = persona.sourceHint?.trim()?.take(80)?.ifBlank { null },
+        )
+        updateConfig { cfg ->
+            val exists = cfg.personas.any { it.key.equals(key, ignoreCase = true) }
+            val next = if (exists) {
+                cfg.personas.map { if (it.key.equals(key, ignoreCase = true)) normalized else it }
+            } else {
+                listOf(normalized) + cfg.personas
+            }
+            cfg.copy(personas = next)
+        }
+        return normalized
+    }
+
+    suspend fun deletePersona(key: String): Boolean {
+        var deleted = false
+        updateConfig { cfg ->
+            val next = cfg.personas.filterNot { it.key.equals(key, ignoreCase = true) }
+            if (next.isEmpty() || next.size == cfg.personas.size) {
+                cfg
+            } else {
+                deleted = true
+                cfg.copy(personas = next)
+            }
+        }
+        return deleted
+    }
+
+    suspend fun resetDefaultPersonas() {
+        updateConfig { cfg ->
+            val customOnly = cfg.personas.filter { it.isCustom }
+            val defaultKeys = PLANT_PERSONAS.map { it.key }.toSet()
+            val preservedCustom = customOnly.filter { it.key !in defaultKeys }
+            cfg.copy(personas = preservedCustom + PLANT_PERSONAS)
+        }
+    }
+
     suspend fun appendChat(fromAdmin: Boolean, text: String, badge: String? = null): BackroomChatEntry? {
         val clean = text.trim()
         if (clean.isEmpty()) return null
@@ -306,9 +359,26 @@ fun encodeBackroomConfig(config: BackroomConfig): String {
         )
     }
 
+    val personasArray = JSONArray()
+    config.personas.forEach { p ->
+        val examplesArr = JSONArray()
+        p.exampleLines.forEach { examplesArr.put(it) }
+        personasArray.put(
+            JSONObject()
+                .put("key", p.key)
+                .put("label", p.label)
+                .put("prompt_style", p.promptStyle)
+                .put("speech_traits", p.speechTraits)
+                .put("example_lines", examplesArr)
+                .put("source_hint", p.sourceHint ?: JSONObject.NULL)
+                .put("is_custom", p.isCustom),
+        )
+    }
+
     return JSONObject()
         .put("unified_rules_v2", true)
         .put("skills", skillsArray)
+        .put("personas", personasArray)
         .put("hide_api_key_in_user_settings", config.hideApiKeyInUserSettings)
         .put("show_hausmeister_button", config.showHausmeisterButton)
         .put("admin_credential_hash", config.adminCredentialHash)
@@ -366,8 +436,43 @@ fun decodeBackroomConfig(json: String?): BackroomConfig {
             defaults + migratedCustom
         }
 
+        val personasArray = root.optJSONArray("personas")
+        val decodedPersonas = buildList {
+            if (personasArray != null) {
+                for (i in 0 until personasArray.length()) {
+                    val obj = personasArray.optJSONObject(i) ?: continue
+                    val key = obj.optString("key").trim()
+                    val label = obj.optString("label").trim()
+                    val style = obj.optString("prompt_style").trim()
+                    if (key.isEmpty() || label.isEmpty() || style.isEmpty()) continue
+                    val exArr = obj.optJSONArray("example_lines")
+                    val examples = buildList {
+                        if (exArr != null) {
+                            for (j in 0 until exArr.length()) {
+                                val line = exArr.optString(j).trim()
+                                if (line.isNotEmpty()) add(line)
+                            }
+                        }
+                    }
+                    val sourceHint = if (obj.isNull("source_hint")) null else obj.optString("source_hint").trim().ifBlank { null }
+                    add(
+                        PlantPersona(
+                            key = key,
+                            label = label,
+                            promptStyle = style,
+                            speechTraits = obj.optString("speech_traits").trim(),
+                            exampleLines = examples,
+                            sourceHint = sourceHint,
+                            isCustom = obj.optBoolean("is_custom", false),
+                        ),
+                    )
+                }
+            }
+        }
+
         BackroomConfig(
             skills = finalSkills,
+            personas = decodedPersonas.ifEmpty { PLANT_PERSONAS },
             hideApiKeyInUserSettings = root.optBoolean("hide_api_key_in_user_settings", false),
             showHausmeisterButton = root.optBoolean("show_hausmeister_button", true),
             adminCredentialHash = root.optString("admin_credential_hash").trim()

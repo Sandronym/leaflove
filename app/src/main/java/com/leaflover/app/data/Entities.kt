@@ -36,6 +36,7 @@ data class PlantEntity(
     val potSizeCm: Int? = null,
     val leafCount: Int? = null,
     val leafSizeCm: Int? = null,
+    val personaKey: String? = null,
 )
 
 @Entity(tableName = "vacations")

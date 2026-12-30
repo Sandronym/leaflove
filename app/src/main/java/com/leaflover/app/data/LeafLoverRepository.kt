@@ -45,6 +45,7 @@ data class NewPlantDraft(
     val ownYear: Int? = null,
     val childName: String? = null,
     val childYear: Int? = null,
+    val personaKey: String? = null,
 )
 
 /** Everything the edit screen can change; watering dates stay untouched. */
@@ -65,12 +66,13 @@ data class PlantEdit(
     val toxicToPets: Boolean,
     val imageRes: String,
     val heroImageRes: String,
+    val personaKey: String? = null,
 )
 
 fun PlantEntity.toEdit(): PlantEdit = PlantEdit(
     nickname, scientificName, germanName, room, potType, potSizeCm, substrate, light,
     leafCount, leafSizeCm, waterAmountMl, waterIntervalDays, fertilizeDays, toxicToPets,
-    imageRes, heroImageRes,
+    imageRes, heroImageRes, personaKey,
 )
 
 class NameTakenException(name: String) : IllegalArgumentException("$name gibt es schon.")
@@ -173,6 +175,7 @@ class LeafLoverRepository(
                     toxicToPets = edit.toxicToPets,
                     imageRes = edit.imageRes,
                     heroImageRes = edit.heroImageRes,
+                    personaKey = edit.personaKey?.trim()?.ifBlank { null },
                     nextWateringEpochDay = next,
                 ),
             )
@@ -435,6 +438,7 @@ class LeafLoverRepository(
             potSizeCm = draft.potSizeCm,
             leafCount = draft.leafCount,
             leafSizeCm = draft.leafSizeCm,
+            personaKey = draft.personaKey?.trim()?.ifBlank { null },
         )
         return db.withTransaction {
             val id = plantDao.insert(plant)
@@ -451,6 +455,14 @@ class LeafLoverRepository(
             }
             id
         }
+    }
+
+    /** Assigns (or clears) an explicit personality key on a single plant. */
+    suspend fun setPlantPersona(plantId: Long, personaKey: String?): PlantEntity? {
+        val plant = plantDao.getById(plantId) ?: return null
+        val updated = plant.copy(personaKey = personaKey?.trim()?.ifBlank { null })
+        plantDao.update(updated)
+        return updated
     }
 
     /** Updates a plant's Stammbaum parent/child metadata. */
