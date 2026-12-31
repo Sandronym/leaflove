@@ -1021,14 +1021,18 @@ private fun PlantChatInputArea(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            // Send button matching the floating Lupe look (ForestSurfaceHigh + Gold border + Gold icon).
+            // Send button matching the unified frosted glass style of the "+" & Handwerker buttons.
             Box(
                 modifier = Modifier
-                    .shadow(5.dp, CircleShape)
+                    .shadow(6.dp, CircleShape)
                     .size(46.dp)
-                    .clip(CircleShape)
-                    .background(ForestSurfaceHigh, CircleShape)
-                    .border(1.dp, Gold.copy(alpha = if (canSend) 0.72f else 0.55f), CircleShape)
+                    .leafGlass(
+                        shape = CircleShape,
+                        intensity = GlassIntensity.PILL,
+                        accentOverride = Gold,
+                        borderWidth = 1.dp,
+                        topRimGlow = false,
+                    )
                     .clickable(enabled = canSend, onClick = onSend),
                 contentAlignment = Alignment.Center,
             ) {

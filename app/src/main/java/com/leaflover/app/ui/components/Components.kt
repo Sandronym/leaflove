@@ -857,13 +857,13 @@ fun AppBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 7.dp, bottom = 2.dp),
+                .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 0.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MainTab.entries.forEach { tab ->
                 val selectedTab = tab == selected
-                val itemShape = RoundedCornerShape(14.dp)
+                val itemShape = RoundedCornerShape(12.dp)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -881,20 +881,20 @@ fun AppBottomBar(
                             },
                         )
                         .clickable { onSelect(tab) }
-                        .padding(vertical = 4.dp),
+                        .padding(top = 2.dp, bottom = 1.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
                         tint = if (selectedTab) Gold else SageDim,
-                        modifier = Modifier.size(23.dp),
+                        modifier = Modifier.size(21.dp),
                     )
-                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = tab.label,
                         color = if (selectedTab) GoldBright else SageDim,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp,
                         fontWeight = if (selectedTab) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         softWrap = false,

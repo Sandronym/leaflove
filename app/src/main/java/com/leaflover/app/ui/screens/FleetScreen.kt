@@ -79,16 +79,7 @@ fun FleetScreen(
     modifier: Modifier = Modifier,
     personas: List<PlantPersona> = PLANT_PERSONAS,
 ) {
-    val thirsty = plants.count { it.nextWateringEpochDay <= todayEpochDay }
     val activePersonas = remember(personas) { personas.ifEmpty { PLANT_PERSONAS } }
-    val greeting = remember {
-        when (LocalTime.now().hour) {
-            in 5..10 -> "Guten Morgen ☀️"
-            in 11..16 -> "Schönen Tag 🌿"
-            in 17..21 -> "Schönen Abend ✨"
-            else -> "Ruhige Nacht 🌙"
-        }
-    }
 
     Box(
         modifier = modifier
@@ -97,19 +88,9 @@ fun FleetScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 148.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 148.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (plants.isNotEmpty()) {
-                item(key = "home-welcome") {
-                    WarmFamilyBanner(
-                        greeting = greeting,
-                        plantCount = plants.size,
-                        thirstyCount = thirsty,
-                    )
-                }
-            }
-
             if (plants.isEmpty()) {
                 item(key = "empty") {
                     EmptyFleetCard(
@@ -131,70 +112,6 @@ fun FleetScreen(
                         onSnoozeEvening = { onSnoozeEvening(plant.id) },
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WarmFamilyBanner(
-    greeting: String,
-    plantCount: Int,
-    thirstyCount: Int,
-) {
-    val shape = RoundedCornerShape(22.dp)
-    val warmSummary = when {
-        thirstyCount == 0 -> "Alle $plantCount Lieblinge fühlen sich wohl und sind versorgt."
-        thirstyCount == 1 -> "1 Pflanze aus deiner grünen Runde freut sich heute über Wasser."
-        else -> "$thirstyCount von $plantCount Pflanzen freuen sich heute über frisches Wasser."
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .leafGlass(
-                shape = shape,
-                intensity = GlassIntensity.SUBTLE,
-                accentOverride = if (thirstyCount > 0) Gold else null,
-                borderWidth = 1.dp,
-                topRimGlow = true,
-            )
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = greeting,
-                    color = GoldBright,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 22.sp,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = warmSummary,
-                    color = Cream.copy(alpha = 0.88f),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .leafGlass(
-                        shape = RoundedCornerShape(14.dp),
-                        intensity = GlassIntensity.PILL,
-                        accentOverride = Gold,
-                        topRimGlow = false,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (thirstyCount == 0) Icons.Outlined.WbSunny else Icons.Outlined.Spa,
-                    contentDescription = null,
-                    tint = GoldBright,
-                    modifier = Modifier.size(22.dp),
-                )
             }
         }
     }

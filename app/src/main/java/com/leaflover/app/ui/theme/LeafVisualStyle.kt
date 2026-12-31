@@ -44,6 +44,10 @@ data class LeafLookControls(
     val tapeBase: Color,
     /** 7. Botanical accent for patterned washi tape & Polaroid leaf/heart ornament. */
     val botanicalAccent: Color,
+    /** 8. Theme-harmonized wooden backboard base color behind detail Polaroids. */
+    val woodBase: Color = Color(0xFF3E2F23),
+    /** 9. Theme-harmonized wood grain fiber & plank shading color. */
+    val woodGrain: Color = Color(0xFF231A13),
     /** Light vs. dark theme curve for alpha & shadow balancing. */
     val isLight: Boolean = false,
 ) {
@@ -73,6 +77,8 @@ fun leafLookControlsFor(themeId: AppThemeId): LeafLookControls = when (themeId) 
         polaroidInk = Color(0xFF1D2821),
         tapeBase = Color(0xFFDFD5B5),
         botanicalAccent = Color(0xFF5D9265),
+        woodBase = Color(0xFF433325),
+        woodGrain = Color(0xFF231A12),
         isLight = false,
     )
 
@@ -84,6 +90,8 @@ fun leafLookControlsFor(themeId: AppThemeId): LeafLookControls = when (themeId) 
         polaroidInk = Color(0xFF1F241F),
         tapeBase = Color(0xFFDFD0B5),
         botanicalAccent = Color(0xFF6B9C74),
+        woodBase = Color(0xFF3A2C23),
+        woodGrain = Color(0xFF1E1612),
         isLight = false,
     )
 
@@ -95,6 +103,8 @@ fun leafLookControlsFor(themeId: AppThemeId): LeafLookControls = when (themeId) 
         polaroidInk = Color(0xFF271D17),
         tapeBase = Color(0xFFE3D3B7),
         botanicalAccent = Color(0xFF6D9B74),
+        woodBase = Color(0xFF543929),
+        woodGrain = Color(0xFF2B1C13),
         isLight = false,
     )
 
@@ -106,6 +116,8 @@ fun leafLookControlsFor(themeId: AppThemeId): LeafLookControls = when (themeId) 
         polaroidInk = Color(0xFF19272C),
         tapeBase = Color(0xFFDAD7BC),
         botanicalAccent = Color(0xFF58A48C),
+        woodBase = Color(0xFF394243),
+        woodGrain = Color(0xFF1E2628),
         isLight = false,
     )
 
@@ -117,6 +129,8 @@ fun leafLookControlsFor(themeId: AppThemeId): LeafLookControls = when (themeId) 
         polaroidInk = Color(0xFF231A29),
         tapeBase = Color(0xFFE0D2C0),
         botanicalAccent = Color(0xFF6EA385),
+        woodBase = Color(0xFF46323B),
+        woodGrain = Color(0xFF24181E),
         isLight = false,
     )
 
@@ -128,6 +142,8 @@ fun leafLookControlsFor(themeId: AppThemeId): LeafLookControls = when (themeId) 
         polaroidInk = Color(0xFF1C2C22),
         tapeBase = Color(0xFFE1D5B3),
         botanicalAccent = Color(0xFF3E7F5B),
+        woodBase = Color(0xFFCDB492),
+        woodGrain = Color(0xFF9E815D),
         isLight = true,
     )
 }

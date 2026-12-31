@@ -49,6 +49,8 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -126,7 +128,7 @@ fun HausmeisterScreen(
     onImportScreenshot: suspend (Uri) -> String?,
     onUpdateNote: (id: Long, text: String) -> Unit,
     onDeleteNote: (Long) -> Unit,
-    onClearAll: () -> Unit,
+    onClearAll: (clearNotes: Boolean, clearScreenshots: Boolean, clearTroubles: Boolean) -> Unit,
     onPrepareZipFile: () -> File,
     onNotice: (String) -> Unit,
     onBack: () -> Unit,
@@ -268,7 +270,7 @@ fun HausmeisterScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (entries.isNotEmpty()) {
+            if (entries.isNotEmpty() || troublesCount > 0) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Leeren",
@@ -593,14 +595,39 @@ fun HausmeisterScreen(
     }
 
     if (confirmClear) {
-        ForestDialog(onDismiss = { confirmClear = false }, title = "Alle Notizen löschen?") {
+        val screenshotCount = remember(entries) { entries.sumOf { it.attachments.size } }
+        var clearNotes by remember { mutableStateOf(true) }
+        var clearScreenshots by remember { mutableStateOf(true) }
+        var clearTroubles by remember { mutableStateOf(true) }
+        val canClear = clearNotes || clearScreenshots || clearTroubles
+
+        ForestDialog(onDismiss = { confirmClear = false }, title = "Hausmeister leeren?") {
             Text(
-                text = "Damit werden alle gespeicherten Hausmeister-Notizen und angehängten Screenshots entfernt.",
+                text = "Wähle aus, was gelöscht werden soll:",
                 color = Sage,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
+            HausmeisterClearOptionRow(
+                label = "Notizen",
+                countLabel = "${entries.size}",
+                checked = clearNotes,
+                onCheckedChange = { clearNotes = it },
+            )
+            HausmeisterClearOptionRow(
+                label = "Bilder & Screenshots",
+                countLabel = "$screenshotCount",
+                checked = clearScreenshots,
+                onCheckedChange = { clearScreenshots = it },
+            )
+            HausmeisterClearOptionRow(
+                label = "Troubles-Log",
+                countLabel = "$troublesCount",
+                checked = clearTroubles,
+                onCheckedChange = { clearTroubles = it },
+            )
+            Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton(
                     text = "Behalten",
@@ -611,8 +638,9 @@ fun HausmeisterScreen(
                     text = "Leeren",
                     onClick = {
                         confirmClear = false
-                        onClearAll()
+                        onClearAll(clearNotes, clearScreenshots, clearTroubles)
                     },
+                    enabled = canClear,
                     modifier = Modifier.weight(1f),
                     filled = false,
                     contentColor = Danger,
@@ -1054,5 +1082,46 @@ private fun HausmeisterReportPreviewDialog(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HausmeisterClearOptionRow(
+    label: String,
+    countLabel: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = CheckboxDefaults.colors(
+                checkedColor = Gold,
+                uncheckedColor = Sage,
+                checkmarkColor = ForestBg,
+            ),
+        )
+        Text(
+            text = label,
+            color = Cream,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = countLabel,
+            color = SageDim,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(end = 8.dp),
+        )
     }
 }

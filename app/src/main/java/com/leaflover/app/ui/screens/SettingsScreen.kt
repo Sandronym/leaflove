@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,10 +38,13 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -71,6 +76,8 @@ import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SettingsRow
+import com.leaflover.app.ui.components.SwipePhysicsConfig
+import com.leaflover.app.ui.components.rememberLeafPagerFlingBehavior
 import com.leaflover.app.ui.openExternalUrl
 import com.leaflover.app.ui.theme.AppThemeId
 import com.leaflover.app.ui.theme.Cream
@@ -81,11 +88,14 @@ import com.leaflover.app.ui.theme.ForestBgDeep
 import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.ForestDivider
 import com.leaflover.app.ui.theme.ForestSurface
+import com.leaflover.app.ui.theme.GlassIntensity
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
+import com.leaflover.app.ui.theme.leafGlass
+import kotlin.math.roundToInt
 
 private const val GOOGLE_AI_STUDIO_URL = "https://aistudio.google.com/apikey"
 
@@ -97,6 +107,8 @@ fun SettingsScreen(
     messageCount: Int,
     hideSensitiveSettings: Boolean,
     onSelectTheme: (String) -> Unit,
+    onUpdateSwipePhysics: (SwipePhysicsConfig) -> Unit = {},
+    onLockSwipePhysics: () -> Unit = {},
     onSelectWateringDays: (Set<Int>) -> Unit,
     onAiEnabledChange: (Boolean) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
@@ -111,6 +123,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val activeTheme = remember(settings.themeKey) { AppThemeId.fromKey(settings.themeKey) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showSwipePhysicsDialog by remember { mutableStateOf(false) }
     var showWateringDaysDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -188,6 +201,20 @@ fun SettingsScreen(
                     onClick = { showThemeDialog = true },
                 ) {
                     Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
+                }
+                if (!settings.swipePhysicsLocked) {
+                    HorizontalDivider(
+                        color = ForestDivider,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    SettingsRow(
+                        icon = Icons.Outlined.Tune,
+                        title = "Wisch-Physik (Tabs & Pflanzen)",
+                        subtitle = "Härte ${(settings.swipePhysics.hardness * 100).roundToInt()}% · Tempo ${(settings.swipePhysics.acceleration * 100).roundToInt()}% · Bremse ${(settings.swipePhysics.deceleration * 100).roundToInt()}%",
+                        onClick = { showSwipePhysicsDialog = true },
+                    ) {
+                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
+                    }
                 }
                 HorizontalDivider(
                     color = ForestDivider,
@@ -464,6 +491,18 @@ fun SettingsScreen(
         }
     }
 
+    if (showSwipePhysicsDialog && !settings.swipePhysicsLocked) {
+        SwipePhysicsDialog(
+            physics = settings.swipePhysics,
+            onChange = onUpdateSwipePhysics,
+            onFreezeAndHide = {
+                showSwipePhysicsDialog = false
+                onLockSwipePhysics()
+            },
+            onDismiss = { showSwipePhysicsDialog = false },
+        )
+    }
+
     if (showWateringDaysDialog) {
         var draftDays by remember(settings.preferredWateringDays) { mutableStateOf(settings.preferredWateringDays) }
         ForestDialog(onDismiss = { showWateringDaysDialog = false }, title = "Feste Gießtage") {
@@ -737,6 +776,153 @@ private fun KnowledgeRow(
             fontSize = 13.sp,
             lineHeight = 18.sp,
             modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun SwipePhysicsDialog(
+    physics: SwipePhysicsConfig,
+    onChange: (SwipePhysicsConfig) -> Unit,
+    onFreezeAndHide: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val previewPager = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    val previewFling = rememberLeafPagerFlingBehavior(previewPager, physics)
+    val previewLabels = remember { listOf("Links testen ←", "Hier wischen ↔", "→ Rechts testen") }
+
+    ForestDialog(onDismiss = onDismiss, title = "Wisch-Physik") {
+        Text(
+            text = "Steuert das Wischgefühl beim Wechseln zwischen den Haupt-Tabs und beim Side-Slide zwischen deinen Pflanzen.",
+            color = Sage,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        // Live swipe sandbox directly inside the dialog to feel changes immediately!
+        HorizontalPager(
+            state = previewPager,
+            flingBehavior = previewFling,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp),
+            pageSpacing = 10.dp,
+        ) { page ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .leafGlass(
+                        shape = RoundedCornerShape(16.dp),
+                        intensity = GlassIntensity.CARD,
+                        accentOverride = if (page == 1) Gold else null,
+                        borderWidth = 1.dp,
+                        topRimGlow = true,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = previewLabels[page],
+                    color = Cream,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SwipePhysicsSliderRow(
+            title = "Härte (Einrasten)",
+            hint = "Niedrig = kippt leicht um · Hoch = fester Widerstand",
+            value = physics.hardness,
+            onValueChange = { onChange(physics.copy(hardness = it)) },
+        )
+        Spacer(Modifier.height(10.dp))
+        SwipePhysicsSliderRow(
+            title = "Beschleunigung",
+            hint = "Sanftes Gleiten bis blitzschneller Zug",
+            value = physics.acceleration,
+            onValueChange = { onChange(physics.copy(acceleration = it)) },
+        )
+        Spacer(Modifier.height(10.dp))
+        SwipePhysicsSliderRow(
+            title = "Entschleunigung (Bremse)",
+            hint = "Weich federnd bis direktes, hartes Abbremsen",
+            value = physics.deceleration,
+            onValueChange = { onChange(physics.copy(deceleration = it)) },
+        )
+        Spacer(Modifier.height(14.dp))
+        PillButton(
+            text = "Einfrieren & Regler ausblenden",
+            onClick = onFreezeAndHide,
+            filled = false,
+            contentColor = GoldBright,
+            borderColor = Gold.copy(alpha = 0.72f),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PillButton(
+                text = "Standard",
+                onClick = { onChange(SwipePhysicsConfig.Default) },
+                filled = false,
+                contentColor = Sage,
+                borderColor = ForestCardBorder,
+                modifier = Modifier.weight(1f),
+            )
+            PillButton(
+                text = "Fertig",
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwipePhysicsSliderRow(
+    title: String,
+    hint: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                color = Cream,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${(value * 100).roundToInt()}%",
+                color = GoldBright,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Text(
+            text = hint,
+            color = SageDim,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+        )
+        Slider(
+            value = value.coerceIn(0f, 1f),
+            onValueChange = onValueChange,
+            valueRange = 0f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = Gold,
+                activeTrackColor = Gold,
+                inactiveTrackColor = ForestCardBorder,
+            ),
         )
     }
 }

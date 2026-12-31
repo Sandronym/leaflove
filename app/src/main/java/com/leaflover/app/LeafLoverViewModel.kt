@@ -1627,10 +1627,29 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun clearHausmeisterNotes() {
+    fun clearHausmeisterNotes(
+        clearNotes: Boolean = true,
+        clearScreenshots: Boolean = true,
+        clearTroubles: Boolean = true,
+    ) {
+        if (!clearNotes && !clearScreenshots && !clearTroubles) return
         viewModelScope.launch {
-            runCatching { hausmeisterStore.clearAll() }
-                .onSuccess { eventChannel.trySend("Hausmeister-Notizen geleert.") }
+            runCatching {
+                hausmeisterStore.clearSelective(
+                    clearNotes = clearNotes,
+                    clearScreenshots = clearScreenshots,
+                )
+                if (clearTroubles) {
+                    troublesStore.clearAll()
+                }
+            }.onSuccess {
+                val cleared = buildList {
+                    if (clearNotes) add("Notizen")
+                    if (clearScreenshots) add("Bilder")
+                    if (clearTroubles) add("Troubles")
+                }.joinToString(", ")
+                eventChannel.trySend("Geleert: $cleared.")
+            }
         }
     }
 
@@ -1682,6 +1701,18 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     fun setPreferredShopKey(value: String) = settingsStore.setPreferredShopKey(value)
 
     fun setThemeKey(value: String) = settingsStore.setThemeKey(value)
+
+    fun setSwipePhysics(physics: com.leaflover.app.ui.components.SwipePhysicsConfig) =
+        settingsStore.setSwipePhysics(physics)
+
+    fun setSwipePhysicsLocked(locked: Boolean) {
+        settingsStore.setSwipePhysicsLocked(locked)
+        if (locked) {
+            eventChannel.trySend("Wisch-Physik eingefroren – Regler ausgeblendet.")
+        } else {
+            eventChannel.trySend("Wisch-Physik-Regler in Einstellungen wieder sichtbar.")
+        }
+    }
 
     fun setHausmeisterRepliesEnabled(value: Boolean) = settingsStore.setHausmeisterRepliesEnabled(value)
 

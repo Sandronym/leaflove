@@ -193,14 +193,11 @@ fun WateringPlanScreen(
         Box(Modifier.fillMaxSize().weight(1f)) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 148.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 148.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "task-summary-bar") {
                     TaskBoardHeaderBar(
-                        showingToday = showingToday,
-                        date = selectedDate,
-                        today = today,
                         openTaskCount = dueTasksCount,
                         preferredWateringDays = preferredWateringDays,
                         onSelectWateringDays = onSelectWateringDays,
@@ -307,19 +304,10 @@ fun WateringPlanScreen(
 
 @Composable
 private fun TaskBoardHeaderBar(
-    showingToday: Boolean,
-    date: LocalDate,
-    today: LocalDate,
     openTaskCount: Int,
     preferredWateringDays: Set<Int>,
     onSelectWateringDays: (Set<Int>) -> Unit,
 ) {
-    val formatter = remember { DateTimeFormatter.ofPattern("EE, d. MMM", Locale.GERMAN) }
-    val dayTitle = when {
-        showingToday -> "AUFGABEN HEUTE"
-        date == today.plusDays(1) -> "MORGEN · ${date.format(formatter).uppercase(Locale.GERMAN)}"
-        else -> date.format(formatter).uppercase(Locale.GERMAN)
-    }
     val weekdayLabels = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
     val shape = RoundedCornerShape(14.dp)
     Column(
@@ -331,83 +319,64 @@ private fun TaskBoardHeaderBar(
                 borderWidth = 1.dp,
                 topRimGlow = true,
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = dayTitle,
-                color = Cream,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.6.sp,
+                text = "Gießtage",
+                color = Sage,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp,
                 modifier = Modifier.weight(1f),
             )
             if (openTaskCount > 0) {
                 Text(
-                    text = "$openTaskCount ${if (openTaskCount == 1) "Aufgabe" else "Aufgaben"} fällig",
+                    text = "$openTaskCount fällig",
                     color = GoldBright,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "Gießtage",
-            color = Sage,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.3.sp,
-        )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(5.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             weekdayLabels.forEachIndexed { index, label ->
                 val dayNumber = index + 1
                 val selected = dayNumber in preferredWateringDays
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(26.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) Gold else Color.Transparent)
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) Gold else ForestCardBorder,
-                                shape = RoundedCornerShape(8.dp),
-                            )
-                            .clickable {
-                                val next = if (selected) {
-                                    preferredWateringDays - dayNumber
-                                } else {
-                                    preferredWateringDays + dayNumber
-                                }
-                                onSelectWateringDays(next)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) OnGold else SageDim),
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (selected) Gold else Color.Transparent)
+                        .border(
+                            width = 1.dp,
+                            color = if (selected) Gold else ForestCardBorder,
+                            shape = RoundedCornerShape(9.dp),
                         )
-                    }
-                    Spacer(Modifier.height(3.dp))
+                        .clickable {
+                            val next = if (selected) {
+                                preferredWateringDays - dayNumber
+                            } else {
+                                preferredWateringDays + dayNumber
+                            }
+                            onSelectWateringDays(next)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
                         text = label,
-                        color = if (selected) GoldBright else Sage,
-                        fontSize = 9.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) OnGold else Cream.copy(alpha = 0.88f),
+                        fontSize = 11.5.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
                     )
                 }
             }
@@ -542,7 +511,7 @@ private fun CalendarDayStrip(
         )
     }
 
-    Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))

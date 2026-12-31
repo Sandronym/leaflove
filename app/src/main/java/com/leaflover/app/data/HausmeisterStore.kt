@@ -142,12 +142,25 @@ class HausmeisterStore(
     }
 
     suspend fun clearAll() {
+        clearSelective(clearNotes = true, clearScreenshots = true)
+    }
+
+    suspend fun clearSelective(clearNotes: Boolean, clearScreenshots: Boolean) {
+        if (!clearNotes && !clearScreenshots) return
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                _entries.value.flatMap { it.attachments }.forEach { path -> runCatching { File(path).delete() } }
-                screenshotsDir.listFiles()?.forEach { runCatching { it.delete() } }
-                persistSync(emptyList())
-                _entries.value = emptyList()
+                ensureLoadedLocked()
+                if (clearScreenshots) {
+                    _entries.value.flatMap { it.attachments }.forEach { path -> runCatching { File(path).delete() } }
+                    screenshotsDir.listFiles()?.forEach { runCatching { it.delete() } }
+                }
+                val updated = when {
+                    clearNotes -> emptyList()
+                    clearScreenshots -> _entries.value.map { it.copy(attachments = emptyList()) }
+                    else -> _entries.value
+                }
+                persistSync(updated)
+                _entries.value = updated
             }
         }
     }

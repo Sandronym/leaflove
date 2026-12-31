@@ -124,6 +124,7 @@ import com.leaflover.app.ui.components.MarketSearchDialog
 import com.leaflover.app.ui.components.NewEntryDialog
 import com.leaflover.app.ui.components.RemindersDialog
 import com.leaflover.app.ui.components.SharedMainHeader
+import com.leaflover.app.ui.components.rememberLeafPagerFlingBehavior
 import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.findActivity
 import com.leaflover.app.ui.openExternalUrl
@@ -264,6 +265,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
             initialPage = selectedTab.ordinal,
             pageCount = { tabs.size },
         )
+        val mainPagerFling = rememberLeafPagerFlingBehavior(pagerState, uiState.settings.swipePhysics)
         val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
         var wasDragged by remember { mutableStateOf(false) }
         var programmaticTarget by remember { mutableStateOf<Int?>(null) }
@@ -298,7 +300,10 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
             programmaticTarget = tab.ordinal
             pagerScope.launch {
                 if (pagerState.currentPage != tab.ordinal) {
-                    pagerState.animateScrollToPage(tab.ordinal)
+                    pagerState.animateScrollToPage(
+                        page = tab.ordinal,
+                        animationSpec = uiState.settings.swipePhysics.snapSpringSpec(),
+                    )
                 } else {
                     programmaticTarget = null
                 }
@@ -555,6 +560,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 messageCount = messages.size,
                                 hideSensitiveSettings = backroomConfig.hideApiKeyInUserSettings,
                                 onSelectTheme = viewModel::setThemeKey,
+                                onUpdateSwipePhysics = viewModel::setSwipePhysics,
+                                onLockSwipePhysics = { viewModel.setSwipePhysicsLocked(true) },
                                 onSelectWateringDays = viewModel::setPreferredWateringDays,
                                 onAiEnabledChange = viewModel::setAiEnabled,
                                 onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
@@ -660,6 +667,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 allPlants = uiState.plants,
                                 todayEpochDay = uiState.todayEpochDay,
                                 preferredWateringDays = uiState.settings.preferredWateringDays,
+                                swipePhysics = uiState.settings.swipePhysics,
                                 onBack = { detailPlantId = null },
                                 onOpenBackroom = { showBackroomLogin = true },
                                 onOpenPlant = { targetId -> detailPlantId = targetId },
@@ -693,6 +701,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 ) {
                                     HorizontalPager(
                                         state = pagerState,
+                                        flingBehavior = mainPagerFling,
                                         beyondViewportPageCount = 1,
                                         modifier = Modifier.fillMaxSize(),
                                         key = { tabs[it].name },
@@ -1086,7 +1095,7 @@ private fun MainTabFloatingOverlay(
             FloatingRoundButton(
                 icon = Icons.Outlined.Add,
                 contentDescription = if (selectedTab == MainTab.PLANNER) "Neuer Eintrag" else "Pflanze hinzufügen",
-                filled = true,
+                filled = false,
                 enabled = showPlus,
                 onClick = {
                     when (selectedTab) {
@@ -1104,20 +1113,22 @@ private fun MainTabFloatingOverlay(
                     },
             )
 
-            // Stationary morphing bottom button ALWAYS matching the exact floating Lupe look
-            // (ForestSurfaceHigh + Gold border + Gold icon) across all 4 tabs including Send!
+            // Stationary morphing bottom button matching the unified frosted glass style of the
+            // Handwerker & "+" buttons across all 4 tabs including Send!
             val bottomEnabled = selectedTab != MainTab.DOC || docCanSend
-            val bottomBg = ForestSurfaceHigh
-            val bottomBorder = Gold.copy(alpha = if (bottomEnabled) 0.65f else 0.55f)
-            val bottomTint = if (bottomEnabled) Gold else Gold.copy(alpha = 0.62f)
+            val bottomTint = if (bottomEnabled) Gold else Gold.copy(alpha = 0.55f)
 
             Box(
                 modifier = Modifier
                     .shadow(6.dp, CircleShape)
                     .size(48.dp)
-                    .clip(CircleShape)
-                    .background(bottomBg, CircleShape)
-                    .border(1.dp, bottomBorder, CircleShape)
+                    .leafGlass(
+                        shape = CircleShape,
+                        intensity = GlassIntensity.PILL,
+                        accentOverride = Gold,
+                        borderWidth = 1.dp,
+                        topRimGlow = false,
+                    )
                     .clickable(enabled = bottomEnabled) {
                         when (selectedTab) {
                             MainTab.FAMILY -> onOpenPlantSearch()

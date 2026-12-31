@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,17 +47,23 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -76,8 +84,11 @@ import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.MainTab
 import com.leaflover.app.ui.components.PlantPolaroid
+import com.leaflover.app.ui.components.SeamlessWoodBackboard
 import com.leaflover.app.ui.components.SharedMainHeader
+import com.leaflover.app.ui.components.SwipePhysicsConfig
 import com.leaflover.app.ui.components.WateringCanIcon
+import com.leaflover.app.ui.components.rememberLeafPagerFlingBehavior
 import com.leaflover.app.ui.theme.ChipGreenBg
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
@@ -91,6 +102,7 @@ import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
 import com.leaflover.app.ui.theme.leafGlass
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -99,6 +111,7 @@ fun PlantDetailScreen(
     allPlants: List<PlantEntity>,
     todayEpochDay: Long,
     preferredWateringDays: Set<Int>,
+    swipePhysics: SwipePhysicsConfig = SwipePhysicsConfig.Default,
     onBack: () -> Unit,
     onOpenBackroom: () -> Unit = {},
     onOpenPlant: (Long) -> Unit,
@@ -109,24 +122,47 @@ fun PlantDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var careExpanded by rememberSaveable(plant.id) { mutableStateOf(false) }
+    val pagerScope = rememberCoroutineScope()
     // Non-state ref: updated on layout/scroll without triggering Compose recompositions.
     val waterButtonBounds = remember { object { var rect: Rect = Rect.Zero } }
     val hasPreferredDays = preferredWateringDays.isNotEmpty()
 
-    val shareLineage: () -> Unit = {
-        val shareText = LineageCodec.encodeShareText(plant, allPlants)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "LeafLover Stammbaum: ${plant.nickname}")
-            putExtra(Intent.EXTRA_TEXT, shareText)
-        }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "Stammbaum teilen"))
-        }.onFailure {
-            onNotice("Teilen ist auf diesem Gerät nicht verfügbar.")
+    val orderedPlants = remember(allPlants, plant) {
+        if (allPlants.any { it.id == plant.id }) allPlants else listOf(plant) + allPlants
+    }
+    val selectedIndex = remember(orderedPlants, plant.id) {
+        orderedPlants.indexOfFirst { it.id == plant.id }.coerceAtLeast(0)
+    }
+    val pagerState = rememberPagerState(
+        initialPage = selectedIndex,
+        pageCount = { orderedPlants.size },
+    )
+    val pagerFling = rememberLeafPagerFlingBehavior(pagerState, swipePhysics)
+
+    // Sync external plant changes (e.g. tapping a mother/child plant in Lineage) into smooth side-slide.
+    LaunchedEffect(selectedIndex) {
+        if (pagerState.currentPage != selectedIndex && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(
+                page = selectedIndex,
+                animationSpec = swipePhysics.snapSpringSpec(),
+            )
         }
     }
+
+    // Sync finished swipes back to the active detailPlantId so Back, Edit, Chat & Watering stay aligned.
+    LaunchedEffect(pagerState, orderedPlants) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val settledPlant = orderedPlants.getOrNull(page)
+            if (settledPlant != null && settledPlant.id != plant.id) {
+                onOpenPlant(settledPlant.id)
+            }
+        }
+    }
+
+    val currentPlant = orderedPlants.getOrNull(pagerState.currentPage) ?: plant
+    // Per-page vertical scroll offsets so the continuous wood backboard scrolls vertically
+    // in lockstep with whichever plant page is currently active (read only in graphicsLayer!).
+    val pageScrollStates = remember { mutableStateMapOf<Long, androidx.compose.foundation.ScrollState>() }
 
     Column(
         modifier = modifier
@@ -146,106 +182,68 @@ fun PlantDetailScreen(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            Column(
+            // Full-width seamless 2×-screen-width wooden backboard gliding continuously across
+            // plant side-slides and scrolling vertically with the active page's Polaroid.
+            SeamlessWoodBackboard(
+                scrollPagesProvider = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(bottom = 132.dp),
-            ) {
-                // Botanical Glass Stage featuring the plant's large size-agnostic Polaroid portrait
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .leafGlass(
-                            shape = RoundedCornerShape(26.dp),
-                            intensity = GlassIntensity.SUBTLE,
-                            borderWidth = 1.dp,
-                            topRimGlow = true,
-                        )
-                        .padding(vertical = 18.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PlantPolaroid(
-                        imageRes = plant.heroImageRes,
-                        caption = plant.nickname,
-                        seed = plant.id,
-                        paperWidth = 196.dp,
-                        showCaption = true,
-                        showTape = true,
-                    )
-                }
+                    .fillMaxWidth()
+                    .height(344.dp)
+                    .graphicsLayer {
+                        val activeId = orderedPlants.getOrNull(pagerState.currentPage)?.id
+                        val scrollY = activeId?.let { pageScrollStates[it]?.value } ?: 0
+                        translationY = -scrollY.toFloat()
+                    },
+            )
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 16.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = plant.nickname,
-                            color = Cream,
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 36.sp,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        CircleIconButton(
-                            icon = Icons.Outlined.Edit,
-                            onClick = onEdit,
-                            contentDescription = "${plant.nickname} bearbeiten",
-                            size = 38.dp,
-                            iconSize = 18.dp,
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "${speciesLabel(plant.scientificName, plant.germanName)} · ${plant.room}",
-                        modifier = Modifier.clickable(onClick = onEdit),
-                        color = Gold,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        lineHeight = 22.sp,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        maxLines = 2,
-                    ) {
-                        DetailFactChip(Icons.Outlined.WaterDrop, "${plant.waterAmountMl} ml")
-                        DetailFactChip(
-                            Icons.Outlined.CalendarMonth,
-                            WateringSchedule.intervalChipLabel(plant.waterIntervalDays, hasPreferredDays),
-                        )
-                        DetailFactChip(
-                            Icons.Outlined.LocalFlorist,
-                            listOfNotNull(plant.potType, plant.potSizeCm?.let { "$it cm" }).joinToString(" · "),
-                        )
-                        leafLabel(plant)?.let { DetailFactChip(Icons.Outlined.Spa, it) }
-                        DetailFactChip(
-                            Icons.Outlined.Pets,
-                            if (plant.toxicToPets) "giftig (Tiere)" else "tierfreundlich",
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    CareDetailsCard(
-                        plant = plant,
-                        hasPreferredDays = hasPreferredDays,
-                        expanded = careExpanded,
-                        onToggle = { careExpanded = !careExpanded },
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    LineageCard(
-                        plant = plant,
-                        allPlants = allPlants,
-                        onOpenPlant = onOpenPlant,
-                        onShare = shareLineage,
-                    )
-                }
+            HorizontalPager(
+                state = pagerState,
+                flingBehavior = pagerFling,
+                beyondViewportPageCount = 1,
+                key = { orderedPlants[it].id },
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val pagePlant = orderedPlants[page]
+                val pageScrollState = rememberScrollState()
+                pageScrollStates[pagePlant.id] = pageScrollState
+
+                PlantDetailPageContent(
+                    plant = pagePlant,
+                    scrollState = pageScrollState,
+                    pageIndex = page,
+                    totalPages = orderedPlants.size,
+                    allPlants = allPlants,
+                    hasPreferredDays = hasPreferredDays,
+                    onJumpToPlant = { targetId ->
+                        val targetIdx = orderedPlants.indexOfFirst { it.id == targetId }
+                        if (targetIdx >= 0) {
+                            pagerScope.launch {
+                                pagerState.animateScrollToPage(
+                                    page = targetIdx,
+                                    animationSpec = swipePhysics.snapSpringSpec(),
+                                )
+                            }
+                        }
+                        onOpenPlant(targetId)
+                    },
+                    onShareLineage = {
+                        val shareText = LineageCodec.encodeShareText(pagePlant, allPlants)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "LeafLover Stammbaum: ${pagePlant.nickname}")
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        runCatching {
+                            context.startActivity(Intent.createChooser(intent, "Stammbaum teilen"))
+                        }.onFailure {
+                            onNotice("Teilen ist auf diesem Gerät nicht verfügbar.")
+                        }
+                    },
+                    onEdit = {
+                        if (pagePlant.id != plant.id) onOpenPlant(pagePlant.id)
+                        onEdit()
+                    },
+                )
             }
 
             // Bottom-right floating action stack:
@@ -261,18 +259,180 @@ fun PlantDetailScreen(
                 FloatingHausmeisterButton()
                 FloatingRoundButton(
                     icon = WateringCanIcon,
-                    contentDescription = "${plant.nickname} gießen",
-                    onClick = { onOpenWaterPicker(plant, waterButtonBounds.rect) },
+                    contentDescription = "${currentPlant.nickname} gießen",
+                    onClick = { onOpenWaterPicker(currentPlant, waterButtonBounds.rect) },
                     filled = true,
                     modifier = Modifier.onGloballyPositioned { coords -> waterButtonBounds.rect = coords.boundsInRoot() },
                 )
                 FloatingRoundButton(
                     icon = Icons.Outlined.ChatBubbleOutline,
-                    contentDescription = "Mit ${plant.nickname} chatten",
-                    onClick = onOpenChat,
+                    contentDescription = "Mit ${currentPlant.nickname} chatten",
+                    onClick = {
+                        if (currentPlant.id != plant.id) onOpenPlant(currentPlant.id)
+                        onOpenChat()
+                    },
                     filled = false,
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlantDetailPageContent(
+    plant: PlantEntity,
+    scrollState: androidx.compose.foundation.ScrollState,
+    pageIndex: Int,
+    totalPages: Int,
+    allPlants: List<PlantEntity>,
+    hasPreferredDays: Boolean,
+    onJumpToPlant: (Long) -> Unit,
+    onShareLineage: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    var careExpanded by rememberSaveable(plant.id) { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .navigationBarsPadding()
+            .padding(bottom = 132.dp),
+    ) {
+        // Larger Polaroid pinned directly onto the full-width seamless wooden backboard (no frame behind it!)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(344.dp)
+                .padding(top = 10.dp, bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            PlantPolaroid(
+                imageRes = plant.heroImageRes,
+                caption = plant.nickname,
+                seed = plant.id,
+                paperWidth = 224.dp,
+                showCaption = true,
+                showTape = true,
+            )
+            if (totalPages > 1) {
+                Spacer(Modifier.height(6.dp))
+                PlantSlideIndicator(
+                    currentIndex = pageIndex,
+                    totalCount = totalPages,
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(top = 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = plant.nickname,
+                    color = Cream,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 36.sp,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(10.dp))
+                CircleIconButton(
+                    icon = Icons.Outlined.Edit,
+                    onClick = onEdit,
+                    contentDescription = "${plant.nickname} bearbeiten",
+                    size = 38.dp,
+                    iconSize = 18.dp,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${speciesLabel(plant.scientificName, plant.germanName)} · ${plant.room}",
+                modifier = Modifier.clickable(onClick = onEdit),
+                color = Gold,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 22.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                maxLines = 2,
+            ) {
+                DetailFactChip(Icons.Outlined.WaterDrop, "${plant.waterAmountMl} ml")
+                DetailFactChip(
+                    Icons.Outlined.CalendarMonth,
+                    WateringSchedule.intervalChipLabel(plant.waterIntervalDays, hasPreferredDays),
+                )
+                DetailFactChip(
+                    Icons.Outlined.LocalFlorist,
+                    listOfNotNull(plant.potType, plant.potSizeCm?.let { "$it cm" }).joinToString(" · "),
+                )
+                leafLabel(plant)?.let { DetailFactChip(Icons.Outlined.Spa, it) }
+                DetailFactChip(
+                    Icons.Outlined.Pets,
+                    if (plant.toxicToPets) "giftig (Tiere)" else "tierfreundlich",
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            CareDetailsCard(
+                plant = plant,
+                hasPreferredDays = hasPreferredDays,
+                expanded = careExpanded,
+                onToggle = { careExpanded = !careExpanded },
+            )
+            Spacer(Modifier.height(14.dp))
+            LineageCard(
+                plant = plant,
+                allPlants = allPlants,
+                onOpenPlant = onJumpToPlant,
+                onShare = onShareLineage,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlantSlideIndicator(
+    currentIndex: Int,
+    totalCount: Int,
+) {
+    Row(
+        modifier = Modifier
+            .leafGlass(
+                shape = RoundedCornerShape(50),
+                intensity = GlassIntensity.PILL,
+                borderWidth = 0.7.dp,
+                topRimGlow = false,
+            )
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (totalCount <= 8) {
+            for (i in 0 until totalCount) {
+                val active = i == currentIndex
+                Box(
+                    modifier = Modifier
+                        .height(5.dp)
+                        .width(if (active) 16.dp else 5.dp)
+                        .clip(CircleShape)
+                        .background(if (active) Gold else SageDim.copy(alpha = 0.55f)),
+                )
+            }
+        } else {
+            Text(
+                text = "‹ ${currentIndex + 1} / $totalCount ›",
+                color = Sage,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
     }
 }

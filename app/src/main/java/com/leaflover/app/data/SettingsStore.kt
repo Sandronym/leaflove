@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.leaflover.app.domain.ALL_SHOPS_KEY
 import com.leaflover.app.domain.WateringSchedule
+import com.leaflover.app.ui.components.SwipePhysicsConfig
 import com.leaflover.app.ui.theme.AppThemeId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,10 @@ data class AppSettings(
     val preferredWateringDays: Set<Int> = emptySet(),
     /** Optional friendly UI-only caretaker replies in Hausmeister chat (never exported to .zip). */
     val hausmeisterRepliesEnabled: Boolean = true,
+    /** Tunable swipe physics (hardness, acceleration, deceleration) for main tabs & plant side-slide. */
+    val swipePhysics: SwipePhysicsConfig = SwipePhysicsConfig.Default,
+    /** Once frozen by the user, keeps the calibrated swipe physics while hiding the slider in Settings. */
+    val swipePhysicsLocked: Boolean = false,
 ) {
     val hasGeminiKey: Boolean
         get() = geminiApiKey.isNotBlank()
@@ -53,6 +58,12 @@ class SettingsStore(context: Context) {
         themeKey = AppThemeId.fromKey(prefs.getString(KEY_THEME, AppThemeId.BOTANICAL_FOREST.key)).key,
         preferredWateringDays = WateringSchedule.decodeDays(prefs.getString(KEY_WATERING_DAYS, "")),
         hausmeisterRepliesEnabled = prefs.getBoolean(KEY_HAUSMEISTER_REPLIES, true),
+        swipePhysics = SwipePhysicsConfig(
+            hardness = prefs.getFloat(KEY_SWIPE_HARDNESS, SwipePhysicsConfig.DEFAULT_VALUE),
+            acceleration = prefs.getFloat(KEY_SWIPE_ACCELERATION, SwipePhysicsConfig.DEFAULT_VALUE),
+            deceleration = prefs.getFloat(KEY_SWIPE_DECELERATION, SwipePhysicsConfig.DEFAULT_DECELERATION),
+        ).normalized(),
+        swipePhysicsLocked = prefs.getBoolean(KEY_SWIPE_LOCKED, false),
     )
 
     fun setAiEnabled(value: Boolean) {
@@ -127,6 +138,21 @@ class SettingsStore(context: Context) {
         _settings.value = _settings.value.copy(hausmeisterRepliesEnabled = value)
     }
 
+    fun setSwipePhysics(physics: SwipePhysicsConfig) {
+        val clean = physics.normalized()
+        prefs.edit()
+            .putFloat(KEY_SWIPE_HARDNESS, clean.hardness)
+            .putFloat(KEY_SWIPE_ACCELERATION, clean.acceleration)
+            .putFloat(KEY_SWIPE_DECELERATION, clean.deceleration)
+            .apply()
+        _settings.value = _settings.value.copy(swipePhysics = clean)
+    }
+
+    fun setSwipePhysicsLocked(locked: Boolean) {
+        prefs.edit().putBoolean(KEY_SWIPE_LOCKED, locked).apply()
+        _settings.value = _settings.value.copy(swipePhysicsLocked = locked)
+    }
+
     companion object {
         const val PREFS = "leavelover_settings"
         private const val KEY_AI_ENABLED = "ai_enabled"
@@ -141,5 +167,9 @@ class SettingsStore(context: Context) {
         private const val KEY_THEME = "theme_key"
         private const val KEY_WATERING_DAYS = "preferred_watering_days"
         private const val KEY_HAUSMEISTER_REPLIES = "hausmeister_replies_enabled"
+        private const val KEY_SWIPE_HARDNESS = "swipe_hardness"
+        private const val KEY_SWIPE_ACCELERATION = "swipe_acceleration"
+        private const val KEY_SWIPE_DECELERATION = "swipe_deceleration"
+        private const val KEY_SWIPE_LOCKED = "swipe_physics_locked"
     }
 }
