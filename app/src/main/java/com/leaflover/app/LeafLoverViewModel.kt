@@ -95,6 +95,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
@@ -110,6 +111,15 @@ data class ScraperUiState(
     val running: Boolean = false,
     val status: String = "Bereit",
     val lastLogs: List<String> = emptyList(),
+)
+
+data class PendingPlantChatRetry(
+    val plantId: Long,
+    val plantName: String,
+    val text: String,
+    val photoPath: String?,
+    val error: String,
+    val missingKey: Boolean = false,
 )
 
 data class LeafLoverUiState(
@@ -160,12 +170,16 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     private val _plantChatThinkingId = MutableStateFlow<Long?>(null)
     val plantChatThinkingId: StateFlow<Long?> = _plantChatThinkingId.asStateFlow()
 
+    private val _pendingPlantRetry = MutableStateFlow<PendingPlantChatRetry?>(null)
+    val pendingPlantRetry: StateFlow<PendingPlantChatRetry?> = _pendingPlantRetry.asStateFlow()
+
     private val _pendingPhotoPath = MutableStateFlow<String?>(null)
     val pendingPhotoPath: StateFlow<String?> = _pendingPhotoPath.asStateFlow()
 
     private val _apiConnection = MutableStateFlow(initialConnectionState(settingsStore.settings.value))
     val apiConnection: StateFlow<ApiConnectionState> = _apiConnection.asStateFlow()
     private var apiCheckJob: Job? = null
+    private var prewarmJob: Job? = null
 
     private val eventChannel = Channel<String>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
@@ -277,22 +291,70 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         eventChannel.trySend(message)
     }
 
+    /**
+     * Pre-warms Gemini DNS/TLS + live available models list AND ensures Backroom personas/rules
+     * are loaded as soon as the user opens a Plant Chat or switches to the Doc tab.
+     */
+    fun preloadChatAi() {
+        val current = prewarmJob
+        if (current?.isActive == true) return
+        prewarmJob = viewModelScope.launch(Dispatchers.IO) {
+            runCatching { backroomStore.preload() }
+            val settings = settingsStore.settings.value
+            if (!settings.aiEnabled || !settings.hasGeminiKey) return@launch
+            val health = runCatching {
+                geminiClient.prewarm(settings.geminiApiKey, settings.geminiModel)
+            }.getOrNull()
+            if (health?.ok == true && !health.model.isNullOrBlank()) {
+                settingsStore.markGeminiVerified(health.model)
+                _apiConnection.value = ApiConnectionState(
+                    checking = false,
+                    connected = true,
+                    model = health.model,
+                    message = "Verbunden · ${health.model}",
+                )
+            }
+        }
+    }
+
+    fun retryFailedPlantMessage() {
+        val pending = _pendingPlantRetry.value ?: return
+        _pendingPlantRetry.value = null
+        sendMessage(
+            rawText = pending.text,
+            plantId = pending.plantId,
+            skipInsertingUserMessage = true,
+            overridePhotoPath = pending.photoPath,
+        )
+    }
+
+    fun dismissPendingPlantRetry() {
+        _pendingPlantRetry.value = null
+    }
+
     /** Sends to PlantDoc, or to the plant itself if [plantId] is given. */
-    fun sendMessage(rawText: String, plantId: Long? = null) {
+    fun sendMessage(
+        rawText: String,
+        plantId: Long? = null,
+        skipInsertingUserMessage: Boolean = false,
+        overridePhotoPath: String? = null,
+    ) {
         val text = rawText.trim()
-        val photoPath = _pendingPhotoPath.value
+        val photoPath = overridePhotoPath ?: _pendingPhotoPath.value
         if (text.isEmpty() && photoPath == null) return
 
         val snapshot = uiState.value
         val plant = plantId?.let { id -> snapshot.plants.firstOrNull { it.id == id } }
         val isPlantChat = plant != null
-        val settings = settingsStore.settings.value
-        val brConfig = backroomStore.config.value
         val allMessages = messages.value
         val priorHistory = if (plant != null) {
             plantChatMessages(allMessages, plant)
         } else {
             docMessages(allMessages)
+        }
+
+        if (isPlantChat && _pendingPlantRetry.value?.plantId == plant?.id) {
+            _pendingPlantRetry.value = null
         }
 
         viewModelScope.launch {
@@ -305,20 +367,32 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 val chatMode = if (isPlantChat) ChatMode.CHAT else ChatMode.PLANTDOC
                 val sourceLabel = if (isPlantChat) "Pflanzen-Chat: ${plant?.nickname}" else "Doc"
 
-                val userMessage = MessageEntity(
-                    scopeType = scope.type.wire,
-                    scopeKey = scope.key,
-                    sender = MessageSender.USER,
-                    text = effectiveText,
-                    createdAtEpochMs = System.currentTimeMillis(),
-                    healthRelevant = healthRelevant,
-                    chatMode = chatMode.wire,
-                    priority = hiddenPriorityFor(effectiveText, healthRelevant),
-                    kind = if (hasPhoto) MessageKind.PHOTO_QUESTION else MessageKind.TEXT,
-                    photoKey = photoPath,
-                )
-                repository.insertMessage(userMessage)
-                _pendingPhotoPath.value = null
+                if (!skipInsertingUserMessage) {
+                    val userMessage = MessageEntity(
+                        scopeType = scope.type.wire,
+                        scopeKey = scope.key,
+                        sender = MessageSender.USER,
+                        text = effectiveText,
+                        createdAtEpochMs = System.currentTimeMillis(),
+                        healthRelevant = healthRelevant,
+                        chatMode = chatMode.wire,
+                        priority = hiddenPriorityFor(effectiveText, healthRelevant),
+                        kind = if (hasPhoto) MessageKind.PHOTO_QUESTION else MessageKind.TEXT,
+                        photoKey = photoPath,
+                    )
+                    repository.insertMessage(userMessage)
+                    _pendingPhotoPath.value = null
+                }
+
+                // Ensure Backroom personas/rules AND any in-flight chat-open Gemini prewarm finished first!
+                runCatching { backroomStore.preload() }
+                prewarmJob?.let { job ->
+                    if (job.isActive) {
+                        withTimeoutOrNull(2_500L) { job.join() }
+                    }
+                }
+                val settings = settingsStore.settings.value
+                val brConfig = backroomStore.config.value
 
                 // 1. Prompt Injection Gatekeeper (runs locally before Gemini)
                 val gateDecision = PromptGatekeeper.inspectUserInput(effectiveText, isPlantChat, plant?.nickname)
@@ -409,9 +483,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 }
 
                 if (geminiResult?.usedModel != null) {
-                    if (geminiResult.usedModel != settings.geminiModel) {
-                        settingsStore.setGeminiModel(geminiResult.usedModel)
-                    }
+                    settingsStore.markGeminiVerified(geminiResult.usedModel)
                     _apiConnection.value = ApiConnectionState(
                         checking = false,
                         connected = true,
@@ -429,10 +501,12 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         source = sourceLabel,
                         category = TroubleCategory.AI_ERROR,
                         userMessage = effectiveText,
-                        assistantReply = "(Fallback auf lokale Antwort)",
+                        assistantReply = if (isPlantChat) "(Keine generische Antwort – Retry angeboten)" else "(Fallback auf lokale Antwort)",
                         reason = geminiResult.error,
                     )
-                    eventChannel.trySend("${geminiResult.error} (lokale Antwort aktiv)")
+                    if (!isPlantChat) {
+                        eventChannel.trySend("${geminiResult.error} (lokale Antwort aktiv)")
+                    }
                 }
 
                 // 4. Apply preferred watering days if detected via Gemini or local intent
@@ -644,12 +718,26 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                     plant != null -> {
-                        delay(180)
-                        plantChatReplyFor(
-                            input = effectiveText,
-                            context = plant.toCareContext(),
-                            seasonalReminder = localSeasonal,
+                        // NEVER fall back to canned/generic scripted answers in Plant Chat!
+                        // Offer a clean 1-tap retry instead so custom plant personas stay 100% authentic.
+                        val missingKey = !settings.aiEnabled || !settings.hasGeminiKey
+                        val errMsg = when {
+                            !settings.aiEnabled -> "KI ist in den Einstellungen deaktiviert."
+                            !settings.hasGeminiKey -> "Kein Gemini API-Key hinterlegt – bitte in den Einstellungen eintragen."
+                            else -> geminiResult?.error ?: "Google Gemini war gerade nicht erreichbar."
+                        }
+                        _pendingPlantRetry.value = PendingPlantChatRetry(
+                            plantId = plant.id,
+                            plantName = plant.nickname,
+                            text = effectiveText,
+                            photoPath = photoPath,
+                            error = errMsg,
+                            missingKey = missingKey,
                         )
+                        eventChannel.trySend(
+                            if (missingKey) errMsg else "${plant.nickname} wartet auf Gemini – bitte kurz erneut senden.",
+                        )
+                        return@launch
                     }
                     else -> {
                         delay(180)

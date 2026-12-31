@@ -306,6 +306,9 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         val showingMainTabs = !backroomOpen && !hausmeisterOpen && !settingsOpen && !showAddPlant && detailPlant == null
 
         LaunchedEffect(showingMainTabs, selectedTab) {
+            if (showingMainTabs && selectedTab == MainTab.DOC) {
+                viewModel.preloadChatAi()
+            }
             if (showingMainTabs && pagerState.currentPage != selectedTab.ordinal && !isPagerDragged) {
                 programmaticTarget = selectedTab.ordinal
                 pagerState.scrollToPage(selectedTab.ordinal)
@@ -629,11 +632,16 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             val messages by viewModel.messages.collectAsStateWithLifecycle()
                             val plantChatThinkingId by viewModel.plantChatThinkingId.collectAsStateWithLifecycle()
                             val pendingPhotoPath by viewModel.pendingPhotoPath.collectAsStateWithLifecycle()
+                            val pendingPlantRetry by viewModel.pendingPlantRetry.collectAsStateWithLifecycle()
                             PlantChatScreen(
                                 plant = detailPlant,
                                 messages = messages,
                                 isThinking = plantChatThinkingId == detailPlant.id,
                                 pendingPhotoPath = pendingPhotoPath,
+                                pendingRetry = pendingPlantRetry,
+                                onPreloadAi = viewModel::preloadChatAi,
+                                onRetryPending = viewModel::retryFailedPlantMessage,
+                                onDismissRetry = viewModel::dismissPendingPlantRetry,
                                 onBack = { plantChatOpen = false },
                                 onSendMessage = { viewModel.sendMessage(it, detailPlant.id) },
                                 onAttachPhoto = viewModel::attachPhoto,

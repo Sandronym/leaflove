@@ -141,6 +141,37 @@ class GeminiApiClient(
     private val connectTimeoutMs: Int = 8_000,
     private val readTimeoutMs: Int = 35_000,
 ) {
+    @Volatile
+    private var cachedAvailableModels: List<String> = emptyList()
+
+    @Volatile
+    private var lastPrewarmAtMs: Long = 0L
+
+    /**
+     * Lightweight 0-token chat-open warmup (`GET /v1beta/models`):
+     * warms DNS + TLS session + HTTP keep-alive and caches the live available Flash models
+     * so the very first message in a Plant Chat or Doc session does not hit cold-start failures.
+     */
+    suspend fun prewarm(
+        apiKey: String,
+        preferredModel: String = AppSettings.DEFAULT_GEMINI_MODEL,
+        minIntervalMs: Long = PREWARM_COOLDOWN_MS,
+    ): GeminiHealth? {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isBlank()) return null
+        val now = System.currentTimeMillis()
+        if (cachedAvailableModels.isNotEmpty() && (now - lastPrewarmAtMs) < minIntervalMs) {
+            val selected = pickBestGeminiModel(cachedAvailableModels, preferredModel)
+                ?: preferredModel.ifBlank { AppSettings.DEFAULT_GEMINI_MODEL }
+            return GeminiHealth(ok = true, model = selected)
+        }
+        val health = verifyApiKey(cleanKey, preferredModel)
+        if (health.ok) {
+            lastPrewarmAtMs = System.currentTimeMillis()
+        }
+        return health
+    }
+
     /** Verifies the API key via GET /v1beta/models (0 tokens consumed) and picks the best available Flash model. */
     suspend fun verifyApiKey(
         apiKey: String,
@@ -179,6 +210,10 @@ class GeminiApiClient(
                             }
                         }
                     }
+                }
+                if (available.isNotEmpty()) {
+                    cachedAvailableModels = available
+                    lastPrewarmAtMs = System.currentTimeMillis()
                 }
                 val selected = pickBestGeminiModel(available, preferredModel)
                     ?: preferredModel.ifBlank { AppSettings.DEFAULT_GEMINI_MODEL }
@@ -225,6 +260,7 @@ class GeminiApiClient(
             contents = contents,
             maxOutputTokens = 1150,
             temperature = 0.45,
+            patientRetry = true,
         )
         if (response.error != null || response.text.isNullOrBlank()) {
             return@withContext GeminiChatResult(error = response.error ?: "Leere Antwort von Gemini.")
@@ -269,6 +305,7 @@ class GeminiApiClient(
             contents = contents,
             maxOutputTokens = 900,
             temperature = 0.65,
+            patientRetry = true,
         )
         if (response.error != null || response.text.isNullOrBlank()) {
             return@withContext GeminiChatResult(error = response.error ?: "Leere Antwort von Gemini.")
@@ -638,12 +675,13 @@ class GeminiApiClient(
         contents: JSONArray,
         maxOutputTokens: Int,
         temperature: Double,
+        patientRetry: Boolean = false,
     ): RawGeneration {
-        val candidates = buildList {
-            val trimmed = preferredModel.trim()
-            if (trimmed.isNotBlank()) add(trimmed)
-            FALLBACK_MODELS.forEach { if (it !in this) add(it) }
-        }.take(5)
+        val candidates = buildCandidateModels(
+            preferredModel = preferredModel,
+            cachedAvailableModels = cachedAvailableModels,
+            fallbackModels = FALLBACK_MODELS,
+        )
 
         val payloadBytes = JSONObject()
             .put(
@@ -661,51 +699,76 @@ class GeminiApiClient(
             .toString()
             .toByteArray(Charsets.UTF_8)
 
+        // Patient multi-round backoff for interactive chats: rides out brief Google Gemini 503/429
+        // overload spikes cleanly instead of giving up on the first message.
+        val roundBackoffsMs = if (patientRetry) listOf(0L, 1_600L, 2_800L) else listOf(0L)
+        val deadModels = mutableSetOf<String>()
         var lastError = "Gemini nicht erreichbar."
-        for ((index, candidateModel) in candidates.withIndex()) {
-            val maxAttemptsForModel = if (index == 0) 2 else 1
-            for (attempt in 1..maxAttemptsForModel) {
-                try {
-                    val connection = open("$API_BASE/models/$candidateModel:generateContent", "POST", apiKey)
+
+        for ((roundIdx, backoffMs) in roundBackoffsMs.withIndex()) {
+            if (backoffMs > 0L) {
+                runCatching { Thread.sleep(backoffMs) }
+            }
+            val roundCandidates = candidates
+                .filter { it !in deadModels }
+                .take(if (roundIdx == 0) 5 else if (roundIdx == 1) 3 else 2)
+            if (roundCandidates.isEmpty()) break
+
+            var sawTransientFailure = false
+            for ((index, candidateModel) in roundCandidates.withIndex()) {
+                val maxAttemptsForModel = if (roundIdx == 0 && index == 0) 2 else 1
+                for (attempt in 1..maxAttemptsForModel) {
                     try {
-                        connection.doOutput = true
-                        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                        connection.outputStream.use { it.write(payloadBytes) }
-                        val code = connection.responseCode
-                        val body = readBody(connection, code)
-                        if (code in 200..299) {
-                            val extracted = extractCandidateText(body)
-                            if (!extracted.isNullOrBlank()) {
-                                return RawGeneration(text = extracted, usedModel = candidateModel)
+                        val connection = open("$API_BASE/models/$candidateModel:generateContent", "POST", apiKey)
+                        try {
+                            connection.doOutput = true
+                            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                            connection.outputStream.use { it.write(payloadBytes) }
+                            val code = connection.responseCode
+                            val body = readBody(connection, code)
+                            if (code in 200..299) {
+                                val extracted = extractCandidateText(body)
+                                if (!extracted.isNullOrBlank()) {
+                                    return RawGeneration(text = extracted, usedModel = candidateModel)
+                                }
+                                lastError = "Gemini hat keine Antwort geliefert."
+                                sawTransientFailure = true
+                                break
                             }
-                            lastError = "Gemini hat keine Antwort geliefert."
-                            break
+                            lastError = mapGeminiHttpError(code, body)
+                            if (code == 404) {
+                                deadModels += candidateModel
+                                break
+                            }
+                            if (isTransientRetryableHttpCode(code)) {
+                                sawTransientFailure = true
+                                if (attempt < maxAttemptsForModel) {
+                                    runCatching { Thread.sleep(750L) }
+                                    continue
+                                }
+                                break
+                            }
+                            // Non-retryable client/auth error (400, 401, 403): fail fast.
+                            return RawGeneration(error = lastError)
+                        } finally {
+                            connection.disconnect()
                         }
-                        lastError = mapGeminiHttpError(code, body)
-                        if (isTransientRetryableHttpCode(code) && attempt < maxAttemptsForModel) {
-                            runCatching { Thread.sleep(650L) }
+                    } catch (exc: Exception) {
+                        lastError = "Verbindung zu Gemini fehlgeschlagen (${exc.localizedMessage ?: "offline"})."
+                        // Genuine offline / DNS resolution failure: fail fast without pointless waiting.
+                        if (exc is java.net.UnknownHostException) {
+                            return RawGeneration(error = lastError)
+                        }
+                        sawTransientFailure = true
+                        if (attempt < maxAttemptsForModel) {
+                            runCatching { Thread.sleep(500L) }
                             continue
                         }
-                        if (shouldFallbackToNextModel(code)) {
-                            break
-                        }
-                        return RawGeneration(error = lastError)
-                    } finally {
-                        connection.disconnect()
+                        break
                     }
-                } catch (exc: Exception) {
-                    lastError = "Verbindung zu Gemini fehlgeschlagen (${exc.localizedMessage ?: "offline"})."
-                    if (attempt < maxAttemptsForModel) {
-                        runCatching { Thread.sleep(450L) }
-                        continue
-                    }
-                    // Try next fallback model on transient timeouts/resets, abort only on obvious offline DNS errors.
-                    if (exc is java.net.UnknownHostException) {
-                        return RawGeneration(error = lastError)
-                    }
-                    break
                 }
             }
+            if (!sawTransientFailure) break
         }
         return RawGeneration(error = lastError)
     }
@@ -1038,6 +1101,7 @@ class GeminiApiClient(
 
     companion object {
         private const val API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+        private const val PREWARM_COOLDOWN_MS = 3L * 60L * 1000L // 3 minutes
         val FALLBACK_MODELS = listOf(
             "gemini-2.5-flash",
             "gemini-2.5-flash-lite",
@@ -1451,6 +1515,37 @@ fun isTransientRetryableHttpCode(httpCode: Int): Boolean =
 /** HTTP codes where switching to the next available model in [GeminiApiClient.FALLBACK_MODELS] can recover the request. */
 fun shouldFallbackToNextModel(httpCode: Int): Boolean =
     httpCode == 404 || isTransientRetryableHttpCode(httpCode)
+
+/**
+ * Builds an ordered list of candidate models for `generateContent`.
+ * When [cachedAvailableModels] has been populated by chat-open prewarm, verified live
+ * models are prioritized first so dead/404 model names never slow down the first reply.
+ */
+fun buildCandidateModels(
+    preferredModel: String,
+    cachedAvailableModels: Collection<String> = emptyList(),
+    fallbackModels: List<String> = GeminiApiClient.FALLBACK_MODELS,
+): List<String> {
+    val availableSet = cachedAvailableModels
+        .map { it.removePrefix("models/").trim() }
+        .filter { it.isNotBlank() }
+        .toSet()
+    val preferred = preferredModel.removePrefix("models/").trim()
+    val rawOrder = buildList {
+        if (preferred.isNotBlank()) add(preferred)
+        fallbackModels.forEach { if (it !in this) add(it) }
+    }
+    if (availableSet.isEmpty()) return rawOrder.take(5)
+    val verified = rawOrder.filter { it in availableSet }
+    val blockedTokens = listOf("tts", "image", "audio", "embedding", "live", "robotics", "computer-use")
+    val extraFlash = availableSet.filter { name ->
+        name !in verified &&
+            name.contains("flash", ignoreCase = true) &&
+            blockedTokens.none { name.contains(it, ignoreCase = true) }
+    }
+    val combined = verified + extraFlash
+    return (combined.ifEmpty { rawOrder }).take(5)
+}
 
 /** Parses the combined species + care-suggestion JSON returned by [GeminiApiClient.identifyPlantFromPhoto]. */
 fun parsePhotoPlantRecognitionJson(rawText: String): PhotoPlantRecognition {

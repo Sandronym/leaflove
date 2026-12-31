@@ -48,8 +48,10 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import com.leaflover.app.PendingPlantChatRetry
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,6 +95,7 @@ import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.LocalBitmapCache
 import com.leaflover.app.ui.components.LogoMark
+import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantAvatar
 import com.leaflover.app.ui.components.ProductCard
 import com.leaflover.app.ui.components.ScreenHeader
@@ -182,6 +185,10 @@ fun PlantChatScreen(
     messages: List<MessageEntity>,
     isThinking: Boolean,
     pendingPhotoPath: String?,
+    pendingRetry: PendingPlantChatRetry? = null,
+    onPreloadAi: () -> Unit = {},
+    onRetryPending: () -> Unit = {},
+    onDismissRetry: () -> Unit = {},
     onBack: () -> Unit,
     onSendMessage: (String) -> Unit,
     onAttachPhoto: (Uri) -> Unit,
@@ -191,10 +198,15 @@ fun PlantChatScreen(
     onNotice: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    // Pre-warm Gemini DNS/TLS + available model list & custom personas immediately on chat open!
+    LaunchedEffect(plant.id) {
+        onPreloadAi()
+    }
     val visible = remember(messages, plant) { plantChatMessages(messages, plant) }
     val species = remember(plant.scientificName, plant.germanName) {
         speciesLabel(plant.scientificName, plant.germanName)
     }
+    val activeRetry = pendingRetry?.takeIf { it.plantId == plant.id }
     Column(modifier.fillMaxSize().background(ForestBg).navigationBarsPadding()) {
         ScreenHeader(
             title = plant.nickname,
@@ -221,6 +233,9 @@ fun PlantChatScreen(
                 "Spürst du schon Durst oder passt deine Erde noch?",
             ),
             pendingPhotoPath = pendingPhotoPath,
+            pendingRetry = activeRetry,
+            onRetryPending = onRetryPending,
+            onDismissRetry = onDismissRetry,
             onSendMessage = onSendMessage,
             onAttachPhoto = onAttachPhoto,
             onClearPendingPhoto = onClearPendingPhoto,
@@ -248,6 +263,9 @@ private fun ColumnScope.Conversation(
     placeholder: String,
     prompts: List<String>,
     pendingPhotoPath: String?,
+    pendingRetry: PendingPlantChatRetry?,
+    onRetryPending: () -> Unit,
+    onDismissRetry: () -> Unit,
     onSendMessage: (String) -> Unit,
     onAttachPhoto: (Uri) -> Unit,
     onClearPendingPhoto: () -> Unit,
@@ -307,6 +325,56 @@ private fun ColumnScope.Conversation(
                     .height(20.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, ForestHeader))),
             )
+        }
+        if (pendingRetry != null && !isThinking) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ForestHeader)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ForestSurface)
+                    .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (pendingRetry.missingKey) "Gemini KI nicht aktiv" else "${plant.nickname} konnte KI nicht erreichen",
+                        color = GoldBright,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = pendingRetry.error,
+                        color = Sage,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!pendingRetry.missingKey) {
+                    Spacer(Modifier.width(8.dp))
+                    PillButton(
+                        text = "Erneut",
+                        icon = Icons.Outlined.Refresh,
+                        onClick = onRetryPending,
+                        height = 34.dp,
+                        horizontalPadding = 10.dp,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                CircleIconButton(
+                    icon = Icons.Outlined.Close,
+                    onClick = onDismissRetry,
+                    contentDescription = "Hinweis schließen",
+                    tint = Sage,
+                    size = 28.dp,
+                    iconSize = 14.dp,
+                )
+            }
         }
         PlantChatInputArea(
             input = input,

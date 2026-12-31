@@ -26,7 +26,7 @@ data class AppSettings(
         get() = geminiApiKey.isNotBlank()
 
     companion object {
-        const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
     }
 }
 
