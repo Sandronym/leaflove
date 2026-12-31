@@ -88,6 +88,7 @@ import com.leaflover.app.ui.components.SeamlessWoodBackboard
 import com.leaflover.app.ui.components.SharedMainHeader
 import com.leaflover.app.ui.components.SwipePhysicsConfig
 import com.leaflover.app.ui.components.WateringCanIcon
+import com.leaflover.app.ui.components.WoodBackboardId
 import com.leaflover.app.ui.components.rememberLeafPagerFlingBehavior
 import com.leaflover.app.ui.theme.ChipGreenBg
 import com.leaflover.app.ui.theme.Cream
@@ -112,6 +113,7 @@ fun PlantDetailScreen(
     todayEpochDay: Long,
     preferredWateringDays: Set<Int>,
     swipePhysics: SwipePhysicsConfig = SwipePhysicsConfig.Default,
+    woodBackboard: WoodBackboardId = WoodBackboardId.RUSTIC_HEARTH,
     onBack: () -> Unit,
     onOpenBackroom: () -> Unit = {},
     onOpenPlant: (Long) -> Unit,
@@ -185,6 +187,7 @@ fun PlantDetailScreen(
             // Full-width seamless 2×-screen-width wooden backboard gliding continuously across
             // plant side-slides and scrolling vertically with the active page's Polaroid.
             SeamlessWoodBackboard(
+                woodId = woodBackboard,
                 scrollPagesProvider = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
                 modifier = Modifier
                     .fillMaxWidth()

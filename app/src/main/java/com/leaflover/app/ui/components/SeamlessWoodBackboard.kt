@@ -1,18 +1,27 @@
 package com.leaflover.app.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
+import android.util.LruCache
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
-import com.leaflover.app.ui.theme.LocalLeafLook
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -29,10 +38,7 @@ fun seamlessTexturePhase(scrollPages: Float, periodPages: Float = 2f): Float {
     return if (mod < 0f) mod + p else mod
 }
 
-/**
- * Evaluates a strictly periodic wood-grain displacement (`f(u) == f(u + period)`) so left and
- * right boundaries tile with zero discontinuity across infinite side-sliding.
- */
+/** Kept for periodic math utility tests. */
 internal fun periodicWoodWave(
     u: Float,
     period: Float,
@@ -50,200 +56,194 @@ internal fun periodicWoodWave(
 }
 
 /**
- * Procedural, theme-harmonized wooden backboard behind the plant detail Polaroid.
+ * Memory-bounded cache of procedurally synthesized seamless horizontal wood tiles.
+ * Zero APK image assets — textures are generated off-UI-thread in code and cached in RAM.
+ */
+object WoodTextureCache {
+    private data class CacheKey(
+        val preset: WoodBackboardId,
+        val width: Int,
+        val height: Int,
+    )
+
+    // Keep up to ~10 MB (~2 full-res hero tiles + all 6 compact Settings swatches)
+    private val cache = object : LruCache<CacheKey, Bitmap>(10 * 1024 * 1024) {
+        override fun sizeOf(key: CacheKey, value: Bitmap): Int = value.byteCount
+    }
+
+    fun peek(preset: WoodBackboardId, width: Int, height: Int): Bitmap? =
+        cache.get(CacheKey(preset, width, height))
+
+    suspend fun getOrGenerate(
+        preset: WoodBackboardId,
+        width: Int,
+        height: Int,
+    ): Bitmap {
+        val key = CacheKey(preset, width, height)
+        cache.get(key)?.let { return it }
+        return withContext(Dispatchers.Default) {
+            cache.get(key)?.let { return@withContext it }
+            val pixels = generateWoodPixels(preset, width, height)
+            val bmp = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+            cache.put(key, bmp)
+            bmp
+        }
+    }
+
+    /** Pre-warms the full-res hero tile for [preset] off the UI thread so PlantDetail opens instantly. */
+    suspend fun preloadHero(preset: WoodBackboardId) {
+        getOrGenerate(preset, HERO_TILE_WIDTH, HERO_TILE_HEIGHT)
+    }
+
+    const val HERO_TILE_WIDTH = 896
+    const val HERO_TILE_HEIGHT = 400
+    const val SWATCH_WIDTH = 240
+    const val SWATCH_HEIGHT = 96
+}
+
+/**
+ * Procedural, resolution-independent horizontal-grain wooden backboard behind the plant detail Polaroid.
  *
- * Uses a **2× screen-width seamless periodic texture** so swiping left/right across plants
- * glides continuously across one unbroken wooden gallery wall that repeats only every 2 plants
- * with mathematically zero seam.
+ * Synthesizes a mathematically seamless tile in code (0 KB bundled assets) and maps it across
+ * **2× screen width** using a GPU `BitmapShader(TileMode.REPEAT, TileMode.CLAMP)`, so swiping
+ * left/right across plants glides effortlessly at 120fps across an endless wooden gallery wall
+ * repeating only every 2 plants with zero visible seam.
  *
- * Reads [scrollPagesProvider] exclusively during the draw phase -> zero recompositions while swiping!
+ * Reads [scrollPagesProvider] exclusively in the draw phase -> zero recompositions while swiping!
  */
 @Composable
 fun SeamlessWoodBackboard(
+    woodId: WoodBackboardId,
     scrollPagesProvider: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    val look = LocalLeafLook.current
-    val base = look.woodBase
-    val grain = look.woodGrain
-    val warmHighlight = remember(base, look.glassHighlight, look.isLight) {
-        lerp(base, look.glassHighlight, if (look.isLight) 0.34f else 0.16f)
+    val cached = WoodTextureCache.peek(
+        woodId,
+        WoodTextureCache.HERO_TILE_WIDTH,
+        WoodTextureCache.HERO_TILE_HEIGHT,
+    )
+    val bitmap by produceState(initialValue = cached, key1 = woodId) {
+        if (value == null) {
+            value = WoodTextureCache.getOrGenerate(
+                preset = woodId,
+                width = WoodTextureCache.HERO_TILE_WIDTH,
+                height = WoodTextureCache.HERO_TILE_HEIGHT,
+            )
+        }
     }
-    val plankTones = remember(base, grain, warmHighlight) {
-        listOf(
-            lerp(base, warmHighlight, 0.10f),
-            lerp(base, grain, 0.12f),
-            lerp(base, warmHighlight, 0.04f),
-            lerp(base, grain, 0.18f),
-        )
+
+    val shaderPaint = remember(bitmap) {
+        val bmp = bitmap ?: return@remember null
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP)
+        }
     }
-    val reusablePath = remember { Path() }
+    val shaderMatrix = remember { Matrix() }
+    val fallbackColor = remember(woodId) { Color(0xFF000000 or woodId.recipe.midwoodRgb.toLong()) }
 
     Canvas(modifier = modifier) {
         val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
-        val period = w * 2f // Repeats every 2 full plant screens!
-        val phasePx = seamlessTexturePhase(scrollPagesProvider(), periodPages = 2f) * w
+        val bmp = bitmap
+        val paint = shaderPaint
 
-        // 1. Four horizontal wooden planks spanning full width with subtle tone variation
-        val plankCount = plankTones.size
-        val plankH = h / plankCount
-        for (p in 0 until plankCount) {
-            val top = p * plankH
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to lerp(plankTones[p], warmHighlight, 0.08f),
-                        0.5f to plankTones[p],
-                        1.0f to lerp(plankTones[p], grain, 0.16f),
-                    ),
-                    startY = top,
-                    endY = top + plankH,
-                ),
-                topLeft = Offset(0f, top),
-                size = Size(w, plankH + 1f),
-            )
-        }
+        if (bmp != null && paint != null) {
+            // Map tile width strictly to 2× screen width so texture repeats seamlessly every 2 plants!
+            val periodPx = w * 2f
+            val scaleX = periodPx / bmp.width.toFloat()
+            val scaleY = h / bmp.height.toFloat()
+            val phasePx = seamlessTexturePhase(scrollPagesProvider(), periodPages = 2f) * w
 
-        // 2. Seamless periodic wood-grain lines (strict integer harmonics over period = 2 * w)
-        val steps = 40
-        val dx = w / steps
-        val grainLinesPerPlank = 6
-        for (p in 0 until plankCount) {
-            val plankTop = p * plankH
-            for (lineIdx in 0 until grainLinesPerPlank) {
-                val baseY = plankTop + (lineIdx + 0.5f) * (plankH / grainLinesPerPlank)
-                val phaseA = p * 1.9f + lineIdx * 0.85f
-                val phaseB = p * 0.7f + lineIdx * 1.45f
-                val amp = plankH * (0.075f + (lineIdx % 3) * 0.032f)
-                val strokeAlpha = if (lineIdx % 2 == 0) 0.24f else 0.13f
-                val strokeColor = if (lineIdx == 2) warmHighlight.copy(alpha = 0.12f) else grain.copy(alpha = strokeAlpha)
-                val strokeWidth = if (lineIdx % 3 == 0) 2.2f else 1.3f
+            shaderMatrix.reset()
+            shaderMatrix.setScale(scaleX, scaleY)
+            shaderMatrix.postTranslate(-phasePx, 0f)
+            paint.shader.setLocalMatrix(shaderMatrix)
 
-                reusablePath.reset()
-                for (s in 0..steps) {
-                    val x = s * dx
-                    val u = (x + phasePx) % period
-                    val y = (baseY + periodicWoodWave(u, period, phaseA, phaseB, amp))
-                        .coerceIn(plankTop + 1f, plankTop + plankH - 1f)
-                    if (s == 0) reusablePath.moveTo(x, y) else reusablePath.lineTo(x, y)
-                }
-                drawPath(
-                    path = reusablePath,
-                    color = strokeColor,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                )
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, w, h, paint)
             }
+        } else {
+            drawRect(color = fallbackColor)
         }
 
-        // 3. Periodic vertical plank butt-joints & subtle wood knots across the 2W seamless span
-        val joints = listOf(
-            // (plankIndex, normalizedU in [0, 1) of period=2W)
-            0 to 0.18f,
-            0 to 0.69f,
-            1 to 0.42f,
-            1 to 0.91f,
-            2 to 0.27f,
-            2 to 0.76f,
-            3 to 0.09f,
-            3 to 0.58f,
-        )
-        joints.forEach { (p, normU) ->
-            val rawX = ((normU * period - phasePx) % period + period) % period
-            if (rawX in -4f..(w + 4f)) {
-                val top = p * plankH
-                drawLine(
-                    color = grain.copy(alpha = 0.34f),
-                    start = Offset(rawX, top),
-                    end = Offset(rawX, top + plankH),
-                    strokeWidth = 1.6f,
-                )
-                drawLine(
-                    color = warmHighlight.copy(alpha = 0.12f),
-                    start = Offset(rawX + 1.5f, top),
-                    end = Offset(rawX + 1.5f, top + plankH),
-                    strokeWidth = 1.0f,
-                )
-            }
-        }
-
-        val knots = listOf(
-            // (plankIndex, normalizedU in [0, 1), yFrac, rxFrac, ryFrac)
-            Triple(0, 0.33f, 0.52f),
-            Triple(1, 0.79f, 0.44f),
-            Triple(2, 0.14f, 0.60f),
-            Triple(2, 0.61f, 0.38f),
-            Triple(3, 0.46f, 0.55f),
-        )
-        knots.forEach { (p, normU, yFrac) ->
-            val rawX = ((normU * period - phasePx) % period + period) % period
-            val rx = plankH * 0.42f
-            val ry = plankH * 0.15f
-            if (rawX in (-rx * 1.5f)..(w + rx * 1.5f)) {
-                val cy = p * plankH + plankH * yFrac
-                // Outer ring
-                drawOval(
-                    color = grain.copy(alpha = 0.22f),
-                    topLeft = Offset(rawX - rx, cy - ry),
-                    size = Size(rx * 2f, ry * 2f),
-                    style = Stroke(width = 1.6f),
-                )
-                // Inner core
-                drawOval(
-                    color = grain.copy(alpha = 0.30f),
-                    topLeft = Offset(rawX - rx * 0.46f, cy - ry * 0.48f),
-                    size = Size(rx * 0.92f, ry * 0.96f),
-                )
-            }
-        }
-
-        // 4. Horizontal tongue-and-groove bevel seams between planks
-        for (p in 1 until plankCount) {
-            val seamY = p * plankH
-            drawLine(
-                color = grain.copy(alpha = 0.48f),
-                start = Offset(0f, seamY),
-                end = Offset(w, seamY),
-                strokeWidth = 2.0f,
-            )
-            drawLine(
-                color = warmHighlight.copy(alpha = 0.14f),
-                start = Offset(0f, seamY + 1.8f),
-                end = Offset(w, seamY + 1.8f),
-                strokeWidth = 1.1f,
-            )
-        }
-
-        // 5. Soft gallery overhead light + subtle vignette + crisp bottom wooden edge shadow
+        // Subtle overhead gallery spotlight & crisp bottom wooden shelf bevel shadow
         drawRect(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.0f to warmHighlight.copy(alpha = if (look.isLight) 0.26f else 0.16f),
-                    0.65f to Color.Transparent,
-                    1.0f to Color.Black.copy(alpha = if (look.isLight) 0.08f else 0.24f),
+                    0.0f to Color.White.copy(alpha = 0.09f),
+                    0.68f to Color.Transparent,
+                    1.0f to Color.Black.copy(alpha = 0.24f),
                 ),
-                center = Offset(w * 0.5f, h * 0.22f),
-                radius = w * 0.85f,
+                center = Offset(w * 0.5f, h * 0.26f),
+                radius = w * 0.88f,
             ),
             size = Size(w, h),
         )
-        // Bottom shelf bevel highlight + soft drop shadow into the screen background
         drawRect(
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.Transparent,
-                    0.78f to Color.Transparent,
-                    0.96f to Color.Black.copy(alpha = if (look.isLight) 0.14f else 0.34f),
-                    1.0f to Color.Black.copy(alpha = if (look.isLight) 0.22f else 0.50f),
+                    0.0f to Color.Black.copy(alpha = 0.14f),
+                    0.08f to Color.Transparent,
+                    0.82f to Color.Transparent,
+                    0.96f to Color.Black.copy(alpha = 0.34f),
+                    1.0f to Color.Black.copy(alpha = 0.54f),
                 ),
             ),
             size = Size(w, h),
         )
         drawLine(
-            color = warmHighlight.copy(alpha = 0.24f),
-            start = Offset(0f, h - 2.5f),
-            end = Offset(w, h - 2.5f),
+            color = Color.White.copy(alpha = 0.18f),
+            start = Offset(0f, h - 2.2f),
+            end = Offset(w, h - 2.2f),
             strokeWidth = 1.2f,
         )
+    }
+}
+
+/**
+ * Compact live-generated horizontal wood preview swatch for the Settings picker.
+ */
+@Composable
+fun WoodPresetSwatch(
+    woodId: WoodBackboardId,
+    modifier: Modifier = Modifier,
+) {
+    val cached = WoodTextureCache.peek(
+        woodId,
+        WoodTextureCache.SWATCH_WIDTH,
+        WoodTextureCache.SWATCH_HEIGHT,
+    )
+    val bitmap by produceState(initialValue = cached, key1 = woodId) {
+        if (value == null) {
+            value = WoodTextureCache.getOrGenerate(
+                preset = woodId,
+                width = WoodTextureCache.SWATCH_WIDTH,
+                height = WoodTextureCache.SWATCH_HEIGHT,
+            )
+        }
+    }
+    val paint = remember(bitmap) {
+        val bmp = bitmap ?: return@remember null
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP)
+        }
+    }
+    val matrix = remember { Matrix() }
+    val fallbackColor = remember(woodId) { Color(0xFF000000 or woodId.recipe.midwoodRgb.toLong()) }
+
+    if (bitmap == null || paint == null) {
+        Box(modifier = modifier.background(fallbackColor))
+    } else {
+        Canvas(modifier = modifier) {
+            val w = size.width.coerceAtLeast(1f)
+            val h = size.height.coerceAtLeast(1f)
+            val bmp = bitmap ?: return@Canvas
+            matrix.reset()
+            matrix.setScale(w / bmp.width.toFloat(), h / bmp.height.toFloat())
+            paint.shader.setLocalMatrix(matrix)
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, w, h, paint)
+            }
+        }
     }
 }

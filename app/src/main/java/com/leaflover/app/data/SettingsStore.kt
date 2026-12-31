@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.leaflover.app.domain.ALL_SHOPS_KEY
 import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.ui.components.SwipePhysicsConfig
+import com.leaflover.app.ui.components.WoodBackboardId
 import com.leaflover.app.ui.theme.AppThemeId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,8 @@ data class AppSettings(
     val quietHoursEnabled: Boolean = true,
     val preferredShopKey: String = ALL_SHOPS_KEY,
     val themeKey: String = AppThemeId.BOTANICAL_FOREST.key,
+    /** Selected generative horizontal wood backboard behind plant Polaroids (independent of theme). */
+    val woodBackboardKey: String = WoodBackboardId.RUSTIC_HEARTH.key,
     /** ISO day-of-week numbers (1=Mon..7=Sun). Empty means flexible (any day). */
     val preferredWateringDays: Set<Int> = emptySet(),
     /** Optional friendly UI-only caretaker replies in Hausmeister chat (never exported to .zip). */
@@ -56,6 +59,7 @@ class SettingsStore(context: Context) {
         quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS, true),
         preferredShopKey = prefs.getString(KEY_PREFERRED_SHOP, ALL_SHOPS_KEY) ?: ALL_SHOPS_KEY,
         themeKey = AppThemeId.fromKey(prefs.getString(KEY_THEME, AppThemeId.BOTANICAL_FOREST.key)).key,
+        woodBackboardKey = WoodBackboardId.fromKey(prefs.getString(KEY_WOOD_BACKBOARD, WoodBackboardId.RUSTIC_HEARTH.key)).key,
         preferredWateringDays = WateringSchedule.decodeDays(prefs.getString(KEY_WATERING_DAYS, "")),
         hausmeisterRepliesEnabled = prefs.getBoolean(KEY_HAUSMEISTER_REPLIES, true),
         swipePhysics = SwipePhysicsConfig(
@@ -127,6 +131,12 @@ class SettingsStore(context: Context) {
         _settings.value = _settings.value.copy(themeKey = canonical)
     }
 
+    fun setWoodBackboardKey(value: String) {
+        val canonical = WoodBackboardId.fromKey(value).key
+        prefs.edit().putString(KEY_WOOD_BACKBOARD, canonical).apply()
+        _settings.value = _settings.value.copy(woodBackboardKey = canonical)
+    }
+
     fun setPreferredWateringDays(days: Set<Int>) {
         val normalized = days.filter { it in 1..7 }.toSet()
         prefs.edit().putString(KEY_WATERING_DAYS, WateringSchedule.encodeDays(normalized)).apply()
@@ -165,6 +175,7 @@ class SettingsStore(context: Context) {
         private const val KEY_QUIET_HOURS = "quiet_hours_enabled"
         private const val KEY_PREFERRED_SHOP = "preferred_shop"
         private const val KEY_THEME = "theme_key"
+        private const val KEY_WOOD_BACKBOARD = "wood_backboard"
         private const val KEY_WATERING_DAYS = "preferred_watering_days"
         private const val KEY_HAUSMEISTER_REPLIES = "hausmeister_replies_enabled"
         private const val KEY_SWIPE_HARDNESS = "swipe_hardness"

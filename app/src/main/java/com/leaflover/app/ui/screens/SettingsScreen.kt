@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Texture
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -77,6 +78,8 @@ import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SettingsRow
 import com.leaflover.app.ui.components.SwipePhysicsConfig
+import com.leaflover.app.ui.components.WoodBackboardId
+import com.leaflover.app.ui.components.WoodPresetSwatch
 import com.leaflover.app.ui.components.rememberLeafPagerFlingBehavior
 import com.leaflover.app.ui.openExternalUrl
 import com.leaflover.app.ui.theme.AppThemeId
@@ -107,6 +110,7 @@ fun SettingsScreen(
     messageCount: Int,
     hideSensitiveSettings: Boolean,
     onSelectTheme: (String) -> Unit,
+    onSelectWoodBackboard: (String) -> Unit = {},
     onUpdateSwipePhysics: (SwipePhysicsConfig) -> Unit = {},
     onLockSwipePhysics: () -> Unit = {},
     onSelectWateringDays: (Set<Int>) -> Unit,
@@ -122,7 +126,9 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val activeTheme = remember(settings.themeKey) { AppThemeId.fromKey(settings.themeKey) }
+    val activeWood = remember(settings.woodBackboardKey) { WoodBackboardId.fromKey(settings.woodBackboardKey) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showWoodDialog by remember { mutableStateOf(false) }
     var showSwipePhysicsDialog by remember { mutableStateOf(false) }
     var showWateringDaysDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
@@ -199,6 +205,18 @@ fun SettingsScreen(
                     title = "Theme: ${activeTheme.title}",
                     subtitle = activeTheme.subtitle,
                     onClick = { showThemeDialog = true },
+                ) {
+                    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
+                }
+                HorizontalDivider(
+                    color = ForestDivider,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                SettingsRow(
+                    icon = Icons.Outlined.Texture,
+                    title = "Holz-Hintergrund: ${activeWood.title}",
+                    subtitle = "${activeWood.subtitle} · unabhängig vom Theme",
+                    onClick = { showWoodDialog = true },
                 ) {
                     Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
                 }
@@ -489,6 +507,17 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+
+    if (showWoodDialog) {
+        WoodBackboardDialog(
+            selected = activeWood,
+            onSelect = {
+                onSelectWoodBackboard(it.key)
+                showWoodDialog = false
+            },
+            onDismiss = { showWoodDialog = false },
+        )
     }
 
     if (showSwipePhysicsDialog && !settings.swipePhysicsLocked) {
@@ -923,6 +952,90 @@ private fun SwipePhysicsSliderRow(
                 activeTrackColor = Gold,
                 inactiveTrackColor = ForestCardBorder,
             ),
+        )
+    }
+}
+
+@Composable
+private fun WoodBackboardDialog(
+    selected: WoodBackboardId,
+    onSelect: (WoodBackboardId) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ForestDialog(onDismiss = onDismiss, title = "Holz-Hintergrund") {
+        Text(
+            text = "6 generierte Querfaser-Holzoptiken mit nahtlosem 2×-Endloseffekt beim Sliden zwischen Pflanzen – komplett unabhängig vom Theme.",
+            color = Sage,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            WoodBackboardId.entries.forEach { preset ->
+                val isSelected = preset == selected
+                val cardShape = RoundedCornerShape(16.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(ForestSurface, cardShape)
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) Gold else ForestCardBorder,
+                            shape = cardShape,
+                        )
+                        .clickable { onSelect(preset) }
+                        .padding(8.dp),
+                ) {
+                    WoodPresetSwatch(
+                        woodId = preset,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = preset.title,
+                                color = if (isSelected) GoldBright else Cream,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = preset.subtitle,
+                                color = Sage,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                        if (isSelected) {
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = "Ausgewählt",
+                                tint = Gold,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        PillButton(
+            text = "Schließen",
+            onClick = onDismiss,
+            filled = false,
+            contentColor = Sage,
+            borderColor = ForestCardBorder,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

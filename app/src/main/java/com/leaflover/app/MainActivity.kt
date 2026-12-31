@@ -124,6 +124,7 @@ import com.leaflover.app.ui.components.MarketSearchDialog
 import com.leaflover.app.ui.components.NewEntryDialog
 import com.leaflover.app.ui.components.RemindersDialog
 import com.leaflover.app.ui.components.SharedMainHeader
+import com.leaflover.app.ui.components.WoodBackboardId
 import com.leaflover.app.ui.components.rememberLeafPagerFlingBehavior
 import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.findActivity
@@ -560,6 +561,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 messageCount = messages.size,
                                 hideSensitiveSettings = backroomConfig.hideApiKeyInUserSettings,
                                 onSelectTheme = viewModel::setThemeKey,
+                                onSelectWoodBackboard = viewModel::setWoodBackboardKey,
                                 onUpdateSwipePhysics = viewModel::setSwipePhysics,
                                 onLockSwipePhysics = { viewModel.setSwipePhysicsLocked(true) },
                                 onSelectWateringDays = viewModel::setPreferredWateringDays,
@@ -668,6 +670,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 todayEpochDay = uiState.todayEpochDay,
                                 preferredWateringDays = uiState.settings.preferredWateringDays,
                                 swipePhysics = uiState.settings.swipePhysics,
+                                woodBackboard = WoodBackboardId.fromKey(uiState.settings.woodBackboardKey),
                                 onBack = { detailPlantId = null },
                                 onOpenBackroom = { showBackroomLogin = true },
                                 onOpenPlant = { targetId -> detailPlantId = targetId },

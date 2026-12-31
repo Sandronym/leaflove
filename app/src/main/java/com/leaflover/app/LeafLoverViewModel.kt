@@ -215,10 +215,19 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             val hausmeisterJob = async { runCatching { hausmeisterStore.preload() } }
             val troublesJob = async { runCatching { troublesStore.preload() } }
             val templatesJob = async { runCatching { PlantTemplateCatalog.preload(getApplication()) } }
+            val woodJob = async {
+                runCatching {
+                    val preset = com.leaflover.app.ui.components.WoodBackboardId.fromKey(
+                        settingsStore.settings.value.woodBackboardKey,
+                    )
+                    com.leaflover.app.ui.components.WoodTextureCache.preloadHero(preset)
+                }
+            }
             backroomJob.await()
             hausmeisterJob.await()
             troublesJob.await()
             templatesJob.await()
+            woodJob.await()
         }
 
         // 2. Seed DB, schedule reminders once, and only ping Gemini if the 6h verification TTL expired.
@@ -1701,6 +1710,14 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     fun setPreferredShopKey(value: String) = settingsStore.setPreferredShopKey(value)
 
     fun setThemeKey(value: String) = settingsStore.setThemeKey(value)
+
+    fun setWoodBackboardKey(value: String) {
+        settingsStore.setWoodBackboardKey(value)
+        val preset = com.leaflover.app.ui.components.WoodBackboardId.fromKey(value)
+        viewModelScope.launch {
+            runCatching { com.leaflover.app.ui.components.WoodTextureCache.preloadHero(preset) }
+        }
+    }
 
     fun setSwipePhysics(physics: com.leaflover.app.ui.components.SwipePhysicsConfig) =
         settingsStore.setSwipePhysics(physics)
