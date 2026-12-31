@@ -141,6 +141,9 @@ val LocalOpenHausmeister = staticCompositionLocalOf<() -> Unit> { {} }
 /** Controls whether the Hausmeister button is visible in screen headers (configurable in Backroom). */
 val LocalShowHausmeister = staticCompositionLocalOf { true }
 
+/** Opens the protected Backroom login when long-pressing the LeafLover mascot in any uniform header. */
+val LocalOpenBackroom = staticCompositionLocalOf<() -> Unit> { {} }
+
 enum class StatusTone { GREEN, AMBER }
 
 /** Zero-allocation static lookup for bundled plant drawables (avoids reflection via getIdentifier). */
@@ -168,6 +171,21 @@ fun rememberPlantPainter(
         val loaded by produceState(initialValue = cached, key1 = imageRes, key2 = maxEdgePx) {
             if (value == null) {
                 value = LocalBitmapCache.load(imageRes, maxEdgePx)
+            }
+        }
+        val bitmap = loaded
+        if (bitmap != null) {
+            return remember(bitmap) { BitmapPainter(bitmap) }
+        }
+        return painterResource(R.drawable.plant_generic)
+    }
+    if (imageRes.startsWith("http://") || imageRes.startsWith("https://")) {
+        val context = LocalContext.current
+        val edge = maxEdgePx.coerceIn(160, 640)
+        val cached = ProductImageCache.peek(imageRes, edge)
+        val loaded by produceState(initialValue = cached, key1 = imageRes, key2 = edge) {
+            if (value == null) {
+                value = ProductImageCache.load(context, imageRes, edge)
             }
         }
         val bitmap = loaded
@@ -661,16 +679,25 @@ fun FloatingStatus(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * Uniform LeafLover screen header used across all app screens (except Backroom & Hausmeister).
+ * - By default shows the animated LeafLover smiley on the far left (short-tap = back, long-press = Backroom),
+ *   optional leading content (e.g. round plant avatar in Plant Chat), bold title, and Hausmeister + Settings on the right.
+ * - Pass [useBackArrow] = true only for dedicated exception screens (e.g. Hausmeister).
+ */
 @Composable
 fun ScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    useBackArrow: Boolean = false,
     showHausmeister: Boolean = true,
     showSettings: Boolean = true,
     showDivider: Boolean = true,
+    leadingAfterLogo: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val openBackroom = LocalOpenBackroom.current
     Column(modifier = modifier.fillMaxWidth().background(ForestBg)) {
         Row(
             modifier = Modifier
@@ -678,15 +705,21 @@ fun ScreenHeader(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onBack != null) {
+            if (useBackArrow && onBack != null) {
                 CircleIconButton(
                     icon = Icons.AutoMirrored.Outlined.ArrowBack,
                     onClick = onBack,
                     contentDescription = "Zurück",
                 )
             } else {
-                LogoMark(Modifier.size(42.dp))
+                LogoMark(
+                    modifier = Modifier.size(42.dp),
+                    interactive = true,
+                    onClick = onBack,
+                    onLongPress = openBackroom,
+                )
             }
+            leadingAfterLogo()
             Spacer(Modifier.width(10.dp))
             Text(
                 text = title,

@@ -57,6 +57,8 @@ import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.PlantCareContext
 import com.leaflover.app.domain.PlantDocReply
 import com.leaflover.app.domain.PlantPersona
+import com.leaflover.app.domain.PlantTemplate
+import com.leaflover.app.domain.PlantTemplateCatalog
 import com.leaflover.app.domain.PlannerEvent
 import com.leaflover.app.domain.PromptGatekeeper
 import com.leaflover.app.domain.ScriptDistiller
@@ -141,6 +143,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     val troublesEntries: StateFlow<List<TroubleEntry>> = troublesStore.entries
     val backroomConfig: StateFlow<BackroomConfig> = backroomStore.config
     val backroomTrainerChat: StateFlow<List<BackroomChatEntry>> = backroomStore.trainerChat
+    val plantTemplates: StateFlow<List<PlantTemplate>> = PlantTemplateCatalog.templates
 
     private val _scraperState = MutableStateFlow(ScraperUiState())
     val scraperState: StateFlow<ScraperUiState> = _scraperState.asStateFlow()
@@ -190,14 +193,16 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LeafLoverUiState())
 
     init {
-        // 1. Preload all file-backed stores in parallel off the UI thread (zero main-thread disk reads at startup).
+        // 1. Preload all file-backed stores & 200-plant template catalog in parallel off the UI thread.
         viewModelScope.launch(Dispatchers.IO) {
             val backroomJob = async { runCatching { backroomStore.preload() } }
             val hausmeisterJob = async { runCatching { hausmeisterStore.preload() } }
             val troublesJob = async { runCatching { troublesStore.preload() } }
+            val templatesJob = async { runCatching { PlantTemplateCatalog.preload(getApplication()) } }
             backroomJob.await()
             hausmeisterJob.await()
             troublesJob.await()
+            templatesJob.await()
         }
 
         // 2. Seed DB, schedule reminders once, and only ping Gemini if the 6h verification TTL expired.
@@ -1391,6 +1396,26 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }.getOrNull()
     }
 
+    /**
+     * Persists a selected template's photo locally so it stays permanently offline-available,
+     * falling back cleanly to the remote URL if currently offline.
+     */
+    suspend fun importTemplateImage(url: String): Pair<String, String> = withContext(Dispatchers.IO) {
+        val clean = url.trim()
+        if (clean.isEmpty()) return@withContext "plant_generic" to "plant_generic"
+        val cachedFile = runCatching { ProductImageCache.fetchCachedFile(getApplication(), clean) }.getOrNull()
+        if (cachedFile != null) {
+            val savedPath = runCatching {
+                val dir = plantPhotoDir(getApplication()).apply { mkdirs() }
+                val dest = File(dir, "tpl_${System.currentTimeMillis()}.jpg")
+                cachedFile.copyTo(dest, overwrite = true)
+                dest.absolutePath
+            }.getOrNull()
+            if (savedPath != null) return@withContext savedPath to savedPath
+        }
+        clean to clean
+    }
+
     fun addPlannerEntry(plantId: Long, kind: String, note: String, epochDays: List<Long>) {
         viewModelScope.launch {
             val days = settingsStore.settings.value.preferredWateringDays
@@ -1552,6 +1577,8 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
     fun setPreferredShopKey(value: String) = settingsStore.setPreferredShopKey(value)
 
     fun setThemeKey(value: String) = settingsStore.setThemeKey(value)
+
+    fun setHausmeisterRepliesEnabled(value: Boolean) = settingsStore.setHausmeisterRepliesEnabled(value)
 
     fun rescheduleReminders() {
         ReminderNotifications.scheduleNextAsync(getApplication())

@@ -47,7 +47,11 @@ object ProductImageCache {
     private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
     private val failedUrls = ConcurrentHashMap<String, Long>()
 
-    fun peek(url: String): ImageBitmap? = memoryCache.get(url.trim())
+    private fun cacheKey(url: String, maxEdgePx: Int): String =
+        if (maxEdgePx == MAX_THUMB_PX) url else "$url@$maxEdgePx"
+
+    fun peek(url: String, maxEdgePx: Int = MAX_THUMB_PX): ImageBitmap? =
+        memoryCache.get(cacheKey(url.trim(), maxEdgePx))
 
     fun clearCache(context: Context) {
         memoryCache.evictAll()
@@ -57,10 +61,11 @@ object ProductImageCache {
         }
     }
 
-    suspend fun load(context: Context, url: String): ImageBitmap? {
+    suspend fun load(context: Context, url: String, maxEdgePx: Int = MAX_THUMB_PX): ImageBitmap? {
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) return null
-        memoryCache.get(cleanUrl)?.let { return it }
+        val key = cacheKey(cleanUrl, maxEdgePx)
+        memoryCache.get(key)?.let { return it }
 
         val now = System.currentTimeMillis()
         failedUrls[cleanUrl]?.let { failedAt ->
@@ -68,20 +73,20 @@ object ProductImageCache {
             failedUrls.remove(cleanUrl)
         }
 
-        val existing = inFlight[cleanUrl]
+        val existing = inFlight[key]
         if (existing != null) return existing.await()
 
         val appContext = context.applicationContext
         val created = ioScope.async {
-            memoryCache.get(cleanUrl)?.let { return@async it }
+            memoryCache.get(key)?.let { return@async it }
             if (cleanUrl.startsWith("/")) {
                 val localFile = File(cleanUrl)
                 if (!localFile.exists() || !localFile.isFile) {
                     failedUrls[cleanUrl] = System.currentTimeMillis()
                     return@async null
                 }
-                val decoded = decodeFileDownsampled(localFile.absolutePath, MAX_THUMB_PX) ?: return@async null
-                memoryCache.put(cleanUrl, decoded)
+                val decoded = decodeFileDownsampled(localFile.absolutePath, maxEdgePx) ?: return@async null
+                memoryCache.put(key, decoded)
                 return@async decoded
             }
 
@@ -91,9 +96,9 @@ object ProductImageCache {
             val diskFile = File(cacheDir, sha256Hex(cleanUrl) + ".img")
 
             if (diskFile.exists() && diskFile.length() > 0L) {
-                val fromDisk = decodeFileDownsampled(diskFile.absolutePath, MAX_THUMB_PX)
+                val fromDisk = decodeFileDownsampled(diskFile.absolutePath, maxEdgePx)
                 if (fromDisk != null) {
-                    memoryCache.put(cleanUrl, fromDisk)
+                    memoryCache.put(key, fromDisk)
                     return@async fromDisk
                 }
                 runCatching { diskFile.delete() }
@@ -104,17 +109,17 @@ object ProductImageCache {
                 failedUrls[cleanUrl] = System.currentTimeMillis()
                 return@async null
             }
-            val decoded = decodeDownsampled(downloaded, MAX_THUMB_PX)
+            val decoded = decodeDownsampled(downloaded, maxEdgePx)
             if (decoded == null) {
                 failedUrls[cleanUrl] = System.currentTimeMillis()
                 return@async null
             }
             runCatching { diskFile.writeBytes(downloaded) }
-            memoryCache.put(cleanUrl, decoded)
+            memoryCache.put(key, decoded)
             decoded
         }
 
-        val winner = inFlight.putIfAbsent(cleanUrl, created) ?: created
+        val winner = inFlight.putIfAbsent(key, created) ?: created
         if (winner !== created) {
             created.cancel()
             return winner.await()
@@ -122,8 +127,17 @@ object ProductImageCache {
         return try {
             winner.await()
         } finally {
-            inFlight.remove(cleanUrl, winner)
+            inFlight.remove(key, winner)
         }
+    }
+
+    /** Downloads and returns raw image bytes (using disk cache if already fetched). */
+    suspend fun fetchCachedFile(context: Context, url: String): File? {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) return null
+        load(context, cleanUrl, maxEdgePx = 640) ?: return null
+        val diskFile = File(File(context.applicationContext.cacheDir, DIR_NAME), sha256Hex(cleanUrl) + ".img")
+        return diskFile.takeIf { it.exists() && it.length() > 0L }
     }
 
     /**
@@ -154,7 +168,7 @@ object ProductImageCache {
             connectTimeout = 5_000
             readTimeout = 8_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "LeafLoverAndroid/1.14")
+            setRequestProperty("User-Agent", "LeafLoverAndroid/1.15 (https://github.com/Sandronym/leaflove)")
             setRequestProperty("Accept", "image/webp,image/*,*/*;q=0.8")
         }
         try {

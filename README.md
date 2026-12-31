@@ -13,7 +13,7 @@ ohne eigenen Server und ohne Telegram-Bot.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.14.0` (versionCode `20`)
+- **Version:** `1.15.0` (versionCode `21`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -89,13 +89,13 @@ Voraussetzungen: JDK 17/21 und Android SDK (`ANDROID_HOME` gesetzt).
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeafLover-v1.14.0.apk` bereitgestellt).
+GitHub-Release als `LeafLover-v1.15.0.apk` bereitgestellt).
 
 ### Installation per Obtainium
 
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leaflove`
-2. Obtainium lädt das APK-Asset (`LeafLover-v1.14.0.apk`) aus dem Release.
+2. Obtainium lädt das APK-Asset (`LeafLover-v1.15.0.apk`) aus dem Release.
 3. Optional für KI-Funktionen: unter *Einstellungen → PlantDoc KI (Gemini)*
    einen eigenen API-Key aus dem [Google AI Studio](https://aistudio.google.com/apikey)
    hinterlegen (bei Bedarf später über den Backroom ausblendbar).

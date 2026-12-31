@@ -26,9 +26,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -58,15 +60,16 @@ import com.leaflover.app.domain.CareSuggestion
 import com.leaflover.app.domain.PLANT_PERSONAS
 import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.PlantSpecies
+import com.leaflover.app.domain.PlantTemplate
 import com.leaflover.app.domain.personaForNickname
 import com.leaflover.app.domain.plantImageFor
 import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.ForestTextField
 import com.leaflover.app.ui.components.GoldSwitch
-import com.leaflover.app.ui.components.PLANT_IMAGES
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantAvatar
+import com.leaflover.app.ui.components.PlantTemplateGalleryDialog
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SectionLabel
 import com.leaflover.app.ui.components.SpeciesPicker
@@ -100,10 +103,12 @@ fun PlantEditScreen(
     plant: PlantEntity?,
     otherNames: Set<String>,
     personas: List<PlantPersona> = PLANT_PERSONAS,
+    plantTemplates: List<PlantTemplate> = emptyList(),
     onBack: () -> Unit,
     onSave: (PlantEdit) -> Unit,
     onDelete: (() -> Unit)? = null,
     onImportPhoto: suspend (Uri) -> Pair<String, String>?,
+    onImportTemplateImage: suspend (String) -> Pair<String, String> = { url -> url to url },
     onIdentifyPhoto: suspend (String, CareFacts) -> PhotoPlantRecognition = { _, _ ->
         PhotoPlantRecognition(error = "Foto-Erkennung nicht aktiv.")
     },
@@ -133,6 +138,7 @@ fun PlantEditScreen(
     var heroImageRes by rememberSaveable(stateKey) { mutableStateOf(plant?.heroImageRes ?: "plant_generic") }
     var personaKey by rememberSaveable(stateKey) { mutableStateOf(plant?.personaKey) }
     var showPersonaPicker by remember { mutableStateOf(false) }
+    var showTemplateGallery by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     val facts = CareFacts(
@@ -177,7 +183,23 @@ fun PlantEditScreen(
     }
 
     val scope = rememberCoroutineScope()
-    val runPhotoIdentification: (String, Boolean) -> Unit = { photoPath, autoApplyIfEmpty ->
+    val applyPhotoRecognition: (PhotoPlantRecognition) -> Unit = { rec ->
+        if (rec.scientificName.isNotBlank()) {
+            scientificName = rec.scientificName
+            germanName = rec.germanName
+            if (rec.suggestions.isNotEmpty()) {
+                suggestions = rec.suggestions
+                applySuggestionMap(rec.suggestions)
+                docState = DocState.READY
+            } else {
+                // If photo recognition only found the species without care fields, ask Doc for care immediately!
+                typedChanges++
+            }
+            onNotice("Gattung & Bedürfnisse übernommen: ${speciesLabel(rec.scientificName, rec.germanName)} ✨")
+        }
+    }
+
+    val runPhotoIdentification: (String) -> Unit = { photoPath ->
         scope.launch {
             photoRecognizing = true
             photoRecognition = null
@@ -188,15 +210,6 @@ fun PlantEditScreen(
                 if (res.suggestions.isNotEmpty()) {
                     suggestions = res.suggestions
                     docState = DocState.READY
-                }
-                val shouldAutoApply = autoApplyIfEmpty && (isCreateMode || scientificName.isBlank())
-                if (shouldAutoApply) {
-                    scientificName = res.scientificName
-                    germanName = res.germanName
-                    if (res.suggestions.isNotEmpty()) {
-                        applySuggestionMap(res.suggestions)
-                    }
-                    onNotice("Doc erkennt: ${speciesLabel(res.scientificName, res.germanName)} – Bedürfnisse vorausgefüllt ✨")
                 }
             } else if (!res.error.isNullOrBlank()) {
                 onNotice(res.error)
@@ -215,7 +228,7 @@ fun PlantEditScreen(
                     imageRes = photo.first
                     heroImageRes = photo.second
                     // Automatically recognize species & care needs from the newly captured/picked photo!
-                    runPhotoIdentification(photo.second, true)
+                    runPhotoIdentification(photo.second)
                 }
             }
         },
@@ -263,8 +276,8 @@ fun PlantEditScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PlantAvatar(imageRes = imageRes, size = 92.dp, borderColor = Gold)
@@ -282,29 +295,33 @@ fun PlantEditScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(ForestSurface)
+                            .border(1.dp, ForestCardBorder, CircleShape)
                             .padding(13.dp)
                             .size(24.dp),
                     )
+                    Spacer(Modifier.height(4.dp))
                     Text("Kamera / Foto", color = GoldBright, fontSize = 11.sp)
                 }
-                PLANT_IMAGES.forEach { (key, label) ->
-                    Column(
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showTemplateGallery = true }
+                        .padding(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        Icons.Outlined.Collections,
+                        contentDescription = null,
+                        tint = Gold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                imageRes = key
-                                heroImageRes = if (key == "plant_brian") "hero_brian" else key
-                            }
-                            .padding(4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        PlantAvatar(
-                            imageRes = key,
-                            size = 50.dp,
-                            borderColor = if (key == imageRes) Gold else ForestCardBorder,
-                        )
-                        Text(label, color = Sage, fontSize = 11.sp)
-                    }
+                            .clip(CircleShape)
+                            .background(ForestSurface)
+                            .border(1.dp, ForestCardBorder, CircleShape)
+                            .padding(13.dp)
+                            .size(24.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text("Vorlagen", color = GoldBright, fontSize = 11.sp)
                 }
             }
 
@@ -318,7 +335,7 @@ fun PlantEditScreen(
                         .background(ForestSurface)
                         .border(1.dp, Gold.copy(alpha = if (photoRecognizing || photoRecognition?.scientificName?.isNotBlank() == true) 0.55f else 0.25f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (photoRecognizing) {
@@ -356,36 +373,34 @@ fun PlantEditScreen(
                                 lineHeight = 16.sp,
                             )
                         }
-                        val matchesCurrent = scientificName.equals(rec.scientificName, ignoreCase = true)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!matchesCurrent) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PillButton(
+                                text = "Gattung & Bedürfnisse übernehmen",
+                                icon = Icons.Outlined.AutoAwesome,
+                                onClick = { applyPhotoRecognition(rec) },
+                                filled = true,
+                                height = 36.dp,
+                                horizontalPadding = 10.dp,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1.45f),
+                            )
+                            if (hasCustomPhoto) {
                                 PillButton(
-                                    text = "Gattung & Bedürfnisse übernehmen",
-                                    icon = Icons.Outlined.AutoAwesome,
-                                    onClick = {
-                                        scientificName = rec.scientificName
-                                        germanName = rec.germanName
-                                        if (rec.suggestions.isNotEmpty()) {
-                                            suggestions = rec.suggestions
-                                            applySuggestionMap(rec.suggestions)
-                                            docState = DocState.READY
-                                        }
-                                        onNotice("Gattung & Doc-Bedürfnisse übernommen ✨")
-                                    },
-                                    filled = true,
-                                    height = 34.dp,
-                                    fontSize = 11.5.sp,
-                                )
-                            } else if (hasCustomPhoto) {
-                                PillButton(
-                                    text = "Foto erneut prüfen",
-                                    icon = Icons.Outlined.AutoAwesome,
-                                    onClick = { runPhotoIdentification(heroImageRes, false) },
+                                    text = "Erneut prüfen",
+                                    icon = Icons.Outlined.Refresh,
+                                    onClick = { runPhotoIdentification(heroImageRes) },
                                     filled = false,
                                     contentColor = GoldBright,
                                     borderColor = Gold.copy(alpha = 0.55f),
-                                    height = 32.dp,
-                                    fontSize = 11.5.sp,
+                                    height = 36.dp,
+                                    horizontalPadding = 10.dp,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }
@@ -393,7 +408,7 @@ fun PlantEditScreen(
                         PillButton(
                             text = "Gattung & Bedürfnisse per Foto erkennen",
                             icon = Icons.Outlined.AutoAwesome,
-                            onClick = { runPhotoIdentification(heroImageRes, isCreateMode || scientificName.isBlank()) },
+                            onClick = { runPhotoIdentification(heroImageRes) },
                             filled = false,
                             contentColor = GoldBright,
                             borderColor = Gold.copy(alpha = 0.55f),
@@ -656,6 +671,32 @@ fun PlantEditScreen(
                 enabled = canSave,
             )
         }
+    }
+
+    if (showTemplateGallery) {
+        PlantTemplateGalleryDialog(
+            templates = plantTemplates,
+            onSelect = { tpl ->
+                showTemplateGallery = false
+                if (isCreateMode || scientificName.isBlank()) {
+                    scientificName = tpl.scientificName
+                    germanName = tpl.germanName
+                    typedChanges++
+                }
+                if (tpl.imageUrl.isNotBlank()) {
+                    // Instant preview while saving local copy in background
+                    imageRes = tpl.imageUrl
+                    heroImageRes = tpl.imageUrl
+                    scope.launch {
+                        val saved = onImportTemplateImage(tpl.imageUrl)
+                        imageRes = saved.first
+                        heroImageRes = saved.second
+                    }
+                }
+                onNotice("Vorlage gewählt: ${tpl.germanName} (${tpl.scientificName}) 🌿")
+            },
+            onDismiss = { showTemplateGallery = false },
+        )
     }
 
     if (showPersonaPicker) {

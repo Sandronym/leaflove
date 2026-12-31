@@ -200,10 +200,12 @@ fun PlantChatScreen(
             title = plant.nickname,
             onBack = onBack,
             showDivider = true,
+            leadingAfterLogo = {
+                Spacer(Modifier.width(8.dp))
+                PlantAvatar(imageRes = plant.imageRes, size = 38.dp)
+            },
             modifier = Modifier.statusBarsPadding(),
-        ) {
-            PlantAvatar(imageRes = plant.imageRes, size = 42.dp)
-        }
+        )
         Conversation(
             messages = visible,
             isThinking = isThinking,

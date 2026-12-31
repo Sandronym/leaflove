@@ -40,12 +40,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Handyman
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +82,7 @@ import androidx.core.content.FileProvider
 import com.leaflover.app.BuildConfig
 import com.leaflover.app.data.HausmeisterEntry
 import com.leaflover.app.data.HausmeisterStore
+import com.leaflover.app.data.TroubleEntry
 import com.leaflover.app.data.hausmeisterReplyFor
 import com.leaflover.app.data.hausmeisterZipAttachmentRef
 import com.leaflover.app.ui.components.CircleIconButton
@@ -86,10 +93,13 @@ import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.formatChatTime
 import com.leaflover.app.ui.theme.ChatUserBubble
+import com.leaflover.app.ui.theme.ChipAmberBg
+import com.leaflover.app.ui.theme.ChipAmberText
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.Danger
 import com.leaflover.app.ui.theme.ForestBg
 import com.leaflover.app.ui.theme.ForestCardBorder
+import com.leaflover.app.ui.theme.ForestDivider
 import com.leaflover.app.ui.theme.ForestHeader
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
@@ -109,7 +119,8 @@ import java.io.FileInputStream
 fun HausmeisterScreen(
     originScreen: String,
     entries: List<HausmeisterEntry>,
-    troublesCount: Int,
+    troubles: List<TroubleEntry> = emptyList(),
+    showReplies: Boolean = true,
     onAddNote: (screen: String, text: String, attachments: List<String>) -> Unit,
     onImportScreenshot: suspend (Uri) -> String?,
     onUpdateNote: (id: Long, text: String) -> Unit,
@@ -120,11 +131,14 @@ fun HausmeisterScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val troublesCount = troubles.size
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf("") }
     val pendingAttachments = remember { mutableStateListOf<String>() }
     var confirmClear by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showReportPreview by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<HausmeisterEntry?>(null) }
     var editDraft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -207,6 +221,7 @@ fun HausmeisterScreen(
         ScreenHeader(
             title = "Hausmeister",
             onBack = onBack,
+            useBackArrow = true,
             showHausmeister = false,
             showSettings = false,
             showDivider = true,
@@ -297,9 +312,11 @@ fun HausmeisterScreen(
                                     },
                                     onDelete = { onDeleteNote(entry.id) },
                                 )
-                                HausmeisterReplyBubble(
-                                    text = hausmeisterReplyFor(entry.id),
-                                )
+                                if (showReplies) {
+                                    HausmeisterReplyBubble(
+                                        text = hausmeisterReplyFor(entry.id),
+                                    )
+                                }
                             }
                         }
                     }
@@ -369,6 +386,64 @@ fun HausmeisterScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
+                    // 3-dot menu left of the input pill -> opens the complete Hausmeister report preview!
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(ForestSurface, CircleShape)
+                                .border(1.dp, ForestCardBorder, CircleShape)
+                                .clickable { showMenu = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = "Hausmeister-Menü",
+                                tint = Gold,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false },
+                            containerColor = ForestSurfaceHigh,
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Bericht-Voransicht",
+                                        color = Cream,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Description,
+                                        contentDescription = null,
+                                        tint = Gold,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showReportPreview = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("ZIP-Paket teilen", color = Cream, fontSize = 14.sp) },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Share, null, tint = Sage, modifier = Modifier.size(18.dp))
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    shareZip()
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                     val inputShape = RoundedCornerShape(22.dp)
                     Row(
                         modifier = Modifier
@@ -480,6 +555,18 @@ fun HausmeisterScreen(
                 )
             }
         }
+    }
+
+    if (showReportPreview) {
+        HausmeisterReportPreviewDialog(
+            entries = entries,
+            troubles = troubles,
+            onShareZip = {
+                showReportPreview = false
+                shareZip()
+            },
+            onDismiss = { showReportPreview = false },
+        )
     }
 
     if (confirmClear) {
@@ -712,6 +799,235 @@ private fun HausmeisterReplyBubble(text: String) {
                     color = Cream.copy(alpha = 0.92f),
                     fontSize = 13.5.sp,
                     lineHeight = 18.sp,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Full visual preview of the Hausmeister `.zip` report bundle showing all notes,
+ * attached screenshot thumbnails, and captured Troubles log entries.
+ */
+@Composable
+private fun HausmeisterReportPreviewDialog(
+    entries: List<HausmeisterEntry>,
+    troubles: List<TroubleEntry>,
+    onShareZip: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val screenshotCount = remember(entries) { entries.sumOf { it.attachments.size } }
+    ForestDialog(onDismiss = onDismiss, title = "Hausmeister-Bericht") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Summary strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(ForestSurface)
+                    .border(1.dp, Gold.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "LeafLover ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        color = GoldBright,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "${entries.size} Notizen · $screenshotCount Bilder · ${troubles.size} Troubles",
+                        color = Sage,
+                        fontSize = 11.5.sp,
+                    )
+                }
+            }
+
+            // Section 1: Notes & Screenshots
+            Text(
+                text = "NOTIZEN & BILDER (${entries.size})",
+                color = Gold,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+            )
+            if (entries.isEmpty()) {
+                Text("Noch keine Hausmeister-Notizen vorhanden.", color = Sage, fontSize = 12.5.sp)
+            } else {
+                entries.forEach { entry ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ForestBg)
+                            .border(1.dp, ForestCardBorder, RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = entry.screen,
+                                color = GoldBright,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = formatChatTime(entry.createdAtEpochMs),
+                                color = SageDim,
+                                fontSize = 10.sp,
+                            )
+                        }
+                        SelectionContainer {
+                            Text(
+                                text = entry.text,
+                                color = Cream,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                        if (entry.attachments.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                entry.attachments.forEachIndexed { idx, path ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        ChatPhoto(
+                                            photoKey = path,
+                                            maxEdgePx = 280,
+                                            modifier = Modifier
+                                                .size(width = 96.dp, height = 74.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(1.dp, Gold.copy(alpha = 0.4f), RoundedCornerShape(8.dp)),
+                                        )
+                                        Text(
+                                            text = hausmeisterZipAttachmentRef(entry.id, idx, path).substringAfter("/"),
+                                            color = SageDim,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = ForestDivider)
+
+            // Section 2: Troubles-Log
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = ChipAmberText,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "TROUBLES-LOG (${troubles.size})",
+                    color = ChipAmberText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                )
+            }
+            if (troubles.isEmpty()) {
+                Text("Keine KI-Troubles protokolliert – alles lief sauber.", color = Sage, fontSize = 12.5.sp)
+            } else {
+                troubles.forEach { t ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ForestBg)
+                            .border(1.dp, ForestCardBorder, RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = t.category,
+                                color = ChipAmberText,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(ChipAmberBg)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = t.source,
+                                color = GoldBright,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = formatChatTime(t.createdAtEpochMs),
+                                color = SageDim,
+                                fontSize = 10.sp,
+                            )
+                        }
+                        Text(
+                            text = "Grund: ${t.reason}",
+                            color = Cream,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                        )
+                        if (t.userMessage.isNotBlank()) {
+                            Text(
+                                text = "User: ${t.userMessage}",
+                                color = Sage,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                        if (t.assistantReply.isNotBlank()) {
+                            Text(
+                                text = "Antwort: ${t.assistantReply}",
+                                color = SageDim,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(
+                    text = "Schließen",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    filled = false,
+                    contentColor = Sage,
+                    borderColor = ForestCardBorder,
+                )
+                PillButton(
+                    text = "ZIP teilen",
+                    icon = Icons.Outlined.Share,
+                    onClick = onShareZip,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }

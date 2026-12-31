@@ -114,6 +114,7 @@ import com.leaflover.app.ui.components.AnchoredOverlay
 import com.leaflover.app.ui.components.AnchoredOverlayHost
 import com.leaflover.app.ui.components.AppBottomBar
 import com.leaflover.app.ui.components.FloatingRoundButton
+import com.leaflover.app.ui.components.LocalOpenBackroom
 import com.leaflover.app.ui.components.LocalOpenHausmeister
 import com.leaflover.app.ui.components.LocalOpenSettings
 import com.leaflover.app.ui.components.LocalShowHausmeister
@@ -453,6 +454,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             hausmeisterOpen = true
                         },
                         LocalShowHausmeister provides backroomConfig.showHausmeisterButton,
+                        LocalOpenBackroom provides { showBackroomLogin = true },
                     ) {
                         if (hausmeisterOpen) {
                             val hausmeisterEntries by viewModel.hausmeisterEntries.collectAsStateWithLifecycle()
@@ -460,7 +462,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             HausmeisterScreen(
                                 originScreen = hausmeisterOrigin,
                                 entries = hausmeisterEntries,
-                                troublesCount = troublesEntries.size,
+                                troubles = troublesEntries,
+                                showReplies = uiState.settings.hausmeisterRepliesEnabled,
                                 onAddNote = viewModel::addHausmeisterNote,
                                 onImportScreenshot = viewModel::importHausmeisterScreenshot,
                                 onUpdateNote = viewModel::updateHausmeisterNote,
@@ -551,17 +554,20 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 onCheckGemini = { viewModel.checkGeminiConnection(silent = false) },
                                 onRemindersChange = viewModel::setRemindersEnabled,
                                 onQuietHoursChange = viewModel::setQuietHoursEnabled,
+                                onHausmeisterRepliesChange = viewModel::setHausmeisterRepliesEnabled,
                                 onSendTestNotification = viewModel::sendTestNotification,
                                 onRescheduleReminders = viewModel::rescheduleReminders,
                                 onBack = { settingsOpen = false },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (showAddPlant) {
+                            val plantTemplates by viewModel.plantTemplates.collectAsStateWithLifecycle()
                             // Unified Create & Edit screen with automatic Doc care + toxicity suggestions!
                             PlantEditScreen(
                                 plant = null,
                                 otherNames = uiState.plants.map { it.nickname.lowercase() }.toSet(),
                                 personas = backroomConfig.personas,
+                                plantTemplates = plantTemplates,
                                 onBack = { showAddPlant = false },
                                 onSave = { edit ->
                                     viewModel.addPlant(
@@ -589,17 +595,20 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 },
                                 onDelete = null,
                                 onImportPhoto = viewModel::importPlantPhoto,
+                                onImportTemplateImage = viewModel::importTemplateImage,
                                 onIdentifyPhoto = viewModel::identifyPlantFromPhoto,
                                 onSuggestCare = viewModel::suggestCare,
                                 onNotice = viewModel::postEvent,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else if (detailPlant != null && editing) {
+                            val plantTemplates by viewModel.plantTemplates.collectAsStateWithLifecycle()
                             PlantEditScreen(
                                 plant = detailPlant,
                                 otherNames = uiState.plants.filter { it.id != detailPlant.id }
                                     .map { it.nickname.lowercase() }.toSet(),
                                 personas = backroomConfig.personas,
+                                plantTemplates = plantTemplates,
                                 onBack = { editing = false },
                                 onSave = {
                                     viewModel.savePlant(detailPlant.id, it)
@@ -610,6 +619,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                     detailPlantId = null
                                 },
                                 onImportPhoto = viewModel::importPlantPhoto,
+                                onImportTemplateImage = viewModel::importTemplateImage,
                                 onIdentifyPhoto = viewModel::identifyPlantFromPhoto,
                                 onSuggestCare = viewModel::suggestCare,
                                 onNotice = viewModel::postEvent,

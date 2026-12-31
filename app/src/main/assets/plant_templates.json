@@ -1,0 +1,1602 @@
+[
+  {
+    "id": "monstera_deliciosa",
+    "scientific_name": "Monstera deliciosa",
+    "german_name": "Fensterblatt",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2e/Monstera_deliciosa2.jpg/500px-Monstera_deliciosa2.jpg"
+  },
+  {
+    "id": "dracaena_trifasciata",
+    "scientific_name": "Dracaena trifasciata",
+    "german_name": "Bogenhanf",
+    "family": "Asparagaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/Snake_Plant_%28Sansevieria_trifasciata_%27Laurentii%27%29.jpg/500px-Snake_Plant_%28Sansevieria_trifasciata_%27Laurentii%27%29.jpg"
+  },
+  {
+    "id": "zamioculcas_zamiifolia",
+    "scientific_name": "Zamioculcas zamiifolia",
+    "german_name": "Glücksfeder",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/Zamioculcas_zamiifolia_1.jpg/500px-Zamioculcas_zamiifolia_1.jpg"
+  },
+  {
+    "id": "ficus_elastica",
+    "scientific_name": "Ficus elastica",
+    "german_name": "Gummibaum",
+    "family": "Moraceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/Ficus_elastica_leaves_02.JPG/500px-Ficus_elastica_leaves_02.JPG"
+  },
+  {
+    "id": "ficus_lyrata",
+    "scientific_name": "Ficus lyrata",
+    "german_name": "Geigenfeige",
+    "family": "Moraceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/84/Starr_031108-0130_Ficus_lyrata.jpg/500px-Starr_031108-0130_Ficus_lyrata.jpg"
+  },
+  {
+    "id": "ficus_benjamina",
+    "scientific_name": "Ficus benjamina",
+    "german_name": "Birkenfeige",
+    "family": "Moraceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/19/Starr-080608-7576-Ficus_benjamina-habit_with_Laysan_albatross-Gym_Sand_Island-Midway_Atoll_%2824823189861%29.jpg/500px-Starr-080608-7576-Ficus_benjamina-habit_with_Laysan_albatross-Gym_Sand_Island-Midway_Atoll_%2824823189861%29.jpg"
+  },
+  {
+    "id": "alocasia_zebrina",
+    "scientific_name": "Alocasia zebrina",
+    "german_name": "Zebra-Pfeilblatt",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/17/Alocasia_zebrina_4zz.jpg/500px-Alocasia_zebrina_4zz.jpg"
+  },
+  {
+    "id": "alocasia_baginda",
+    "scientific_name": "Alocasia baginda",
+    "german_name": "Drachenschuppen-Alocasia",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/PXL_20220721_201128151.jpg/500px-PXL_20220721_201128151.jpg"
+  },
+  {
+    "id": "alocasia_reginula",
+    "scientific_name": "Alocasia reginula",
+    "german_name": "Black-Velvet-Alocasia",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Alocasia_reginula_%28Philippines%29_01.jpg/500px-Alocasia_reginula_%28Philippines%29_01.jpg"
+  },
+  {
+    "id": "alocasia_micholitziana",
+    "scientific_name": "Alocasia micholitziana",
+    "german_name": "Grünsamt-Alocasia (Frydek)",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Alocasia_micholitziana.JPG/500px-Alocasia_micholitziana.JPG"
+  },
+  {
+    "id": "alocasia_cuprea",
+    "scientific_name": "Alocasia cuprea",
+    "german_name": "Kupfer-Alocasia",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3c/Alocasia_cuprea_-_Victoriahuset%2C_Bergianska_tr%C3%A4dg%C3%A5rden_-_Stockholm%2C_Sweden_-_DSC00282.JPG/500px-Alocasia_cuprea_-_Victoriahuset%2C_Bergianska_tr%C3%A4dg%C3%A5rden_-_Stockholm%2C_Sweden_-_DSC00282.JPG"
+  },
+  {
+    "id": "alocasia_wentii",
+    "scientific_name": "Alocasia wentii",
+    "german_name": "Kupfer-Pfeilblatt",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b1/Alocasia_macrorrhiza_-_Val_Rahmeh_-_DSC04449.JPG/500px-Alocasia_macrorrhiza_-_Val_Rahmeh_-_DSC04449.JPG"
+  },
+  {
+    "id": "colocasia_esculenta",
+    "scientific_name": "Colocasia esculenta",
+    "german_name": "Taro-Elefantenohr",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Colocasia_esculenta_-_amantedarmanin_-_32648831.jpeg/500px-Colocasia_esculenta_-_amantedarmanin_-_32648831.jpeg"
+  },
+  {
+    "id": "caladium_bicolor",
+    "scientific_name": "Caladium bicolor",
+    "german_name": "Buntwurz",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f8/Caladium_bicolor_2.jpg/500px-Caladium_bicolor_2.jpg"
+  },
+  {
+    "id": "dieffenbachia_seguine",
+    "scientific_name": "Dieffenbachia seguine",
+    "german_name": "Dieffenbachie",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Starr_061212-2331_Dieffenbachia_seguine.jpg/500px-Starr_061212-2331_Dieffenbachia_seguine.jpg"
+  },
+  {
+    "id": "aglaonema_commutatum",
+    "scientific_name": "Aglaonema commutatum",
+    "german_name": "Kolbenfaden",
+    "family": "Araceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Aglaonema_commutatum_kz1.jpg/500px-Aglaonema_commutatum_kz1.jpg"
+  },
+  {
+    "id": "goeppertia_orbifolia",
+    "scientific_name": "Goeppertia orbifolia",
+    "german_name": "Korbmarante Orbifolia",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fa/Calathea_orbifolia_2.jpg/500px-Calathea_orbifolia_2.jpg"
+  },
+  {
+    "id": "goeppertia_makoyana",
+    "scientific_name": "Goeppertia makoyana",
+    "german_name": "Pfauen-Korbmarante",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ae/CalatheaMakoyana.jpg/500px-CalatheaMakoyana.jpg"
+  },
+  {
+    "id": "goeppertia_insignis",
+    "scientific_name": "Goeppertia insignis",
+    "german_name": "Klapperschlangen-Calathea",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/79/CalatheaLancifolia.jpg/500px-CalatheaLancifolia.jpg"
+  },
+  {
+    "id": "goeppertia_roseopicta",
+    "scientific_name": "Goeppertia roseopicta",
+    "german_name": "Rosengemalte Korbmarante",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3f/Goeppertia_roseopicta.jpg/500px-Goeppertia_roseopicta.jpg"
+  },
+  {
+    "id": "goeppertia_zebrina",
+    "scientific_name": "Goeppertia zebrina",
+    "german_name": "Zebra-Korbmarante",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0d/CalatheaZebrina.jpg/500px-CalatheaZebrina.jpg"
+  },
+  {
+    "id": "goeppertia_rufibarba",
+    "scientific_name": "Goeppertia rufibarba",
+    "german_name": "Samt-Calathea",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/33/Furry_Feather_%28Calathea_rufibarba%29_%283073332096%29_%282%29.jpg/500px-Furry_Feather_%28Calathea_rufibarba%29_%283073332096%29_%282%29.jpg"
+  },
+  {
+    "id": "goeppertia_majestica",
+    "scientific_name": "Goeppertia majestica",
+    "german_name": "Nadelstreifen-Calathea",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/35/Calathea_ornata_%27Roseo-lineata%27_kz1.jpg/500px-Calathea_ornata_%27Roseo-lineata%27_kz1.jpg"
+  },
+  {
+    "id": "maranta_leuconeura",
+    "scientific_name": "Maranta leuconeura",
+    "german_name": "Pfeilwurz (Gebetspflanze)",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4a/Maranta_leuconeura3.jpg/500px-Maranta_leuconeura3.jpg"
+  },
+  {
+    "id": "ctenanthe_burle_marxii",
+    "scientific_name": "Ctenanthe burle-marxii",
+    "german_name": "Fischgräten-Pfeilwurz",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Ctenanthe_burle-marxii.jpg/500px-Ctenanthe_burle-marxii.jpg"
+  },
+  {
+    "id": "stromanthe_thalia",
+    "scientific_name": "Stromanthe thalia",
+    "german_name": "Triostar-Stromanthe",
+    "family": "Marantaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Stromanthe_sanguinea_in_garden_in_Manaus%2C_Brazil.jpg/500px-Stromanthe_sanguinea_in_garden_in_Manaus%2C_Brazil.jpg"
+  },
+  {
+    "id": "chlorophytum_comosum",
+    "scientific_name": "Chlorophytum comosum",
+    "german_name": "Grünlilie",
+    "family": "Asparagaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b1/Hierbabuena_0611_Revised.jpg/500px-Hierbabuena_0611_Revised.jpg"
+  },
+  {
+    "id": "pilea_peperomioides",
+    "scientific_name": "Pilea peperomioides",
+    "german_name": "Ufopflanze",
+    "family": "Urticaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/Pilea_peperomioides_Chinese_money_plant.jpg/500px-Pilea_peperomioides_Chinese_money_plant.jpg"
+  },
+  {
+    "id": "pilea_cadierei",
+    "scientific_name": "Pilea cadierei",
+    "german_name": "Aluminiumpflanze",
+    "family": "Urticaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/30/PileaCadierei.jpg/500px-PileaCadierei.jpg"
+  },
+  {
+    "id": "peperomia_obtusifolia",
+    "scientific_name": "Peperomia obtusifolia",
+    "german_name": "Fleischiger Zwergpfeffer",
+    "family": "Piperaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/19/Peperomia_obtusifolia_3-OB9.jpg/500px-Peperomia_obtusifolia_3-OB9.jpg"
+  },
+  {
+    "id": "peperomia_argyreia",
+    "scientific_name": "Peperomia argyreia",
+    "german_name": "Wassermelonen-Peperomie",
+    "family": "Piperaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/Peperomia_argyreia.jpg/500px-Peperomia_argyreia.jpg"
+  },
+  {
+    "id": "peperomia_caperata",
+    "scientific_name": "Peperomia caperata",
+    "german_name": "Runzel-Zwergpfeffer",
+    "family": "Piperaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/75/%28MHNT%29_Peperomia_caperata.jpg/500px-%28MHNT%29_Peperomia_caperata.jpg"
+  },
+  {
+    "id": "peperomia_polybotrya",
+    "scientific_name": "Peperomia polybotrya",
+    "german_name": "Regentropfen-Peperomie",
+    "family": "Piperaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/Coin_Leaf_Peperomia_%28Peperomia_polybotrya_%27Jayde%27%29_2.jpg/500px-Coin_Leaf_Peperomia_%28Peperomia_polybotrya_%27Jayde%27%29_2.jpg"
+  },
+  {
+    "id": "begonia_maculata",
+    "scientific_name": "Begonia maculata",
+    "german_name": "Forellenbegonie",
+    "family": "Begoniaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/df/Begonia_maculata3073316230.jpg/500px-Begonia_maculata3073316230.jpg"
+  },
+  {
+    "id": "begonia_rex",
+    "scientific_name": "Begonia rex",
+    "german_name": "Königsbegonie",
+    "family": "Begoniaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/62/Painted_Leaved_Begonia._Begonia_rex_Putz._Flore_des_serres_et_des_jardins_de_l%27Europe_v.12_%281857%29.jpg/500px-Painted_Leaved_Begonia._Begonia_rex_Putz._Flore_des_serres_et_des_jardins_de_l%27Europe_v.12_%281857%29.jpg"
+  },
+  {
+    "id": "begonia_masoniana",
+    "scientific_name": "Begonia masoniana",
+    "german_name": "Eisernes-Kreuz-Begonie",
+    "family": "Begoniaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f0/Begonia_masoniana-Auteuil_02.JPG/500px-Begonia_masoniana-Auteuil_02.JPG"
+  },
+  {
+    "id": "fittonia_albivenis",
+    "scientific_name": "Fittonia albivenis",
+    "german_name": "Mosaikpflanze",
+    "family": "Acanthaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/72/Colpfl25.jpg/500px-Colpfl25.jpg"
+  },
+  {
+    "id": "hypoestes_phyllostachya",
+    "scientific_name": "Hypoestes phyllostachya",
+    "german_name": "Punktblume",
+    "family": "Acanthaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Starr_080117-1693_Hypoestes_phyllostachya.jpg/500px-Starr_080117-1693_Hypoestes_phyllostachya.jpg"
+  },
+  {
+    "id": "aspidistra_elatior",
+    "scientific_name": "Aspidistra elatior",
+    "german_name": "Schusterpalme",
+    "family": "Asparagaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/Aspidistra_elatior1.jpg/500px-Aspidistra_elatior1.jpg"
+  },
+  {
+    "id": "fatsia_japonica",
+    "scientific_name": "Fatsia japonica",
+    "german_name": "Zimmeraralie",
+    "family": "Araliaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f4/Old_Fatsia_japonica_with_blosems.jpg/500px-Old_Fatsia_japonica_with_blosems.jpg"
+  },
+  {
+    "id": "heptapleurum_arboricola",
+    "scientific_name": "Heptapleurum arboricola",
+    "german_name": "Kleine Strahlenaralie",
+    "family": "Araliaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/82/Schefflera_arboricola%2C_vrugte%2C_a%2C_Pretoria.jpg/500px-Schefflera_arboricola%2C_vrugte%2C_a%2C_Pretoria.jpg"
+  },
+  {
+    "id": "polyscias_scutellaria",
+    "scientific_name": "Polyscias scutellaria",
+    "german_name": "Fiederaralie",
+    "family": "Araliaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/70/Polyscias_scutellaria_-_Krohn_Conservatory_-_DSC03688.JPG/500px-Polyscias_scutellaria_-_Krohn_Conservatory_-_DSC03688.JPG"
+  },
+  {
+    "id": "codiaeum_variegatum",
+    "scientific_name": "Codiaeum variegatum",
+    "german_name": "Wunderstrauch (Kroton)",
+    "family": "Euphorbiaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bf/Colpfl05.jpg/500px-Colpfl05.jpg"
+  },
+  {
+    "id": "cordyline_fruticosa",
+    "scientific_name": "Cordyline fruticosa",
+    "german_name": "Keulenlilie",
+    "family": "Asparagaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Cordyline_fruticosa_%2820262433874%29.jpg/500px-Cordyline_fruticosa_%2820262433874%29.jpg"
+  },
+  {
+    "id": "strelitzia_nicolai",
+    "scientific_name": "Strelitzia nicolai",
+    "german_name": "Baum-Strelitzie",
+    "family": "Strelitziaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/ba/Strelitzia_nicolai_3.jpg/500px-Strelitzia_nicolai_3.jpg"
+  },
+  {
+    "id": "musa_acuminata",
+    "scientific_name": "Musa acuminata",
+    "german_name": "Zwergbanane",
+    "family": "Musaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Musa_acuminata_in_india01.jpg/500px-Musa_acuminata_in_india01.jpg"
+  },
+  {
+    "id": "pachira_aquatica",
+    "scientific_name": "Pachira aquatica",
+    "german_name": "Glückskastanie",
+    "family": "Malvaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/60/Flickr_-_archer10_%28Dennis%29_-_Guatemala-1376.jpg/500px-Flickr_-_archer10_%28Dennis%29_-_Guatemala-1376.jpg"
+  },
+  {
+    "id": "beaucarnea_recurvata",
+    "scientific_name": "Beaucarnea recurvata",
+    "german_name": "Elefantenfuß",
+    "family": "Asparagaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7e/Beaucarnea_recurvata%2C_Ocampo%2C_Tamaulipas%2C_Mexico_1.jpg/500px-Beaucarnea_recurvata%2C_Ocampo%2C_Tamaulipas%2C_Mexico_1.jpg"
+  },
+  {
+    "id": "yucca_gigantea",
+    "scientific_name": "Yucca gigantea",
+    "german_name": "Yucca-Palme",
+    "family": "Asparagaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bd/Yucca_gigantea_-_Jard%C3%ADn_Bot%C3%A1nico_Canario_Viera_y_Clavijo_-_Gran_Canaria.jpg/500px-Yucca_gigantea_-_Jard%C3%ADn_Bot%C3%A1nico_Canario_Viera_y_Clavijo_-_Gran_Canaria.jpg"
+  },
+  {
+    "id": "coleus_scutellarioides",
+    "scientific_name": "Coleus scutellarioides",
+    "german_name": "Buntnessel",
+    "family": "Lamiaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/Plectranthus_scutellarioides_-_El_Yunque_nat_park_PR_IMG_2120.JPG/500px-Plectranthus_scutellarioides_-_El_Yunque_nat_park_PR_IMG_2120.JPG"
+  },
+  {
+    "id": "oxalis_triangularis",
+    "scientific_name": "Oxalis triangularis",
+    "german_name": "Dreieckiger Glücksklee",
+    "family": "Oxalidaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/Oxalis_triangularis6.jpg/500px-Oxalis_triangularis6.jpg"
+  },
+  {
+    "id": "cyperus_alternifolius",
+    "scientific_name": "Cyperus alternifolius",
+    "german_name": "Zyperngras",
+    "family": "Cyperaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/7/76/Cyperus_alternifolius_2.jpg"
+  },
+  {
+    "id": "araucaria_heterophylla",
+    "scientific_name": "Araucaria heterophylla",
+    "german_name": "Zimmertanne",
+    "family": "Araucariaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/10/Norfolk-Island-Pines.jpg/500px-Norfolk-Island-Pines.jpg"
+  },
+  {
+    "id": "radermachera_sinica",
+    "scientific_name": "Radermachera sinica",
+    "german_name": "Zimmeresche",
+    "family": "Bignoniaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/53/Radermachera_sinica_-_%22China_Doll_tree%22_%283_photos%29_%284400613119%29.jpg/500px-Radermachera_sinica_-_%22China_Doll_tree%22_%283_photos%29_%284400613119%29.jpg"
+  },
+  {
+    "id": "tradescantia_spathacea",
+    "scientific_name": "Tradescantia spathacea",
+    "german_name": "Moses im Körbchen",
+    "family": "Commelinaceae",
+    "category": "Blattpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/Tradescantia_spathacea_%28_Moses-in-the-cradle_%29.jpg/500px-Tradescantia_spathacea_%28_Moses-in-the-cradle_%29.jpg"
+  },
+  {
+    "id": "monstera_adansonii",
+    "scientific_name": "Monstera adansonii",
+    "german_name": "Monstera Monkey Leaf",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/Monstera_adansonii_79319231.jpg/500px-Monstera_adansonii_79319231.jpg"
+  },
+  {
+    "id": "monstera_dubia",
+    "scientific_name": "Monstera dubia",
+    "german_name": "Schindel-Monstera",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/8/82/10790-Monstera_dubia_juv.-Ventuari.jpg"
+  },
+  {
+    "id": "monstera_siltepecana",
+    "scientific_name": "Monstera siltepecana",
+    "german_name": "Silber-Monstera",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d3/Monstera_siltepecana_kz01.jpg/500px-Monstera_siltepecana_kz01.jpg"
+  },
+  {
+    "id": "monstera_standleyana",
+    "scientific_name": "Monstera standleyana",
+    "german_name": "Kobra-Monstera",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Monstera_standleyana_-_Eric_Knight_-_357440649.jpeg/500px-Monstera_standleyana_-_Eric_Knight_-_357440649.jpeg"
+  },
+  {
+    "id": "monstera_karstenianum",
+    "scientific_name": "Monstera karstenianum",
+    "german_name": "Monstera Peru",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/Map_of_Native_Range_of_Philodendron_opacum.png/500px-Map_of_Native_Range_of_Philodendron_opacum.png"
+  },
+  {
+    "id": "rhaphidophora_tetrasperma",
+    "scientific_name": "Rhaphidophora tetrasperma",
+    "german_name": "Mini-Monstera",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/db/Rhaphidophora_tetrasperma.jpg/500px-Rhaphidophora_tetrasperma.jpg"
+  },
+  {
+    "id": "rhaphidophora_decursiva",
+    "scientific_name": "Rhaphidophora decursiva",
+    "german_name": "Drachenschwanz-Pflanze",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/RhaphidophoradecursivaRBG2.jpg/500px-RhaphidophoradecursivaRBG2.jpg"
+  },
+  {
+    "id": "epipremnum_aureum",
+    "scientific_name": "Epipremnum aureum",
+    "german_name": "Efeutute",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/62/Money_Plant_%28Epipremnum_aureum%29_4.jpg/500px-Money_Plant_%28Epipremnum_aureum%29_4.jpg"
+  },
+  {
+    "id": "epipremnum_pinnatum",
+    "scientific_name": "Epipremnum pinnatum",
+    "german_name": "Cebu-Blue-Efeutute",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8f/Wild_Epipremnum_pinnatum_%28tibatib%29_-_Misamis_Oriental%2C_Philippines_04.jpg/500px-Wild_Epipremnum_pinnatum_%28tibatib%29_-_Misamis_Oriental%2C_Philippines_04.jpg"
+  },
+  {
+    "id": "scindapsus_pictus",
+    "scientific_name": "Scindapsus pictus",
+    "german_name": "Gefleckte Efeutute",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ca/Scindapsus_pictus_01.jpg/500px-Scindapsus_pictus_01.jpg"
+  },
+  {
+    "id": "scindapsus_treubii",
+    "scientific_name": "Scindapsus treubii",
+    "german_name": "Silber-Scindapsus",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/ca/Scindapsus_pictus_01.jpg/500px-Scindapsus_pictus_01.jpg"
+  },
+  {
+    "id": "philodendron_hederaceum",
+    "scientific_name": "Philodendron hederaceum",
+    "german_name": "Herzblatt-Philodendron",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bb/Philodendron_scandens_subsp_oxycardium2.jpg/500px-Philodendron_scandens_subsp_oxycardium2.jpg"
+  },
+  {
+    "id": "philodendron_melanochrysum",
+    "scientific_name": "Philodendron melanochrysum",
+    "german_name": "Samt-Philodendron",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/PhilodendronMelanochrysum.jpg/500px-PhilodendronMelanochrysum.jpg"
+  },
+  {
+    "id": "philodendron_verrucosum",
+    "scientific_name": "Philodendron verrucosum",
+    "german_name": "Warzen-Philodendron",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/be/Philodendron_verrucosum_58629212.jpg/500px-Philodendron_verrucosum_58629212.jpg"
+  },
+  {
+    "id": "philodendron_hastatum",
+    "scientific_name": "Philodendron hastatum",
+    "german_name": "Silberschwert-Philodendron",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/Philodendron_hastatum_kz1.jpg/500px-Philodendron_hastatum_kz1.jpg"
+  },
+  {
+    "id": "philodendron_squamiferum",
+    "scientific_name": "Philodendron squamiferum",
+    "german_name": "Schuppenstiel-Philodendron",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/46/Philodendron_squamiferum_-_Berlin_Botanical_Garden_-_IMG_8719.JPG/500px-Philodendron_squamiferum_-_Berlin_Botanical_Garden_-_IMG_8719.JPG"
+  },
+  {
+    "id": "syngonium_podophyllum",
+    "scientific_name": "Syngonium podophyllum",
+    "german_name": "Purpurtute",
+    "family": "Araceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/58/Zingiber_malaysianum.jpg/500px-Zingiber_malaysianum.jpg"
+  },
+  {
+    "id": "ficus_pumila",
+    "scientific_name": "Ficus pumila",
+    "german_name": "Kletterfeige",
+    "family": "Moraceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fb/Ficus_pumila_%28Leafs%29.jpg/500px-Ficus_pumila_%28Leafs%29.jpg"
+  },
+  {
+    "id": "hedera_helix",
+    "scientific_name": "Hedera helix",
+    "german_name": "Gemeiner Efeu",
+    "family": "Araliaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5a/Hedera_helix_Dover.jpg/500px-Hedera_helix_Dover.jpg"
+  },
+  {
+    "id": "cissus_alata",
+    "scientific_name": "Cissus alata",
+    "german_name": "Königswein",
+    "family": "Vitaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/Cissus_alata_Leaves.JPG/500px-Cissus_alata_Leaves.JPG"
+  },
+  {
+    "id": "tradescantia_zebrina",
+    "scientific_name": "Tradescantia zebrina",
+    "german_name": "Zebra-Ampelkraut",
+    "family": "Commelinaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fd/Zebrina_pendula_20060521_2_closer.jpg/500px-Zebrina_pendula_20060521_2_closer.jpg"
+  },
+  {
+    "id": "tradescantia_fluminensis",
+    "scientific_name": "Tradescantia fluminensis",
+    "german_name": "Dreimasterblume",
+    "family": "Commelinaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ef/Tradescantia_fluminensis_%28Flowers%29.jpg/500px-Tradescantia_fluminensis_%28Flowers%29.jpg"
+  },
+  {
+    "id": "tradescantia_pallida",
+    "scientific_name": "Tradescantia pallida",
+    "german_name": "Purpurblatt",
+    "family": "Commelinaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Trapoeraba-roxa_%28do_tupi_%2Atarapoeraba%29_em_Bag%C3%A9%2C_RS%2C_Brasil_-_55378584901.jpg/500px-Trapoeraba-roxa_%28do_tupi_%2Atarapoeraba%29_em_Bag%C3%A9%2C_RS%2C_Brasil_-_55378584901.jpg"
+  },
+  {
+    "id": "callisia_repens",
+    "scientific_name": "Callisia repens",
+    "german_name": "Kriechendes Schönpolster",
+    "family": "Commelinaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Callisia_repens_starr.jpg/500px-Callisia_repens_starr.jpg"
+  },
+  {
+    "id": "hoya_carnosa",
+    "scientific_name": "Hoya carnosa",
+    "german_name": "Porzellanblume (Wachsblume)",
+    "family": "Apocynaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ea/NKN-2007-06-13_114250_Hoya_Carnosa_%28Yvan_Leduc_author_for_Wikipedia%29.jpg/500px-NKN-2007-06-13_114250_Hoya_Carnosa_%28Yvan_Leduc_author_for_Wikipedia%29.jpg"
+  },
+  {
+    "id": "hoya_australis",
+    "scientific_name": "Hoya australis",
+    "german_name": "Australische Wachsblume",
+    "family": "Apocynaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Hoya_australis_Fagg.jpg"
+  },
+  {
+    "id": "hoya_bella",
+    "scientific_name": "Hoya bella",
+    "german_name": "Schöne Wachsblume",
+    "family": "Apocynaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d1/%E7%BE%8E%E9%BA%97%E6%AF%AC%E8%98%AD_Hoya_bella_-%E9%A6%99%E6%B8%AF%E5%85%AC%E5%9C%92_Hong_Kong_Park-_%289240227808%29.jpg/500px-%E7%BE%8E%E9%BA%97%E6%AF%AC%E8%98%AD_Hoya_bella_-%E9%A6%99%E6%B8%AF%E5%85%AC%E5%9C%92_Hong_Kong_Park-_%289240227808%29.jpg"
+  },
+  {
+    "id": "hoya_linearis",
+    "scientific_name": "Hoya linearis",
+    "german_name": "Faden-Wachsblume",
+    "family": "Apocynaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/05/Hoya_linearis_Curtis_Botanical_Magazine_vol109_1883_pl6682.jpg/500px-Hoya_linearis_Curtis_Botanical_Magazine_vol109_1883_pl6682.jpg"
+  },
+  {
+    "id": "hoya_pubicalyx",
+    "scientific_name": "Hoya pubicalyx",
+    "german_name": "Silberfleck-Wachsblume",
+    "family": "Apocynaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6f/Hoya_pubicalyx_-_77.jpg/500px-Hoya_pubicalyx_-_77.jpg"
+  },
+  {
+    "id": "ceropegia_woodii",
+    "scientific_name": "Ceropegia woodii",
+    "german_name": "Leuchterblume (String of Hearts)",
+    "family": "Apocynaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/5/55/Ceropegia_linearis_subsp_woodii.jpg"
+  },
+  {
+    "id": "peperomia_rotundifolia",
+    "scientific_name": "Peperomia rotundifolia",
+    "german_name": "Münzblatt-Peperomie",
+    "family": "Piperaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/61/Peperomia_rotundifolia_var._rotundifolia.jpg/500px-Peperomia_rotundifolia_var._rotundifolia.jpg"
+  },
+  {
+    "id": "peperomia_prostrata",
+    "scientific_name": "Peperomia prostrata",
+    "german_name": "Schildkrötenranke",
+    "family": "Piperaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/63/Peperomia_prostrata_kz01.jpg/500px-Peperomia_prostrata_kz01.jpg"
+  },
+  {
+    "id": "soleirolia_soleirolii",
+    "scientific_name": "Soleirolia soleirolii",
+    "german_name": "Bubikopf",
+    "family": "Urticaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2f/Soleirolia_soleirolii002.JPG/500px-Soleirolia_soleirolii002.JPG"
+  },
+  {
+    "id": "muehlenbeckia_complexa",
+    "scientific_name": "Muehlenbeckia complexa",
+    "german_name": "Drahtstrauch",
+    "family": "Polygonaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Muehlenbeckia_complexa_in_flower_T2i_IMG_104_1452.jpg/500px-Muehlenbeckia_complexa_in_flower_T2i_IMG_104_1452.jpg"
+  },
+  {
+    "id": "saxifraga_stolonifera",
+    "scientific_name": "Saxifraga stolonifera",
+    "german_name": "Judenbart (Steinbrech)",
+    "family": "Saxifragaceae",
+    "category": "Rankpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4d/Saxifraga_stolonifera_%28flower_s5%29.jpg/500px-Saxifraga_stolonifera_%28flower_s5%29.jpg"
+  },
+  {
+    "id": "chrysalidocarpus_lutescens",
+    "scientific_name": "Chrysalidocarpus lutescens",
+    "german_name": "Goldfruchtpalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/22/%E6%95%A3%E5%B0%BE%E8%91%B5Dypsis_lutescens_20210511145013_05.jpg/500px-%E6%95%A3%E5%B0%BE%E8%91%B5Dypsis_lutescens_20210511145013_05.jpg"
+  },
+  {
+    "id": "chamaedorea_elegans",
+    "scientific_name": "Chamaedorea elegans",
+    "german_name": "Bergpalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/64/Chamaedorea_elegans_Mart.JPG/500px-Chamaedorea_elegans_Mart.JPG"
+  },
+  {
+    "id": "howea_forsteriana",
+    "scientific_name": "Howea forsteriana",
+    "german_name": "Kentiapalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/99/Howea_forsteriana_Lord_Howe_Island.jpg/500px-Howea_forsteriana_Lord_Howe_Island.jpg"
+  },
+  {
+    "id": "rhapis_excelsa",
+    "scientific_name": "Rhapis excelsa",
+    "german_name": "Steckenpalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/Arya_-_Rhapis_excelsa_at_hotel_citradream_Cirebon_2019_0.jpg/500px-Arya_-_Rhapis_excelsa_at_hotel_citradream_Cirebon_2019_0.jpg"
+  },
+  {
+    "id": "phoenix_roebelenii",
+    "scientific_name": "Phoenix roebelenii",
+    "german_name": "Zwergdattelpalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/Starr_070124-3839_Phoenix_roebelenii.jpg/500px-Starr_070124-3839_Phoenix_roebelenii.jpg"
+  },
+  {
+    "id": "livistona_chinensis",
+    "scientific_name": "Livistona chinensis",
+    "german_name": "Chinesische Schirmpalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f6/Livistona-chinensis.jpg/500px-Livistona-chinensis.jpg"
+  },
+  {
+    "id": "caryota_mitis",
+    "scientific_name": "Caryota mitis",
+    "german_name": "Fischschwanzpalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/99/Caryota_mitis_leaves.jpg/500px-Caryota_mitis_leaves.jpg"
+  },
+  {
+    "id": "cocos_nucifera",
+    "scientific_name": "Cocos nucifera",
+    "german_name": "Kokospalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/32/Cocos_nucifera_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-187.jpg/500px-Cocos_nucifera_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-187.jpg"
+  },
+  {
+    "id": "cycas_revoluta",
+    "scientific_name": "Cycas revoluta",
+    "german_name": "Sagopalme",
+    "family": "Cycadaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Cycas_inflorescence.jpg/500px-Cycas_inflorescence.jpg"
+  },
+  {
+    "id": "trachycarpus_fortunei",
+    "scientific_name": "Trachycarpus fortunei",
+    "german_name": "Hanfpalme",
+    "family": "Arecaceae",
+    "category": "Palmen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/TrachycarpusFortunei.jpg/500px-TrachycarpusFortunei.jpg"
+  },
+  {
+    "id": "nephrolepis_exaltata",
+    "scientific_name": "Nephrolepis exaltata",
+    "german_name": "Schwertfarn",
+    "family": "Nephrolepidaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/30/Boston_Fern_%282873392811%29.png/500px-Boston_Fern_%282873392811%29.png"
+  },
+  {
+    "id": "asplenium_nidus",
+    "scientific_name": "Asplenium nidus",
+    "german_name": "Nestfarn",
+    "family": "Aspleniaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/84/Asplenium_nidus_%28Bukidnon%2C_Philippines%29_02.jpg/500px-Asplenium_nidus_%28Bukidnon%2C_Philippines%29_02.jpg"
+  },
+  {
+    "id": "asplenium_antiquum",
+    "scientific_name": "Asplenium antiquum",
+    "german_name": "Japanischer Nestfarn",
+    "family": "Aspleniaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f7/Asplenium_antiquum_-_Botanischer_Garten_Freiburg_-_DSC06284.jpg/500px-Asplenium_antiquum_-_Botanischer_Garten_Freiburg_-_DSC06284.jpg"
+  },
+  {
+    "id": "platycerium_bifurcatum",
+    "scientific_name": "Platycerium bifurcatum",
+    "german_name": "Geweihfarn",
+    "family": "Polypodiaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d8/Platycerium_bifurcatum_612351086.jpg/500px-Platycerium_bifurcatum_612351086.jpg"
+  },
+  {
+    "id": "adiantum_raddianum",
+    "scientific_name": "Adiantum raddianum",
+    "german_name": "Frauenhaarfarn",
+    "family": "Pteridaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/Starr_030807-0143_Adiantum_raddianum.jpg/500px-Starr_030807-0143_Adiantum_raddianum.jpg"
+  },
+  {
+    "id": "phlebodium_aureum",
+    "scientific_name": "Phlebodium aureum",
+    "german_name": "Goldtüpfelfarn (Blaufarn)",
+    "family": "Polypodiaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Starr_050107-2831_Phlebodium_aureum.jpg/500px-Starr_050107-2831_Phlebodium_aureum.jpg"
+  },
+  {
+    "id": "davallia_fejeensis",
+    "scientific_name": "Davallia fejeensis",
+    "german_name": "Hasenpfotenfarn",
+    "family": "Davalliaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6d/DavalliaFejeensis.jpg/500px-DavalliaFejeensis.jpg"
+  },
+  {
+    "id": "pteris_cretica",
+    "scientific_name": "Pteris cretica",
+    "german_name": "Saumfarn",
+    "family": "Pteridaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f2/Starr_030419-0010_Pteris_cretica.jpg/500px-Starr_030419-0010_Pteris_cretica.jpg"
+  },
+  {
+    "id": "pellaea_rotundifolia",
+    "scientific_name": "Pellaea rotundifolia",
+    "german_name": "Knopffarn",
+    "family": "Pteridaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a4/Pellaea_rotundifolia_-_Berlin_Botanical_Garden_-_IMG_8761.JPG/500px-Pellaea_rotundifolia_-_Berlin_Botanical_Garden_-_IMG_8761.JPG"
+  },
+  {
+    "id": "cyrtomium_falcatum",
+    "scientific_name": "Cyrtomium falcatum",
+    "german_name": "Sichelfarn",
+    "family": "Dryopteridaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/Cyrtomium_falcatum_3.jpg/500px-Cyrtomium_falcatum_3.jpg"
+  },
+  {
+    "id": "selaginella_kraussiana",
+    "scientific_name": "Selaginella kraussiana",
+    "german_name": "Moosfarn",
+    "family": "Selaginellaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/SelaginellaKraussiana.jpg/500px-SelaginellaKraussiana.jpg"
+  },
+  {
+    "id": "asparagus_setaceus",
+    "scientific_name": "Asparagus setaceus",
+    "german_name": "Feder-Zierspargel",
+    "family": "Asparagaceae",
+    "category": "Farne",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/Asparagus_setaceus_Leaves_2760px.jpg/500px-Asparagus_setaceus_Leaves_2760px.jpg"
+  },
+  {
+    "id": "crassula_ovata",
+    "scientific_name": "Crassula ovata",
+    "german_name": "Geldbaum (Pfennigbaum)",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5a/Crassula_ovata_700.jpg/500px-Crassula_ovata_700.jpg"
+  },
+  {
+    "id": "crassula_perforata",
+    "scientific_name": "Crassula perforata",
+    "german_name": "Schnur-Dickblatt",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/35/Starr-110218-1569-Crassula_perforata-flowering_habit-Ulana_St_Makawao-Maui_%2824449889633%29.jpg/500px-Starr-110218-1569-Crassula_perforata-flowering_habit-Ulana_St_Makawao-Maui_%2824449889633%29.jpg"
+  },
+  {
+    "id": "aloe_vera",
+    "scientific_name": "Aloe vera",
+    "german_name": "Echte Aloe",
+    "family": "Asphodelaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/Aloe_vera_flower_inset.png/500px-Aloe_vera_flower_inset.png"
+  },
+  {
+    "id": "aloe_aristata",
+    "scientific_name": "Aloe aristata",
+    "german_name": "Grannen-Aloe",
+    "family": "Asphodelaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/AloeAristata.jpg/500px-AloeAristata.jpg"
+  },
+  {
+    "id": "gasteria_bicolor",
+    "scientific_name": "Gasteria bicolor",
+    "german_name": "Buntblättrige Gasterie",
+    "family": "Asphodelaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/Gasteria_pillansii_var_pillansii_1.jpg/500px-Gasteria_pillansii_var_pillansii_1.jpg"
+  },
+  {
+    "id": "haworthiopsis_attenuata",
+    "scientific_name": "Haworthiopsis attenuata",
+    "german_name": "Zebra-Haworthie",
+    "family": "Asphodelaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6f/Winterbourne_-_Haworthia_attenuata_%286120983526%29.jpg/500px-Winterbourne_-_Haworthia_attenuata_%286120983526%29.jpg"
+  },
+  {
+    "id": "haworthia_cooperi",
+    "scientific_name": "Haworthia cooperi",
+    "german_name": "Fenster-Haworthie",
+    "family": "Asphodelaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/1_Haworthia_cooperi_-_Kirstenbosch.jpg/500px-1_Haworthia_cooperi_-_Kirstenbosch.jpg"
+  },
+  {
+    "id": "echeveria_elegans",
+    "scientific_name": "Echeveria elegans",
+    "german_name": "Weiße Echeverie",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Echeveria_elegans_-_1.png/500px-Echeveria_elegans_-_1.png"
+  },
+  {
+    "id": "echeveria_agavoides",
+    "scientific_name": "Echeveria agavoides",
+    "german_name": "Agaven-Echeverie",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a6/Echeveria_agavoides-1.jpg/500px-Echeveria_agavoides-1.jpg"
+  },
+  {
+    "id": "sedum_morganianum",
+    "scientific_name": "Sedum morganianum",
+    "german_name": "Schlangen-Fetthenne",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Donkey%27s_tail_in_bloom_March_06.jpg/500px-Donkey%27s_tail_in_bloom_March_06.jpg"
+  },
+  {
+    "id": "sedum_rubrotinctum",
+    "scientific_name": "Sedum rubrotinctum",
+    "german_name": "Schnapsnasen-Sedum",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Sedum_rubrotinctum.jpg/500px-Sedum_rubrotinctum.jpg"
+  },
+  {
+    "id": "sempervivum_tectorum",
+    "scientific_name": "Sempervivum tectorum",
+    "german_name": "Dach-Hauswurz",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/51/Sempervivum_tectorum_Almindelig_Husl%C3%B8g.jpg/500px-Sempervivum_tectorum_Almindelig_Husl%C3%B8g.jpg"
+  },
+  {
+    "id": "kalanchoe_tomentosa",
+    "scientific_name": "Kalanchoe tomentosa",
+    "german_name": "Pandapflanze",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/04/Kalanchoe_tomentosa_01.jpg/500px-Kalanchoe_tomentosa_01.jpg"
+  },
+  {
+    "id": "kalanchoe_daigremontiana",
+    "scientific_name": "Kalanchoe daigremontiana",
+    "german_name": "Brutblatt",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/Vivipary_in_Kalanchoe_daigremontiana.jpg/500px-Vivipary_in_Kalanchoe_daigremontiana.jpg"
+  },
+  {
+    "id": "curio_rowleyanus",
+    "scientific_name": "Curio rowleyanus",
+    "german_name": "Erbsenpflanze (String of Pearls)",
+    "family": "Asteraceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fd/Senecio_rowleyanus_leaves.jpg/500px-Senecio_rowleyanus_leaves.jpg"
+  },
+  {
+    "id": "curio_radicans",
+    "scientific_name": "Curio radicans",
+    "german_name": "Bananenpflanze",
+    "family": "Asteraceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/91/String_of_Bananas.JPG/500px-String_of_Bananas.JPG"
+  },
+  {
+    "id": "portulacaria_afra",
+    "scientific_name": "Portulacaria afra",
+    "german_name": "Speckbaum",
+    "family": "Didiereaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/46/Portulacaria_afra_02.JPG/500px-Portulacaria_afra_02.JPG"
+  },
+  {
+    "id": "lithops_karasmontana",
+    "scientific_name": "Lithops karasmontana",
+    "german_name": "Lebender Stein",
+    "family": "Aizoaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/89/Lithops_2.jpg/500px-Lithops_2.jpg"
+  },
+  {
+    "id": "aeonium_arboreum",
+    "scientific_name": "Aeonium arboreum",
+    "german_name": "Rosetten-Dickblatt",
+    "family": "Crassulaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/Madeira%2C_Palheiro_Gardens_-_Aeonium_arboreum_%28Marokko%29_IMG_2310.JPG/500px-Madeira%2C_Palheiro_Gardens_-_Aeonium_arboreum_%28Marokko%29_IMG_2310.JPG"
+  },
+  {
+    "id": "agave_americana",
+    "scientific_name": "Agave americana",
+    "german_name": "Amerikanische Agave",
+    "family": "Asparagaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3b/Agave_July_2011-1.jpg/500px-Agave_July_2011-1.jpg"
+  },
+  {
+    "id": "euphorbia_trigona",
+    "scientific_name": "Euphorbia trigona",
+    "german_name": "Dreikantige Wolfsmilch",
+    "family": "Euphorbiaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/93/EuphorbiaTrigona.png/500px-EuphorbiaTrigona.png"
+  },
+  {
+    "id": "euphorbia_tirucalli",
+    "scientific_name": "Euphorbia tirucalli",
+    "german_name": "Bleistiftstrauch",
+    "family": "Euphorbiaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/69/Pencil_Tree_%28Euphorbia_tirucalli%29.jpg/500px-Pencil_Tree_%28Euphorbia_tirucalli%29.jpg"
+  },
+  {
+    "id": "adenium_obesum",
+    "scientific_name": "Adenium obesum",
+    "german_name": "Wüstenrose",
+    "family": "Apocynaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/47/Adenium_obesum_socotranum_-_Morten_Ross_-_1859603.jpeg/500px-Adenium_obesum_socotranum_-_Morten_Ross_-_1859603.jpeg"
+  },
+  {
+    "id": "pachypodium_lamerei",
+    "scientific_name": "Pachypodium lamerei",
+    "german_name": "Madagaskarpalme",
+    "family": "Apocynaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1b/Pachypodium_lamerei_-_Cactualdea_San_Nicol%C3%A1s.JPG/500px-Pachypodium_lamerei_-_Cactualdea_San_Nicol%C3%A1s.JPG"
+  },
+  {
+    "id": "dracaena_angolensis",
+    "scientific_name": "Dracaena angolensis",
+    "german_name": "Zylindrischer Bogenhanf",
+    "family": "Asparagaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c8/Sansevieria_cylindrica_flowers_7.jpg/500px-Sansevieria_cylindrica_flowers_7.jpg"
+  },
+  {
+    "id": "hoya_kerrii",
+    "scientific_name": "Hoya kerrii",
+    "german_name": "Herzblatt-Hoya",
+    "family": "Apocynaceae",
+    "category": "Sukkulenten",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b2/Hoya-kerrii_flowers_op.jpg/500px-Hoya-kerrii_flowers_op.jpg"
+  },
+  {
+    "id": "kroenleinia_grusonii",
+    "scientific_name": "Kroenleinia grusonii",
+    "german_name": "Goldkugelkaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/25/Echinocactus_grusonii_%28aka%29.jpg/500px-Echinocactus_grusonii_%28aka%29.jpg"
+  },
+  {
+    "id": "schlumbergera_truncata",
+    "scientific_name": "Schlumbergera truncata",
+    "german_name": "Weihnachtskaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Schlumbergera_truncata_%28Exotic_Flora_Plate_20%29.jpg/500px-Schlumbergera_truncata_%28Exotic_Flora_Plate_20%29.jpg"
+  },
+  {
+    "id": "hatiora_gaertneri",
+    "scientific_name": "Hatiora gaertneri",
+    "german_name": "Osterkaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c0/Hatiora_gaertneri.jpg/500px-Hatiora_gaertneri.jpg"
+  },
+  {
+    "id": "opuntia_microdasys",
+    "scientific_name": "Opuntia microdasys",
+    "german_name": "Goldopuntie (Hasenohr)",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Opuntia_microdasys_3.jpg/500px-Opuntia_microdasys_3.jpg"
+  },
+  {
+    "id": "opuntia_ficus_indica",
+    "scientific_name": "Opuntia ficus-indica",
+    "german_name": "Feigenkaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d4/Dikenli_%C4%B0ncir_%28Opuntia_ficus-indica%29_Gaziantep_Turkey.IMG_1104.jpg/500px-Dikenli_%C4%B0ncir_%28Opuntia_ficus-indica%29_Gaziantep_Turkey.IMG_1104.jpg"
+  },
+  {
+    "id": "astrophytum_myriostigma",
+    "scientific_name": "Astrophytum myriostigma",
+    "german_name": "Bischofsmütze",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e8/Astrophytum_myriostigma_Lem.png/500px-Astrophytum_myriostigma_Lem.png"
+  },
+  {
+    "id": "astrophytum_asterias",
+    "scientific_name": "Astrophytum asterias",
+    "german_name": "Seeigel-Kaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/3/37/Astrophytum_asterias1.jpg"
+  },
+  {
+    "id": "cephalocereus_senilis",
+    "scientific_name": "Cephalocereus senilis",
+    "german_name": "Greisenhaupt-Kaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/51/Cephalocereus_senilis.jpg/500px-Cephalocereus_senilis.jpg"
+  },
+  {
+    "id": "cereus_repandus",
+    "scientific_name": "Cereus repandus",
+    "german_name": "Säulenkaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/53/Cereus_repandus_in_Aruba_-_on_the_way_back_from_Altovista_chapel_%282896840490%29.jpg/500px-Cereus_repandus_in_Aruba_-_on_the_way_back_from_Altovista_chapel_%282896840490%29.jpg"
+  },
+  {
+    "id": "rhipsalis_baccifera",
+    "scientific_name": "Rhipsalis baccifera",
+    "german_name": "Korallenkaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/ba/Rhipsalis_baccifera_01_ies.jpg/500px-Rhipsalis_baccifera_01_ies.jpg"
+  },
+  {
+    "id": "epiphyllum_anguliger",
+    "scientific_name": "Epiphyllum anguliger",
+    "german_name": "Fischgrätenkaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/4/47/Epiphyllum_anguliger1Emma_Lindahl.jpg"
+  },
+  {
+    "id": "mammillaria_elongata",
+    "scientific_name": "Mammillaria elongata",
+    "german_name": "Goldfinger-Kaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/50/MammillariaElongata2.jpg/500px-MammillariaElongata2.jpg"
+  },
+  {
+    "id": "mammillaria_hahniana",
+    "scientific_name": "Mammillaria hahniana",
+    "german_name": "Alte-Dame-Kaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a9/Cactaceae_Mammilliaria_hahniana.jpg/500px-Cactaceae_Mammilliaria_hahniana.jpg"
+  },
+  {
+    "id": "gymnocalycium_mihanovichii",
+    "scientific_name": "Gymnocalycium mihanovichii",
+    "german_name": "Erdbeerkaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0a/Gymnocalycium_mihanovichii_16.JPG/500px-Gymnocalycium_mihanovichii_16.JPG"
+  },
+  {
+    "id": "echinopsis_subdenudata",
+    "scientific_name": "Echinopsis subdenudata",
+    "german_name": "Domino-Kaktus",
+    "family": "Cactaceae",
+    "category": "Kakteen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Echinopsis_subdenudata_1.JPG/500px-Echinopsis_subdenudata_1.JPG"
+  },
+  {
+    "id": "spathiphyllum_wallisii",
+    "scientific_name": "Spathiphyllum wallisii",
+    "german_name": "Einblatt",
+    "family": "Araceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/49/Peace_lily_-_1_-_cropped.jpg/500px-Peace_lily_-_1_-_cropped.jpg"
+  },
+  {
+    "id": "anthurium_andraeanum",
+    "scientific_name": "Anthurium andraeanum",
+    "german_name": "Flamingoblume",
+    "family": "Araceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8b/AnthuriumAndraenum.jpg/500px-AnthuriumAndraenum.jpg"
+  },
+  {
+    "id": "phalaenopsis_amabilis",
+    "scientific_name": "Phalaenopsis amabilis",
+    "german_name": "Schmetterlingsorchidee",
+    "family": "Orchidaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/59/Phalaenopsis_amabilis_Orchi_198.jpg/500px-Phalaenopsis_amabilis_Orchi_198.jpg"
+  },
+  {
+    "id": "dendrobium_nobile",
+    "scientific_name": "Dendrobium nobile",
+    "german_name": "Bambus-Orchidee",
+    "family": "Orchidaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bb/Dendrobium_nobile_-_flower_view_01.jpg/500px-Dendrobium_nobile_-_flower_view_01.jpg"
+  },
+  {
+    "id": "cattleya_labiata",
+    "scientific_name": "Cattleya labiata",
+    "german_name": "Cattleya-Orchidee",
+    "family": "Orchidaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Labiata.jpg/500px-Labiata.jpg"
+  },
+  {
+    "id": "paphiopedilum_insigne",
+    "scientific_name": "Paphiopedilum insigne",
+    "german_name": "Frauenschuh-Orchidee",
+    "family": "Orchidaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e3/Paphiopedilum_insigne_Orchi_01.jpg/500px-Paphiopedilum_insigne_Orchi_01.jpg"
+  },
+  {
+    "id": "vanda_coerulea",
+    "scientific_name": "Vanda coerulea",
+    "german_name": "Blaue Vanda-Orchidee",
+    "family": "Orchidaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b3/An_orchid_%28Vanda_caerulea%29%3B_flowering_stem._Watercolour._Wellcome_V0043303.jpg/500px-An_orchid_%28Vanda_caerulea%29%3B_flowering_stem._Watercolour._Wellcome_V0043303.jpg"
+  },
+  {
+    "id": "ludisia_discolor",
+    "scientific_name": "Ludisia discolor",
+    "german_name": "Juwelorchidee",
+    "family": "Orchidaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/4/46/Haem3.jpg"
+  },
+  {
+    "id": "streptocarpus_ionanthus",
+    "scientific_name": "Streptocarpus ionanthus",
+    "german_name": "Usambaraveilchen",
+    "family": "Gesneriaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/57/Streptocarpus_ionanthus_%28as_Saintpaulia_ionantha%29_-_Curtis%27_121_%28Ser._3_no._51%29_pl._7408_%281895%29.jpg/500px-Streptocarpus_ionanthus_%28as_Saintpaulia_ionantha%29_-_Curtis%27_121_%28Ser._3_no._51%29_pl._7408_%281895%29.jpg"
+  },
+  {
+    "id": "kalanchoe_blossfeldiana",
+    "scientific_name": "Kalanchoe blossfeldiana",
+    "german_name": "Flammendes Käthchen",
+    "family": "Crassulaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8d/Kalanchoe_blossfeldiana_3.jpg/500px-Kalanchoe_blossfeldiana_3.jpg"
+  },
+  {
+    "id": "cyclamen_persicum",
+    "scientific_name": "Cyclamen persicum",
+    "german_name": "Zimmer-Alpenveilchen",
+    "family": "Primulaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/68/Yagur_%E2%80%93_Nesher%2C_the_Green_Path_%E2%80%93_Mount_Carmel_016.JPG/500px-Yagur_%E2%80%93_Nesher%2C_the_Green_Path_%E2%80%93_Mount_Carmel_016.JPG"
+  },
+  {
+    "id": "euphorbia_pulcherrima",
+    "scientific_name": "Euphorbia pulcherrima",
+    "german_name": "Weihnachtsstern",
+    "family": "Euphorbiaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e1/Weihnachtsstern_-_gro%C3%9F.jpg/500px-Weihnachtsstern_-_gro%C3%9F.jpg"
+  },
+  {
+    "id": "euphorbia_milii",
+    "scientific_name": "Euphorbia milii",
+    "german_name": "Christusdorn",
+    "family": "Euphorbiaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/Euphorbia_Milii_flowers.jpg/500px-Euphorbia_Milii_flowers.jpg"
+  },
+  {
+    "id": "clivia_miniata",
+    "scientific_name": "Clivia miniata",
+    "german_name": "Klivia (Riemenblatt)",
+    "family": "Amaryllidaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/Clivia_miniata%2C_blomme_en_vrugte%2C_Manie_van_der_Schijff_BT%2C_a.jpg/500px-Clivia_miniata%2C_blomme_en_vrugte%2C_Manie_van_der_Schijff_BT%2C_a.jpg"
+  },
+  {
+    "id": "hippeastrum_striatum",
+    "scientific_name": "Hippeastrum striatum",
+    "german_name": "Ritterstern (Amaryllis)",
+    "family": "Amaryllidaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/08/Hippeastrum_reginae.jpg/500px-Hippeastrum_reginae.jpg"
+  },
+  {
+    "id": "hibiscus_rosa_sinensis",
+    "scientific_name": "Hibiscus rosa-sinensis",
+    "german_name": "Zimmer-Hibiskus",
+    "family": "Malvaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/21/Hibiscus_Brilliant.jpg/500px-Hibiscus_Brilliant.jpg"
+  },
+  {
+    "id": "gardenia_jasminoides",
+    "scientific_name": "Gardenia jasminoides",
+    "german_name": "Gardenie",
+    "family": "Rubiaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/54/Gardenia_jasminoides_flower_Argentina.jpg/500px-Gardenia_jasminoides_flower_Argentina.jpg"
+  },
+  {
+    "id": "jasminum_polyanthum",
+    "scientific_name": "Jasminum polyanthum",
+    "german_name": "Zimmerjasmin",
+    "family": "Oleaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/%28MHNT%29_Jasminum_polyanthum_%E2%80%93_flowers_and_buds.jpg/500px-%28MHNT%29_Jasminum_polyanthum_%E2%80%93_flowers_and_buds.jpg"
+  },
+  {
+    "id": "medinilla_magnifica",
+    "scientific_name": "Medinilla magnifica",
+    "german_name": "Pracht-Medinille",
+    "family": "Melastomataceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/Medinilla_magnifica_flor.jpg/500px-Medinilla_magnifica_flor.jpg"
+  },
+  {
+    "id": "guzmania_lingulata",
+    "scientific_name": "Guzmania lingulata",
+    "german_name": "Guzmanie (Bromelie)",
+    "family": "Bromeliaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/84/Bromeliaceae03.jpg/500px-Bromeliaceae03.jpg"
+  },
+  {
+    "id": "vriesea_splendens",
+    "scientific_name": "Vriesea splendens",
+    "german_name": "Flammendes Schwert",
+    "family": "Bromeliaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/Bromelia1.jpg/500px-Bromelia1.jpg"
+  },
+  {
+    "id": "aechmea_fasciata",
+    "scientific_name": "Aechmea fasciata",
+    "german_name": "Lanzenrosette",
+    "family": "Bromeliaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/23/Aechmea_fasciata2.jpg/500px-Aechmea_fasciata2.jpg"
+  },
+  {
+    "id": "strelitzia_reginae",
+    "scientific_name": "Strelitzia reginae",
+    "german_name": "Paradiesvogelblume",
+    "family": "Strelitziaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/Ave-do-para%C3%ADso%2C_Strelitzia_reginae%2C_em_Bag%C3%A9%2C_Rio_Grande_do_Sul%2C_Brasil_-_55211233712.jpg/500px-Ave-do-para%C3%ADso%2C_Strelitzia_reginae%2C_em_Bag%C3%A9%2C_Rio_Grande_do_Sul%2C_Brasil_-_55211233712.jpg"
+  },
+  {
+    "id": "zantedeschia_aethiopica",
+    "scientific_name": "Zantedeschia aethiopica",
+    "german_name": "Zimmercalla",
+    "family": "Araceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a2/Zantedeschia_aethiopica_-1.jpg/500px-Zantedeschia_aethiopica_-1.jpg"
+  },
+  {
+    "id": "rhododendron_simsii",
+    "scientific_name": "Rhododendron simsii",
+    "german_name": "Zimmerazalee",
+    "family": "Ericaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/67/Rhododendron_simsii-bunga_2-Lany_pirna.jpg/500px-Rhododendron_simsii-bunga_2-Lany_pirna.jpg"
+  },
+  {
+    "id": "aphelandra_squarrosa",
+    "scientific_name": "Aphelandra squarrosa",
+    "german_name": "Zebrapflanze",
+    "family": "Acanthaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/AphelandraSquarrosaWPC_edit.jpg/500px-AphelandraSquarrosaWPC_edit.jpg"
+  },
+  {
+    "id": "aeschynanthus_radicans",
+    "scientific_name": "Aeschynanthus radicans",
+    "german_name": "Lipstick-Pflanze",
+    "family": "Gesneriaceae",
+    "category": "Blühpflanzen",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/52/Aeschynanthus_radicans.jpg/500px-Aeschynanthus_radicans.jpg"
+  },
+  {
+    "id": "coffea_arabica",
+    "scientific_name": "Coffea arabica",
+    "german_name": "Kaffeepflanze",
+    "family": "Rubiaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c7/Coffee_Flowers.JPG/500px-Coffee_Flowers.JPG"
+  },
+  {
+    "id": "persea_americana",
+    "scientific_name": "Persea americana",
+    "german_name": "Avocado-Bäumchen",
+    "family": "Lauraceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f2/Persea_americana_fruit_2.JPG/500px-Persea_americana_fruit_2.JPG"
+  },
+  {
+    "id": "citrus_limon",
+    "scientific_name": "Citrus limon",
+    "german_name": "Zimmerzitrone",
+    "family": "Rutaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e4/P1030323.JPG/500px-P1030323.JPG"
+  },
+  {
+    "id": "citrus_microcarpa",
+    "scientific_name": "Citrus × microcarpa",
+    "german_name": "Calamondin-Orange",
+    "family": "Rutaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/Citrus_%C3%97_microcarpa_kz1.jpg/500px-Citrus_%C3%97_microcarpa_kz1.jpg"
+  },
+  {
+    "id": "olea_europaea",
+    "scientific_name": "Olea europaea",
+    "german_name": "Olivenbäumchen",
+    "family": "Oleaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Olea_europaea_cuspidata-africana_Cape_Town.JPG/500px-Olea_europaea_cuspidata-africana_Cape_Town.JPG"
+  },
+  {
+    "id": "mimosa_pudica",
+    "scientific_name": "Mimosa pudica",
+    "german_name": "Mimose",
+    "family": "Fabaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/26/Mimosa_pudica_in_September_month.jpg/500px-Mimosa_pudica_in_September_month.jpg"
+  },
+  {
+    "id": "dionaea_muscipula",
+    "scientific_name": "Dionaea muscipula",
+    "german_name": "Venusfliegenfalle",
+    "family": "Droseraceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/37/Venus_Flytrap_showing_trigger_hairs.jpg/500px-Venus_Flytrap_showing_trigger_hairs.jpg"
+  },
+  {
+    "id": "nepenthes_alata",
+    "scientific_name": "Nepenthes alata",
+    "german_name": "Kannenpflanze",
+    "family": "Nepenthaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/7/77/Nepenthes_alata_ASR_062007_mt_ambucao_luzon.jpg"
+  },
+  {
+    "id": "drosera_capensis",
+    "scientific_name": "Drosera capensis",
+    "german_name": "Kap-Sonnentau",
+    "family": "Droseraceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0f/Drosera_capensis_bend.JPG/500px-Drosera_capensis_bend.JPG"
+  },
+  {
+    "id": "sarracenia_purpurea",
+    "scientific_name": "Sarracenia purpurea",
+    "german_name": "Schlauchpflanze",
+    "family": "Sarraceniaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7c/Sarracenia_purpurea_Flowers.JPG/500px-Sarracenia_purpurea_Flowers.JPG"
+  },
+  {
+    "id": "tillandsia_ionantha",
+    "scientific_name": "Tillandsia ionantha",
+    "german_name": "Luftpflanze (Tillandsie)",
+    "family": "Bromeliaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Purple_sky_plant_-_Andrey_Zharkikh.jpg/500px-Purple_sky_plant_-_Andrey_Zharkikh.jpg"
+  },
+  {
+    "id": "tillandsia_usneoides",
+    "scientific_name": "Tillandsia usneoides",
+    "german_name": "Spanisches Moos",
+    "family": "Bromeliaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3a/Tillandsia_usneoides_-_Turner_Brockman_-_611346925.jpeg/500px-Tillandsia_usneoides_-_Turner_Brockman_-_611346925.jpeg"
+  },
+  {
+    "id": "ananas_comosus",
+    "scientific_name": "Ananas comosus",
+    "german_name": "Zierananas",
+    "family": "Bromeliaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/74/%E0%B4%95%E0%B5%88%E0%B4%A4%E0%B4%9A%E0%B5%8D%E0%B4%9A%E0%B4%95%E0%B5%8D%E0%B4%95.jpg/500px-%E0%B4%95%E0%B5%88%E0%B4%A4%E0%B4%9A%E0%B5%8D%E0%B4%9A%E0%B4%95%E0%B5%8D%E0%B4%95.jpg"
+  },
+  {
+    "id": "ocimum_basilicum",
+    "scientific_name": "Ocimum basilicum",
+    "german_name": "Basilikum",
+    "family": "Lamiaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/Ocimum_basilicum_8zz.jpg/500px-Ocimum_basilicum_8zz.jpg"
+  },
+  {
+    "id": "salvia_rosmarinus",
+    "scientific_name": "Salvia rosmarinus",
+    "german_name": "Rosmarin",
+    "family": "Lamiaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a3/Rosemary_in_bloom.JPG/500px-Rosemary_in_bloom.JPG"
+  },
+  {
+    "id": "mentha_spicata",
+    "scientific_name": "Mentha spicata",
+    "german_name": "Grüne Minze",
+    "family": "Lamiaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/05/Minze.jpg/500px-Minze.jpg"
+  },
+  {
+    "id": "thymus_vulgaris",
+    "scientific_name": "Thymus vulgaris",
+    "german_name": "Thymian",
+    "family": "Lamiaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4f/Thymus_vulgaris1.JPG/500px-Thymus_vulgaris1.JPG"
+  },
+  {
+    "id": "lavandula_angustifolia",
+    "scientific_name": "Lavandula angustifolia",
+    "german_name": "Lavendel",
+    "family": "Lamiaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://upload.wikimedia.org/wikipedia/commons/4/40/Lavandula_angustifolia_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-087.jpg"
+  },
+  {
+    "id": "capsicum_annuum",
+    "scientific_name": "Capsicum annuum",
+    "german_name": "Zierchili",
+    "family": "Solanaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d2/Capsicum_annuum_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-027.jpg/500px-Capsicum_annuum_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-027.jpg"
+  },
+  {
+    "id": "solanum_pseudocapsicum",
+    "scientific_name": "Solanum pseudocapsicum",
+    "german_name": "Korallenbäumchen",
+    "family": "Solanaceae",
+    "category": "Kräuter & Besonderes",
+    "image_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Solanum_pseudocapsicum04.jpg/500px-Solanum_pseudocapsicum04.jpg"
+  }
+]

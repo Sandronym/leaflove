@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.SpeciesSearch
 import com.leaflover.app.domain.MIN_SPECIES_QUERY_LENGTH
 import com.leaflover.app.domain.PlantSpecies
+import com.leaflover.app.domain.PlantTemplateCatalog
 import com.leaflover.app.domain.commonHouseplantMatches
 import com.leaflover.app.domain.mergeSpecies
 import com.leaflover.app.ui.theme.Cream
@@ -43,19 +44,34 @@ fun SpeciesPicker(
     var results by remember { mutableStateOf<List<PlantSpecies>>(emptyList()) }
     var hint by remember { mutableStateOf<String?>(null) }
 
+    // Keep text field in sync whenever species is set externally (e.g. photo recognition or 200-plant gallery).
+    LaunchedEffect(selected?.scientificName) {
+        val external = selected?.scientificName.orEmpty()
+        if (external.isNotBlank() && query != external) {
+            query = external
+            results = emptyList()
+            hint = null
+        }
+    }
+
     LaunchedEffect(query, selected) {
         val text = query.trim()
         hint = null
         results = emptyList()
-        if (text == selected?.scientificName || text.length < MIN_SPECIES_QUERY_LENGTH) return@LaunchedEffect
-        val common = commonHouseplantMatches(text)
-        results = common
+        if (text.equals(selected?.scientificName, ignoreCase = true) || text.length < MIN_SPECIES_QUERY_LENGTH) {
+            return@LaunchedEffect
+        }
+        val localCatalog = mergeSpecies(
+            PlantTemplateCatalog.matchSpecies(text),
+            commonHouseplantMatches(text),
+        )
+        results = localCatalog
         hint = "Suche …"
         delay(400)
         val found = search.search(text)
-        results = mergeSpecies(common, found.orEmpty())
+        results = mergeSpecies(localCatalog, found.orEmpty())
         hint = when {
-            found == null -> "Botanik-Datenbank nicht erreichbar."
+            found == null && results.isEmpty() -> "Botanik-Datenbank nicht erreichbar."
             results.isEmpty() -> "Nichts gefunden."
             else -> null
         }

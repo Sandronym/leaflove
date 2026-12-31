@@ -19,6 +19,8 @@ data class AppSettings(
     val themeKey: String = AppThemeId.BOTANICAL_FOREST.key,
     /** ISO day-of-week numbers (1=Mon..7=Sun). Empty means flexible (any day). */
     val preferredWateringDays: Set<Int> = emptySet(),
+    /** Optional friendly UI-only caretaker replies in Hausmeister chat (never exported to .zip). */
+    val hausmeisterRepliesEnabled: Boolean = true,
 ) {
     val hasGeminiKey: Boolean
         get() = geminiApiKey.isNotBlank()
@@ -50,6 +52,7 @@ class SettingsStore(context: Context) {
         preferredShopKey = prefs.getString(KEY_PREFERRED_SHOP, ALL_SHOPS_KEY) ?: ALL_SHOPS_KEY,
         themeKey = AppThemeId.fromKey(prefs.getString(KEY_THEME, AppThemeId.BOTANICAL_FOREST.key)).key,
         preferredWateringDays = WateringSchedule.decodeDays(prefs.getString(KEY_WATERING_DAYS, "")),
+        hausmeisterRepliesEnabled = prefs.getBoolean(KEY_HAUSMEISTER_REPLIES, true),
     )
 
     fun setAiEnabled(value: Boolean) {
@@ -119,6 +122,11 @@ class SettingsStore(context: Context) {
         _settings.value = _settings.value.copy(preferredWateringDays = normalized)
     }
 
+    fun setHausmeisterRepliesEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_HAUSMEISTER_REPLIES, value).apply()
+        _settings.value = _settings.value.copy(hausmeisterRepliesEnabled = value)
+    }
+
     companion object {
         const val PREFS = "leavelover_settings"
         private const val KEY_AI_ENABLED = "ai_enabled"
@@ -132,5 +140,6 @@ class SettingsStore(context: Context) {
         private const val KEY_PREFERRED_SHOP = "preferred_shop"
         private const val KEY_THEME = "theme_key"
         private const val KEY_WATERING_DAYS = "preferred_watering_days"
+        private const val KEY_HAUSMEISTER_REPLIES = "hausmeister_replies_enabled"
     }
 }
