@@ -1,0 +1,829 @@
+package com.leaflover.app.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.leaflover.app.data.PlantEntity
+import com.leaflover.app.domain.PlantPersona
+import com.leaflover.app.domain.plantStatusInfo
+import com.leaflover.app.domain.speciesLabel
+import com.leaflover.app.ui.theme.Cream
+import com.leaflover.app.ui.theme.CreamMuted
+import com.leaflover.app.ui.theme.GlassIntensity
+import com.leaflover.app.ui.theme.Gold
+import com.leaflover.app.ui.theme.GoldBright
+import com.leaflover.app.ui.theme.LeafLookControls
+import com.leaflover.app.ui.theme.LocalLeafLook
+import com.leaflover.app.ui.theme.Sage
+import com.leaflover.app.ui.theme.leafGlass
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * The 4 authentic Polaroid masking/washi-tape arrangements from the LeafLover Polaroid design:
+ * 1. Top-left diagonal masking tape
+ * 2. Top-right diagonal botanical-patterned washi tape
+ * 3. Top-center horizontal masking tape
+ * 4. Dual corner masking tapes (both top-left and top-right)
+ */
+enum class PolaroidTapeLayout {
+    TOP_LEFT,
+    TOP_RIGHT_BOTANICAL,
+    TOP_CENTER,
+    DUAL_CORNERS,
+}
+
+/** Tiny procedural botanical ornament drawn next to the handwritten caption on the Polaroid chin. */
+enum class PolaroidOrnament {
+    LEAF_SPRIG,
+    BOTANICAL_HEART,
+    SPROUT,
+}
+
+@Immutable
+data class PolaroidStyle(
+    val rotationDegrees: Float,
+    val tapeLayout: PolaroidTapeLayout,
+    val tapeAngleJitter: Float,
+    val ornament: PolaroidOrnament,
+    val paperWarmthShift: Float,
+)
+
+/**
+ * Proportional geometry for a Polaroid of any [paperWidthDp] — guarantees crisp scaling
+ * from tiny 44dp thumbnails up to 240dp+ detail hero frames.
+ */
+@Immutable
+data class PolaroidMetrics(
+    val paperWidthDp: Float,
+    val paperHeightDp: Float,
+    val sidePaddingDp: Float,
+    val topPaddingDp: Float,
+    val photoSizeDp: Float,
+    val chinHeightDp: Float,
+    val cornerRadiusDp: Float,
+    val photoCornerRadiusDp: Float,
+    val captionFontSp: Float,
+    val ornamentSizeDp: Float,
+    val tapeOverhangTopDp: Float,
+    val tapeOverhangSideDp: Float,
+    val shadowElevationDp: Float,
+)
+
+fun computePolaroidMetrics(paperWidthDp: Float): PolaroidMetrics {
+    val w = paperWidthDp.coerceAtLeast(32f)
+    val side = w * 0.072f
+    val top = w * 0.076f
+    val photo = (w - side * 2f).coerceAtLeast(16f)
+    val chin = w * 0.245f
+    val height = top + photo + chin
+    return PolaroidMetrics(
+        paperWidthDp = w,
+        paperHeightDp = height,
+        sidePaddingDp = side,
+        topPaddingDp = top,
+        photoSizeDp = photo,
+        chinHeightDp = chin,
+        cornerRadiusDp = (w * 0.056f).coerceIn(2.5f, 14f),
+        photoCornerRadiusDp = (w * 0.022f).coerceIn(1f, 5f),
+        captionFontSp = (w * 0.125f).coerceIn(8.5f, 22f),
+        ornamentSizeDp = (w * 0.125f).coerceIn(7f, 22f),
+        tapeOverhangTopDp = w * 0.105f,
+        tapeOverhangSideDp = w * 0.095f,
+        shadowElevationDp = (w * 0.068f).coerceIn(2.5f, 14f),
+    )
+}
+
+/**
+ * Deterministic pseudo-random Polaroid rotation, tape position, angle jitter & caption ornament
+ * derived from [seed] (typically `plant.id`).
+ *
+ * Consecutive IDs cycle smoothly across all 4 tape layouts and varied left/right/upright rotations
+ * so adjacent cards in the Family list never look identical, while remaining 100% stable across
+ * recompositions and scrolling.
+ */
+fun polaroidStyleFor(seed: Long): PolaroidStyle {
+    val h1 = splitMix64(seed * 0x9E3779B97F4A7C15UL.toLong() + 0x517CC1B727220A95L)
+    val h2 = splitMix64(h1 + 0x94D049BB133111EBUL.toLong())
+    val h3 = splitMix64(h2 + 0xBF58476D1CE4E5B9UL.toLong())
+
+    // Ensure every block of 4 consecutive plant IDs (1..4, 5..8, ...) hits all 4 tape layouts
+    // with a varied starting offset per block so adjacent cards always look delightfully distinct.
+    val zeroBased = if (seed > 0L) seed - 1L else abs(seed)
+    val block = zeroBased / PolaroidTapeLayout.entries.size
+    val posInBlock = (zeroBased % PolaroidTapeLayout.entries.size).toInt()
+    val blockOffset = (abs(splitMix64(block + 17L)) % PolaroidTapeLayout.entries.size).toInt()
+    val layoutIndex = (posInBlock + blockOffset) % PolaroidTapeLayout.entries.size
+    val tapeLayout = PolaroidTapeLayout.entries[layoutIndex]
+
+    val u1 = ((h1 ushr 11) and 0x1FFFFFL).toFloat() / 0x1FFFFFL.toFloat() // 0..1
+    val u2 = ((h2 ushr 11) and 0x1FFFFFL).toFloat() / 0x1FFFFFL.toFloat() // 0..1
+    val u3 = ((h3 ushr 11) and 0x1FFFFFL).toFloat() / 0x1FFFFFL.toFloat() // 0..1
+
+    val rotation = when (tapeLayout) {
+        PolaroidTapeLayout.TOP_LEFT -> -(2.4f + u1 * 2.8f) // -2.4° .. -5.2° (Variation 1)
+        PolaroidTapeLayout.TOP_RIGHT_BOTANICAL -> 2.0f + u1 * 2.8f // +2.0° .. +4.8° (Variation 2)
+        PolaroidTapeLayout.TOP_CENTER -> (u1 - 0.5f) * 2.2f // -1.1° .. +1.1° (Variation 3)
+        PolaroidTapeLayout.DUAL_CORNERS -> {
+            val mag = 2.6f + u1 * 2.6f
+            if ((h2 and 1L) == 0L) -mag else mag // ±2.6° .. ±5.2° (Variation 4)
+        }
+    }
+
+    val tapeJitter = (u2 - 0.5f) * 7.5f // -3.75° .. +3.75°
+    val ornament = PolaroidOrnament.entries[(abs(h3) % PolaroidOrnament.entries.size).toInt()]
+    val warmthShift = (u3 - 0.5f) * 0.14f // subtle organic paper tone variation
+
+    return PolaroidStyle(
+        rotationDegrees = rotation,
+        tapeLayout = tapeLayout,
+        tapeAngleJitter = tapeJitter,
+        ornament = ornament,
+        paperWarmthShift = warmthShift,
+    )
+}
+
+private fun splitMix64(x: Long): Long {
+    var z = x + -7046029254386353131L
+    z = (z xor (z ushr 30)) * -4658895280553007687L
+    z = (z xor (z ushr 27)) * -7723592293110705685L
+    return z xor (z ushr 31)
+}
+
+/**
+ * Size-agnostic, 100% code-based Polaroid frame with deterministic random tilt,
+ * procedural torn-edge masking/washi tape (4 positions including botanical pattern),
+ * warm instant-film paper shading, and italic serif caption + botanical ornament.
+ *
+ * Works cleanly at any [paperWidth] — from compact 44dp thumbnails to 220dp+ hero portraits.
+ */
+@Composable
+fun PlantPolaroid(
+    imageRes: String,
+    caption: String,
+    seed: Long,
+    paperWidth: Dp,
+    modifier: Modifier = Modifier,
+    showCaption: Boolean = paperWidth >= 72.dp,
+    showTape: Boolean = paperWidth >= 56.dp,
+    styleOverride: PolaroidStyle? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val look = LocalLeafLook.current
+    val style = remember(seed, styleOverride) { styleOverride ?: polaroidStyleFor(seed) }
+    val metrics = remember(paperWidth) { computePolaroidMetrics(paperWidth.value) }
+    val density = LocalDensity.current
+    val maxEdgePx = remember(paperWidth, density.density) {
+        (paperWidth.value * density.density * 1.45f).roundToInt().coerceIn(144, 960)
+    }
+
+    val topOverhang = if (showTape) metrics.tapeOverhangTopDp.dp else (metrics.paperWidthDp * 0.05f).dp
+    val sideOverhang = if (showTape) metrics.tapeOverhangSideDp.dp else (metrics.paperWidthDp * 0.05f).dp
+    val bottomOverhang = (metrics.paperWidthDp * 0.055f).dp
+
+    val paperTopColor = remember(look.polaroidPaper, style.paperWarmthShift) {
+        if (style.paperWarmthShift >= 0f) {
+            lerp(look.polaroidPaper, look.tapeBase, style.paperWarmthShift.coerceIn(0f, 0.14f))
+        } else {
+            lerp(look.polaroidPaper, Color.White, (-style.paperWarmthShift).coerceIn(0f, 0.14f))
+        }
+    }
+    val paperBottomColor = look.polaroidPaperShade
+    val paperShape = remember(metrics.cornerRadiusDp) { RoundedCornerShape(metrics.cornerRadiusDp.dp) }
+    val photoShape = remember(metrics.photoCornerRadiusDp) { RoundedCornerShape(metrics.photoCornerRadiusDp.dp) }
+
+    Box(
+        modifier = modifier
+            .width(metrics.paperWidthDp.dp + sideOverhang * 2)
+            .height(metrics.paperHeightDp.dp + topOverhang + bottomOverhang)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = topOverhang)
+                .width(metrics.paperWidthDp.dp)
+                .height(metrics.paperHeightDp.dp)
+                .graphicsLayer {
+                    rotationZ = style.rotationDegrees
+                },
+        ) {
+            // 1. Polaroid Paper Body + Inset Photograph + Handwritten Chin
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .shadow(
+                        elevation = metrics.shadowElevationDp.dp,
+                        shape = paperShape,
+                        ambientColor = Color.Black.copy(alpha = if (look.isLight) 0.28f else 0.65f),
+                        spotColor = Color.Black.copy(alpha = if (look.isLight) 0.34f else 0.78f),
+                    )
+                    .clip(paperShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to paperTopColor,
+                                0.72f to paperTopColor,
+                                1.0f to paperBottomColor,
+                            ),
+                        ),
+                    )
+                    .border(0.75.dp, look.polaroidEdge, paperShape)
+                    .padding(
+                        start = metrics.sidePaddingDp.dp,
+                        end = metrics.sidePaddingDp.dp,
+                        top = metrics.topPaddingDp.dp,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(metrics.photoSizeDp.dp)
+                        .clip(photoShape)
+                        .background(Color(0xFF1C2922))
+                        .border(0.6.dp, look.polaroidPhotoInsetBorder, photoShape),
+                ) {
+                    Image(
+                        painter = rememberPlantPainter(imageRes, maxEdgePx = maxEdgePx),
+                        contentDescription = caption.ifBlank { null },
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    // Subtle warm vintage film vignette inside photo edges
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0.0f to Color.Black.copy(alpha = 0.09f),
+                                        0.16f to Color.Transparent,
+                                        0.86f to Color.Transparent,
+                                        1.0f to Color.Black.copy(alpha = 0.14f),
+                                    ),
+                                )
+                            },
+                    )
+                }
+
+                if (showCaption && caption.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(metrics.chinHeightDp.dp)
+                            .padding(horizontal = (metrics.paperWidthDp * 0.02f).dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = caption,
+                            color = look.polaroidInk,
+                            fontFamily = FontFamily.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = metrics.captionFontSp.sp,
+                            lineHeight = (metrics.captionFontSp * 1.12f).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width((metrics.paperWidthDp * 0.03f).dp))
+                        PolaroidOrnamentMark(
+                            ornament = style.ornament,
+                            accent = look.botanicalAccent,
+                            modifier = Modifier.size(metrics.ornamentSizeDp.dp),
+                        )
+                    }
+                }
+            }
+
+            // 2. Procedural Translucent Masking / Washi Tape Overlay (rotates organically with the Polaroid)
+            if (showTape) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { clip = false },
+                ) {
+                    val w = size.width
+                    val tapeLen = w * if (style.tapeLayout == PolaroidTapeLayout.DUAL_CORNERS) 0.36f else 0.43f
+                    val tapeThick = w * 0.132f
+
+                    when (style.tapeLayout) {
+                        PolaroidTapeLayout.TOP_LEFT -> {
+                            drawWashiTape(
+                                center = Offset(w * 0.11f, w * 0.055f),
+                                length = tapeLen,
+                                thickness = tapeThick,
+                                angleDeg = -40f + style.tapeAngleJitter,
+                                look = look,
+                                patterned = false,
+                            )
+                        }
+
+                        PolaroidTapeLayout.TOP_RIGHT_BOTANICAL -> {
+                            drawWashiTape(
+                                center = Offset(w * 0.89f, w * 0.055f),
+                                length = tapeLen,
+                                thickness = tapeThick,
+                                angleDeg = 35f + style.tapeAngleJitter,
+                                look = look,
+                                patterned = true,
+                            )
+                        }
+
+                        PolaroidTapeLayout.TOP_CENTER -> {
+                            drawWashiTape(
+                                center = Offset(w * 0.50f, -w * 0.008f),
+                                length = tapeLen * 0.96f,
+                                thickness = tapeThick * 0.92f,
+                                angleDeg = style.tapeAngleJitter * 0.55f,
+                                look = look,
+                                patterned = false,
+                            )
+                        }
+
+                        PolaroidTapeLayout.DUAL_CORNERS -> {
+                            drawWashiTape(
+                                center = Offset(w * 0.09f, w * 0.055f),
+                                length = tapeLen,
+                                thickness = tapeThick * 0.94f,
+                                angleDeg = -42f + style.tapeAngleJitter * 0.6f,
+                                look = look,
+                                patterned = false,
+                            )
+                            drawWashiTape(
+                                center = Offset(w * 0.91f, w * 0.045f),
+                                length = tapeLen,
+                                thickness = tapeThick * 0.94f,
+                                angleDeg = 38f - style.tapeAngleJitter * 0.6f,
+                                look = look,
+                                patterned = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Draws a realistic semi-translucent masking or botanical washi tape strip with subtly torn
+ * serrated ends, adhesive sheen, and grounded micro-shadow. Scales cleanly to any pixel size.
+ */
+private fun DrawScope.drawWashiTape(
+    center: Offset,
+    length: Float,
+    thickness: Float,
+    angleDeg: Float,
+    look: LeafLookControls,
+    patterned: Boolean,
+) {
+    val halfW = length / 2f
+    val halfH = thickness / 2f
+    val toothDepth = (thickness * 0.14f).coerceAtLeast(1.2f)
+    val teeth = 5
+
+    val tapePath = Path().apply {
+        // Left torn edge (bottom -> top)
+        moveTo(-halfW, -halfH)
+        // Top slightly organic straight edge
+        lineTo(halfW, -halfH)
+        // Right serrated/torn short edge (top -> bottom)
+        for (i in 0 until teeth) {
+            val yMid = -halfH + (i + 0.5f) * (thickness / teeth)
+            val yEnd = -halfH + (i + 1f) * (thickness / teeth)
+            lineTo(halfW - toothDepth, yMid)
+            lineTo(halfW, yEnd)
+        }
+        // Bottom edge
+        lineTo(-halfW, halfH)
+        // Left serrated/torn short edge (bottom -> top)
+        for (i in teeth - 1 downTo 0) {
+            val yMid = -halfH + (i + 0.5f) * (thickness / teeth)
+            val yTop = -halfH + i * (thickness / teeth)
+            lineTo(-halfW + toothDepth, yMid)
+            lineTo(-halfW, yTop)
+        }
+        close()
+    }
+
+    withTransform({
+        translate(left = center.x, top = center.y)
+        rotate(degrees = angleDeg, pivot = Offset.Zero)
+    }) {
+        // Subtle shadow directly underneath the tape strip
+        withTransform({
+            translate(left = 0f, top = thickness * 0.10f)
+        }) {
+            drawPath(
+                path = tapePath,
+                color = Color.Black.copy(alpha = if (look.isLight) 0.11f else 0.22f),
+            )
+        }
+
+        // Translucent masking/washi tape base with delicate center fiber highlight
+        val tapeFill = Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to look.tapeBase.copy(alpha = 0.72f),
+                0.45f to lerp(look.tapeBase, Color.White, 0.22f).copy(alpha = 0.84f),
+                1.0f to look.tapeBase.copy(alpha = 0.74f),
+            ),
+            startY = -halfH,
+            endY = halfH,
+        )
+        drawPath(path = tapePath, brush = tapeFill)
+
+        // Optional botanical leaf-sprig washi print (Variation 2!)
+        if (patterned) {
+            clipPath(tapePath) {
+                val leafColor = look.botanicalAccent.copy(alpha = 0.65f)
+                val warmDot = lerp(look.glassHighlight, Gold, 0.45f).copy(alpha = 0.70f)
+                val stemStroke = Stroke(width = (thickness * 0.08f).coerceAtLeast(0.8f), cap = StrokeCap.Round)
+
+                // Delicate vine running along the tape
+                val vine = Path().apply {
+                    moveTo(-halfW * 0.85f, halfH * 0.12f)
+                    quadraticTo(-halfW * 0.25f, -halfH * 0.35f, halfW * 0.2f, halfH * 0.15f)
+                    quadraticTo(halfW * 0.55f, halfH * 0.42f, halfW * 0.85f, -halfH * 0.08f)
+                }
+                drawPath(vine, color = leafColor, style = stemStroke)
+
+                // Tiny botanical leaves & warm berries along the vine
+                val leafOffsets = listOf(
+                    Triple(-halfW * 0.52f, -halfH * 0.22f, -28f),
+                    Triple(-halfW * 0.12f, halfH * 0.26f, 34f),
+                    Triple(halfW * 0.26f, -halfH * 0.24f, -24f),
+                    Triple(halfW * 0.58f, halfH * 0.24f, 28f),
+                )
+                leafOffsets.forEach { (lx, ly, rot) ->
+                    withTransform({
+                        translate(left = lx, top = ly)
+                        rotate(degrees = rot, pivot = Offset.Zero)
+                    }) {
+                        drawOval(
+                            color = leafColor,
+                            topLeft = Offset(-thickness * 0.22f, -thickness * 0.11f),
+                            size = Size(thickness * 0.44f, thickness * 0.22f),
+                        )
+                    }
+                }
+                drawCircle(color = warmDot, radius = thickness * 0.10f, center = Offset(-halfW * 0.32f, halfH * 0.24f))
+                drawCircle(color = warmDot, radius = thickness * 0.09f, center = Offset(halfW * 0.08f, -halfH * 0.22f))
+                drawCircle(color = warmDot, radius = thickness * 0.10f, center = Offset(halfW * 0.44f, -halfH * 0.18f))
+            }
+        }
+
+        // Subtle crisp translucent highlight on the tape edges
+        drawPath(
+            path = tapePath,
+            color = Color.White.copy(alpha = 0.22f),
+            style = Stroke(width = (thickness * 0.055f).coerceAtLeast(0.6f)),
+        )
+    }
+}
+
+/** Crisp procedural botanical ornament (leaf sprig / green heart / sprout) for the Polaroid chin. */
+@Composable
+private fun PolaroidOrnamentMark(
+    ornament: PolaroidOrnament,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    val lightAccent = remember(accent) { lerp(accent, Color(0xFFA7D996), 0.35f) }
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        when (ornament) {
+            PolaroidOrnament.LEAF_SPRIG -> {
+                val stroke = Stroke(width = (w * 0.09f).coerceAtLeast(1f), cap = StrokeCap.Round)
+                val stem = Path().apply {
+                    moveTo(w * 0.18f, h * 0.86f)
+                    quadraticTo(w * 0.46f, h * 0.52f, w * 0.82f, h * 0.18f)
+                }
+                drawPath(stem, color = accent, style = stroke)
+                // Four tiny paired leaves along the diagonal sprig
+                val leaves = listOf(
+                    Triple(Offset(w * 0.34f, h * 0.52f), -55f, lightAccent),
+                    Triple(Offset(w * 0.52f, h * 0.66f), 25f, accent),
+                    Triple(Offset(w * 0.54f, h * 0.32f), -50f, accent),
+                    Triple(Offset(w * 0.72f, h * 0.44f), 22f, lightAccent),
+                    Triple(Offset(w * 0.80f, h * 0.20f), -22f, accent),
+                )
+                leaves.forEach { (pos, rot, col) ->
+                    withTransform({
+                        translate(pos.x, pos.y)
+                        rotate(rot, pivot = Offset.Zero)
+                    }) {
+                        drawOval(
+                            color = col,
+                            topLeft = Offset(-w * 0.18f, -h * 0.095f),
+                            size = Size(w * 0.36f, h * 0.19f),
+                        )
+                    }
+                }
+            }
+
+            PolaroidOrnament.BOTANICAL_HEART -> {
+                val heart = Path().apply {
+                    moveTo(w * 0.50f, h * 0.86f)
+                    cubicTo(w * 0.14f, h * 0.62f, w * 0.08f, h * 0.30f, w * 0.28f, h * 0.20f)
+                    cubicTo(w * 0.40f, h * 0.14f, w * 0.48f, h * 0.24f, w * 0.50f, h * 0.32f)
+                    cubicTo(w * 0.52f, h * 0.24f, w * 0.60f, h * 0.14f, w * 0.72f, h * 0.20f)
+                    cubicTo(w * 0.92f, h * 0.30f, w * 0.86f, h * 0.62f, w * 0.50f, h * 0.86f)
+                    close()
+                }
+                drawPath(
+                    path = heart,
+                    brush = Brush.verticalGradient(listOf(lightAccent, accent)),
+                )
+            }
+
+            PolaroidOrnament.SPROUT -> {
+                val stroke = Stroke(width = (w * 0.10f).coerceAtLeast(1f), cap = StrokeCap.Round)
+                drawLine(
+                    color = accent,
+                    start = Offset(w * 0.50f, h * 0.88f),
+                    end = Offset(w * 0.50f, h * 0.42f),
+                    strokeWidth = stroke.width,
+                    cap = StrokeCap.Round,
+                )
+                withTransform({
+                    translate(w * 0.32f, h * 0.40f)
+                    rotate(-34f, pivot = Offset.Zero)
+                }) {
+                    drawOval(
+                        color = lightAccent,
+                        topLeft = Offset(-w * 0.24f, -h * 0.13f),
+                        size = Size(w * 0.48f, h * 0.26f),
+                    )
+                }
+                withTransform({
+                    translate(w * 0.68f, h * 0.36f)
+                    rotate(34f, pivot = Offset.Zero)
+                }) {
+                    drawOval(
+                        color = accent,
+                        topLeft = Offset(-w * 0.24f, -h * 0.13f),
+                        size = Size(w * 0.48f, h * 0.26f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Signature Polaroid + Botanical Frosted Glass Plant Card for the Family screen.
+ *
+ * The tilted, tape-pinned [PlantPolaroid] overlaps the left edge of a frosted glass card
+ * with subtle top-rim specular glow, persona tagline, frosted status pill, and quick
+ * watering/snooze actions whenever the plant is thirsty.
+ */
+@Composable
+fun PlantPolaroidGlassCard(
+    plant: PlantEntity,
+    persona: PlantPersona,
+    todayEpochDay: Long,
+    onClick: () -> Unit,
+    onWatered: () -> Unit,
+    onSnoozeEvening: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val status = remember(plant.nextWateringEpochDay, todayEpochDay, plant.waterAmountMl) {
+        plantStatusInfo(
+            nextWateringEpochDay = plant.nextWateringEpochDay,
+            todayEpochDay = todayEpochDay,
+            waterAmountMl = plant.waterAmountMl,
+        )
+    }
+    val warmMoodLabel = remember(status, plant.waterAmountMl) {
+        when {
+            status.daysUntilWatering < 0 -> "Durstig · Heute ${plant.waterAmountMl} ml"
+            status.daysUntilWatering == 0L -> "Freut sich über Wasser · ${plant.waterAmountMl} ml"
+            status.daysUntilWatering == 1L -> "Zufrieden · Morgen wieder dran"
+            else -> "Fühlt sich wohl · Noch ${status.daysUntilWatering} Tage"
+        }
+    }
+    val speciesAndRoom = remember(plant.scientificName, plant.germanName, plant.room) {
+        val sp = speciesLabel(plant.scientificName, plant.germanName)
+        if (plant.room.isNotBlank()) "$sp · ${plant.room}" else sp
+    }
+    val personaEmoji = remember(persona.key, status.isThirsty) {
+        if (status.isThirsty) "💧" else personaMoodGlyph(persona.key)
+    }
+
+    val cardShape = RoundedCornerShape(22.dp)
+    val pillShape = RoundedCornerShape(10.dp)
+    val look = LocalLeafLook.current
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        // Scales proportionally to any phone or tablet width!
+        val polaroidWidth = (maxWidth * 0.31f).coerceIn(102.dp, 128.dp)
+        val metrics = remember(polaroidWidth) { computePolaroidMetrics(polaroidWidth.value) }
+        val cardStartInset = (polaroidWidth * 0.30f)
+        val contentStartPadding = polaroidWidth - cardStartInset + metrics.tapeOverhangSideDp.dp + 12.dp
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick),
+        ) {
+            // Back layer: Botanical Frosted Glass Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = cardStartInset,
+                        top = (metrics.tapeOverhangTopDp * 0.85f).dp,
+                        bottom = 6.dp,
+                    )
+                    .heightIn(min = (metrics.paperHeightDp * 0.88f).dp)
+                    .leafGlass(
+                        shape = cardShape,
+                        intensity = GlassIntensity.CARD,
+                        accentOverride = if (status.isThirsty) Gold else null,
+                        borderWidth = 1.dp,
+                        topRimGlow = true,
+                    )
+                    .padding(top = 14.dp, bottom = 14.dp, end = 14.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = contentStartPadding),
+                ) {
+                    Text(
+                        text = plant.nickname,
+                        color = Cream,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 25.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = speciesAndRoom,
+                        color = CreamMuted.copy(alpha = 0.90f),
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "${persona.label} $personaEmoji",
+                        color = if (status.isThirsty) GoldBright else Cream.copy(alpha = 0.92f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(7.dp))
+                    // Frosted Glass Status Pill
+                    Box(
+                        modifier = Modifier
+                            .leafGlass(
+                                shape = pillShape,
+                                intensity = GlassIntensity.PILL,
+                                accentOverride = if (status.isThirsty) Gold else null,
+                                borderWidth = 0.8.dp,
+                                topRimGlow = false,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = warmMoodLabel,
+                            color = if (status.isThirsty) GoldBright else Cream.copy(alpha = if (look.isLight) 0.95f else 0.90f),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                if (status.isThirsty) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PillButton(
+                            text = "Gegossen",
+                            onClick = onWatered,
+                            icon = Icons.Outlined.WaterDrop,
+                            height = 36.dp,
+                            horizontalPadding = 14.dp,
+                            fontSize = 12.5.sp,
+                        )
+                        PillButton(
+                            text = "18:00",
+                            onClick = onSnoozeEvening,
+                            icon = Icons.Outlined.AccessTime,
+                            filled = false,
+                            contentColor = GoldBright,
+                            borderColor = Gold.copy(alpha = 0.65f),
+                            height = 36.dp,
+                            horizontalPadding = 13.dp,
+                            fontSize = 12.5.sp,
+                        )
+                    }
+                }
+            }
+
+            // Front overlapping layer: Tilted Polaroid pinned with procedural Washi/Masking Tape
+            PlantPolaroid(
+                imageRes = plant.imageRes,
+                caption = plant.nickname,
+                seed = plant.id,
+                paperWidth = polaroidWidth,
+                showCaption = true,
+                showTape = true,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .zIndex(1f),
+            )
+        }
+    }
+}
+
+private fun personaMoodGlyph(personaKey: String): String = when (personaKey.lowercase()) {
+    "dramatisch" -> "🎭"
+    "herzlich" -> "☀️"
+    "trocken" -> "🌵"
+    "coach" -> "⚡"
+    "schuechtern" -> "🌸"
+    "philosophisch" -> "☀️"
+    "royal" -> "👑"
+    "verspielt" -> "✨"
+    "cool" -> "😎"
+    "poetisch" -> "🌙"
+    "detektiv" -> "🔍"
+    "grummelig" -> "🌿"
+    else -> "☀️"
+}

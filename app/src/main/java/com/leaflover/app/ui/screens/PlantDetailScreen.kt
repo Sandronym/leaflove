@@ -75,10 +75,9 @@ import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.MainTab
-import com.leaflover.app.ui.components.PlantAvatar
+import com.leaflover.app.ui.components.PlantPolaroid
 import com.leaflover.app.ui.components.SharedMainHeader
 import com.leaflover.app.ui.components.WateringCanIcon
-import com.leaflover.app.ui.components.rememberPlantPainter
 import com.leaflover.app.ui.theme.ChipGreenBg
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
@@ -87,9 +86,11 @@ import com.leaflover.app.ui.theme.ForestDivider
 import com.leaflover.app.ui.theme.ForestHeader
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
+import com.leaflover.app.ui.theme.GlassIntensity
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
+import com.leaflover.app.ui.theme.leafGlass
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -152,18 +153,27 @@ fun PlantDetailScreen(
                     .navigationBarsPadding()
                     .padding(bottom = 132.dp),
             ) {
+                // Botanical Glass Stage featuring the plant's large size-agnostic Polaroid portrait
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(276.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .leafGlass(
+                            shape = RoundedCornerShape(26.dp),
+                            intensity = GlassIntensity.SUBTLE,
+                            borderWidth = 1.dp,
+                            topRimGlow = true,
+                        )
+                        .padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        painter = rememberPlantPainter(plant.heroImageRes, maxEdgePx = 960),
-                        contentDescription = plant.nickname,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
+                    PlantPolaroid(
+                        imageRes = plant.heroImageRes,
+                        caption = plant.nickname,
+                        seed = plant.id,
+                        paperWidth = 196.dp,
+                        showCaption = true,
+                        showTape = true,
                     )
                 }
 
@@ -276,10 +286,13 @@ private fun leafLabel(plant: PlantEntity): String? = listOfNotNull(
 private fun DetailFactChip(icon: ImageVector, text: String) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(ForestSurface)
-            .border(1.dp, ForestCardBorder, RoundedCornerShape(50))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .leafGlass(
+                shape = RoundedCornerShape(50),
+                intensity = GlassIntensity.PILL,
+                borderWidth = 0.8.dp,
+                topRimGlow = false,
+            )
+            .padding(horizontal = 9.dp, vertical = 4.5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = Gold, modifier = Modifier.size(13.dp))
@@ -349,7 +362,7 @@ private fun LineageCard(
         }
     }
 
-    ForestCard(modifier = Modifier.fillMaxWidth()) {
+    ForestCard(modifier = Modifier.fillMaxWidth(), glass = true) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -421,11 +434,13 @@ private fun LineageCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.width(54.dp),
                 ) {
-                    PlantAvatar(
+                    PlantPolaroid(
                         imageRes = node.imageRes,
-                        size = 52.dp,
-                        borderColor = if (node.isCurrent) Gold else null,
-                        borderWidth = 2.dp,
+                        caption = node.name,
+                        seed = node.linkedPlantId ?: node.name.hashCode().toLong(),
+                        paperWidth = 48.dp,
+                        showCaption = false,
+                        showTape = false,
                     )
                     if (index != nodes.lastIndex) {
                         Box(
@@ -472,6 +487,7 @@ private fun CareDetailsCard(
     ForestCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onToggle,
+        glass = true,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(

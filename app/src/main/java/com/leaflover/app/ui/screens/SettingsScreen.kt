@@ -150,6 +150,7 @@ fun SettingsScreen(
             ForestCard(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(0.dp),
+                glass = true,
             ) {
                 SettingsRow(
                     icon = Icons.Outlined.AutoAwesome,

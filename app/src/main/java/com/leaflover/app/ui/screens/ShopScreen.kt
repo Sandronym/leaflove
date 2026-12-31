@@ -204,6 +204,7 @@ fun ShopScreen(
                 modifier = Modifier.fillMaxWidth(),
                 backgroundColor = ForestSurface,
                 contentPadding = PaddingValues(16.dp),
+                glass = true,
             ) {
                 Text(
                     text = "Warum diese Händler?",
@@ -234,6 +235,7 @@ private fun WillhabenCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(12.dp),
         shape = RoundedCornerShape(18.dp),
+        glass = true,
     ) {
         Text("Willhaben", color = Cream, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Text("Pflanzen, Stecklinge & Ableger von privat", color = Sage, fontSize = 11.sp)

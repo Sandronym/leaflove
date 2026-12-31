@@ -7,6 +7,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -148,13 +150,19 @@ private val BotanicalShapes = Shapes(
 @Composable
 fun LeafLoverTheme(
     themeId: AppThemeId = AppThemeId.BOTANICAL_FOREST,
+    lookControlsOverride: LeafLookControls? = null,
     content: @Composable () -> Unit,
 ) {
     ActivePalette = themeId.palette
-    MaterialTheme(
-        colorScheme = colorSchemeFor(themeId),
-        typography = BotanicalTypography,
-        shapes = BotanicalShapes,
-        content = content,
-    )
+    val lookControls = remember(themeId, lookControlsOverride) {
+        lookControlsOverride ?: leafLookControlsFor(themeId)
+    }
+    CompositionLocalProvider(LocalLeafLook provides lookControls) {
+        MaterialTheme(
+            colorScheme = colorSchemeFor(themeId),
+            typography = BotanicalTypography,
+            shapes = BotanicalShapes,
+            content = content,
+        )
+    }
 }

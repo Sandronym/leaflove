@@ -84,11 +84,11 @@ import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.ForestDatePicker
 import com.leaflover.app.ui.components.PillButton
+import com.leaflover.app.ui.components.PlantPolaroid
 import com.leaflover.app.ui.components.SectionLabel
 import com.leaflover.app.ui.components.StethoscopeIcon
 import com.leaflover.app.ui.components.WateringCanIcon
 import com.leaflover.app.ui.components.dateLabel
-import com.leaflover.app.ui.components.rememberPlantPainter
 import com.leaflover.app.ui.theme.ChipAmberBg
 import com.leaflover.app.ui.theme.ChipAmberText
 import com.leaflover.app.ui.theme.ChipGreenBg
@@ -99,12 +99,14 @@ import com.leaflover.app.ui.theme.ForestBgDeep
 import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
+import com.leaflover.app.ui.theme.GlassIntensity
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.LeafGreen
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
+import com.leaflover.app.ui.theme.leafGlass
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -319,13 +321,16 @@ private fun TaskBoardHeaderBar(
         else -> date.format(formatter).uppercase(Locale.GERMAN)
     }
     val weekdayLabels = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(ForestBgDeep)
-            .border(1.dp, ForestCardBorder, shape)
+            .leafGlass(
+                shape = shape,
+                intensity = GlassIntensity.SUBTLE,
+                borderWidth = 1.dp,
+                topRimGlow = true,
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(
@@ -739,20 +744,15 @@ private fun WateringTaskCard(
             .padding(start = 17.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Cream),
-            ) {
-                Image(
-                    painter = rememberPlantPainter(plant.imageRes, maxEdgePx = 160),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Spacer(Modifier.width(10.dp))
+            PlantPolaroid(
+                imageRes = plant.imageRes,
+                caption = plant.nickname,
+                seed = plant.id,
+                paperWidth = 42.dp,
+                showCaption = false,
+                showTape = false,
+            )
+            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

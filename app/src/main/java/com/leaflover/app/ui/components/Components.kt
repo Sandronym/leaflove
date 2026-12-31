@@ -116,11 +116,14 @@ import com.leaflover.app.ui.theme.ForestDivider
 import com.leaflover.app.ui.theme.ForestHeader
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
+import com.leaflover.app.ui.theme.GlassIntensity
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
+import com.leaflover.app.ui.theme.LocalLeafLook
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
+import com.leaflover.app.ui.theme.leafGlass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -419,13 +422,25 @@ fun ForestCard(
     borderWidth: Dp = 1.dp,
     shape: RoundedCornerShape = RoundedCornerShape(22.dp),
     contentPadding: PaddingValues = PaddingValues(16.dp),
+    glass: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier = modifier
+    val surfaceMod = if (glass) {
+        Modifier.leafGlass(
+            shape = shape,
+            intensity = GlassIntensity.SUBTLE,
+            borderWidth = borderWidth,
+            topRimGlow = true,
+        )
+    } else {
+        Modifier
             .clip(shape)
             .background(backgroundColor, shape)
             .border(borderWidth, borderColor, shape)
+    }
+    Column(
+        modifier = modifier
+            .then(surfaceMod)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(contentPadding),
         content = content,
@@ -579,9 +594,22 @@ fun FloatingRoundButton(
         modifier = modifier
             .shadow(6.dp, CircleShape)
             .size(48.dp)
-            .clip(CircleShape)
-            .background(bg, CircleShape)
-            .border(1.dp, border, CircleShape)
+            .then(
+                if (!filled && enabled) {
+                    Modifier.leafGlass(
+                        shape = CircleShape,
+                        intensity = GlassIntensity.PILL,
+                        accentOverride = Gold,
+                        borderWidth = 1.dp,
+                        topRimGlow = false,
+                    )
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(bg, CircleShape)
+                        .border(1.dp, border, CircleShape)
+                },
+            )
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -678,9 +706,7 @@ fun FloatingStatus(text: String, modifier: Modifier = Modifier) {
         lineHeight = 15.sp,
         modifier = modifier
             .shadow(4.dp, RoundedCornerShape(50))
-            .clip(RoundedCornerShape(50))
-            .background(ForestSurfaceHigh.copy(alpha = 0.94f))
-            .border(1.dp, ForestCardBorder, RoundedCornerShape(50))
+            .leafGlass(shape = RoundedCornerShape(50), intensity = GlassIntensity.PILL, topRimGlow = false)
             .padding(horizontal = 12.dp, vertical = 4.dp),
     )
 }
@@ -810,13 +836,18 @@ fun AppBottomBar(
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val look = LocalLeafLook.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(ForestHeader)
             .drawBehind {
                 drawLine(
-                    color = ForestDivider,
+                    brush = Brush.horizontalGradient(
+                        0.0f to ForestDivider,
+                        0.5f to look.glassHighlight.copy(alpha = if (look.isLight) 0.45f else 0.28f),
+                        1.0f to ForestDivider,
+                    ),
                     start = Offset(0f, 0f),
                     end = Offset(size.width, 0f),
                     strokeWidth = 1.dp.toPx(),
@@ -826,25 +857,38 @@ fun AppBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 4.dp, end = 4.dp, top = 8.dp),
+                .padding(start = 6.dp, end = 6.dp, top = 7.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MainTab.entries.forEach { tab ->
                 val selectedTab = tab == selected
+                val itemShape = RoundedCornerShape(14.dp)
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .padding(horizontal = 3.dp)
+                        .then(
+                            if (selectedTab) {
+                                Modifier.leafGlass(
+                                    shape = itemShape,
+                                    intensity = GlassIntensity.PILL,
+                                    borderWidth = 0.8.dp,
+                                    topRimGlow = false,
+                                )
+                            } else {
+                                Modifier.clip(itemShape)
+                            },
+                        )
                         .clickable { onSelect(tab) }
-                        .padding(top = 4.dp),
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
                         tint = if (selectedTab) Gold else SageDim,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(23.dp),
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -881,9 +925,12 @@ fun ForestDialog(
             Column(
                 modifier = modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(ForestSurface)
-                    .border(1.dp, ForestCardBorder, RoundedCornerShape(26.dp))
+                    .leafGlass(
+                        shape = RoundedCornerShape(26.dp),
+                        intensity = GlassIntensity.SUBTLE,
+                        borderWidth = 1.dp,
+                        topRimGlow = true,
+                    )
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
             ) {

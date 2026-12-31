@@ -112,11 +112,13 @@ import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.ForestHeader
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
+import com.leaflover.app.ui.theme.GlassIntensity
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
+import com.leaflover.app.ui.theme.leafGlass
 import java.io.File
 
 /** The Doc tab: one conversation about all plants. Header and floating input live in MainActivity. */
@@ -535,9 +537,12 @@ private fun ChatEmptyState(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(ForestSurface)
-                            .border(1.dp, ForestCardBorder, RoundedCornerShape(13.dp))
+                            .leafGlass(
+                                shape = RoundedCornerShape(14.dp),
+                                intensity = GlassIntensity.PILL,
+                                borderWidth = 0.8.dp,
+                                topRimGlow = false,
+                            )
                             .clickable { onPrompt(prompt) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -672,8 +677,12 @@ private fun MessageRow(
                     )
                     Column(
                         modifier = Modifier
-                            .clip(bubbleShape)
-                            .background(ChatPlantBubble, bubbleShape)
+                            .leafGlass(
+                                shape = bubbleShape,
+                                intensity = GlassIntensity.SUBTLE,
+                                borderWidth = 0.8.dp,
+                                topRimGlow = false,
+                            )
                             .padding(start = 13.dp, end = 11.dp, top = 9.dp, bottom = 5.dp),
                     ) {
                         SelectionContainer {
@@ -776,9 +785,13 @@ private fun HealthCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(ForestSurface, shape)
-            .border(1.dp, Gold.copy(alpha = 0.65f), shape)
+            .leafGlass(
+                shape = shape,
+                intensity = GlassIntensity.SUBTLE,
+                accentOverride = Gold,
+                borderWidth = 1.dp,
+                topRimGlow = true,
+            )
             .padding(13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -955,9 +968,12 @@ private fun PlantChatInputArea(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 46.dp, max = 104.dp)
-                    .clip(inputShape)
-                    .background(ForestSurface, inputShape)
-                    .border(1.dp, ForestCardBorder, inputShape)
+                    .leafGlass(
+                        shape = inputShape,
+                        intensity = GlassIntensity.PILL,
+                        borderWidth = 1.dp,
+                        topRimGlow = false,
+                    )
                     .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

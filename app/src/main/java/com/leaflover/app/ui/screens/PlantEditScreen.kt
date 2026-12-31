@@ -69,7 +69,7 @@ import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.ForestTextField
 import com.leaflover.app.ui.components.GoldSwitch
 import com.leaflover.app.ui.components.PillButton
-import com.leaflover.app.ui.components.PlantAvatar
+import com.leaflover.app.ui.components.PlantPolaroid
 import com.leaflover.app.ui.components.PlantTemplateGalleryDialog
 import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.ScreenHeader
@@ -283,7 +283,15 @@ fun PlantEditScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlantAvatar(imageRes = imageRes, size = 92.dp, borderColor = Gold)
+                PlantPolaroid(
+                    imageRes = imageRes,
+                    caption = nickname.ifBlank { "Neu" },
+                    seed = plant?.id ?: 7L,
+                    paperWidth = 96.dp,
+                    showCaption = true,
+                    showTape = true,
+                    onClick = { photoPicker.open() },
+                )
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))

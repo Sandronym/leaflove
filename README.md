@@ -25,8 +25,12 @@ links oben, dezentes Einstellungen-Zahnrad rechts) sowie eine einheitliche,
 fixierte **Floating-Aktionsleiste** unten rechts. Das **Hausmeister-Symbol** liegt
 als oberster schwebender Button unten rechts über allen Screens.
 
-1. **Family (warmer Home-Look)** – freundliche Begrüßung und weiche, warme Karten
-   für deine grüne Familie. Neue Pflanzen und Bearbeiten nutzen exakt **dasselbe
+1. **Family (Polaroid- & Botanical-Glass-Look)** – freundliche Begrüßung und
+   code-basierte, größenunabhängige Polaroid-Karten (mit deterministischen
+   Random-Drehungen, 4 Klebeband-Positionen inkl. Washi-Blattmuster und
+   überlappenden gefrosteten Glaskarten, zentral über 7 Kontrollfarben in
+   `LeafVisualStyle.kt` steuerbar) sowie ein dezenter Glasschimmer als roter
+   Faden über die gesamte App. Neue Pflanzen und Bearbeiten nutzen exakt **dasselbe
    Fenster**, in dem der Doc sofort nach dem **Aufnehmen/Auswählen eines Fotos**
    (oder Wahl der botanischen Art) **Gattung/Art, Pflegewerte und Giftigkeit für
    Haustiere** erkennt und automatisch vorschlägt. Die Detailansicht nutzt denselben

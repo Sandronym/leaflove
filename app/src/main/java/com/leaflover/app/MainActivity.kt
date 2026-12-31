@@ -147,10 +147,12 @@ import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.ForestHeader
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.ForestSurfaceHigh
+import com.leaflover.app.ui.theme.GlassIntensity
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.LeafLoverTheme
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
+import com.leaflover.app.ui.theme.leafGlass
 import kotlinx.coroutines.launch
 
 private const val BACK_EXIT_WINDOW_MS = 2_000L
@@ -699,6 +701,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                             MainTab.FAMILY -> FleetScreen(
                                                 plants = uiState.plants,
                                                 todayEpochDay = uiState.todayEpochDay,
+                                                personas = backroomConfig.personas,
                                                 onPlantClick = { detailPlantId = it },
                                                 onWatered = viewModel::markWatered,
                                                 onSnoozeEvening = viewModel::snoozeToEvening,
@@ -1013,9 +1016,12 @@ private fun MainTabFloatingOverlay(
                             .fillMaxWidth()
                             .heightIn(min = 48.dp, max = 112.dp)
                             .shadow(6.dp, inputShape)
-                            .clip(inputShape)
-                            .background(ForestSurfaceHigh.copy(alpha = 0.96f), inputShape)
-                            .border(1.dp, ForestCardBorder, inputShape)
+                            .leafGlass(
+                                shape = inputShape,
+                                intensity = GlassIntensity.PILL,
+                                borderWidth = 1.dp,
+                                topRimGlow = false,
+                            )
                             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
