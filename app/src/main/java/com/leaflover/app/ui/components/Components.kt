@@ -135,10 +135,10 @@ enum class MainTab(val label: String, val headerTitle: String, val icon: ImageVe
 /** Opens the settings; shown as a gear button top right in every screen header. */
 val LocalOpenSettings = staticCompositionLocalOf<() -> Unit> { {} }
 
-/** Opens the Hausmeister feedback notes chat; shown directly left of the settings gear. */
+/** Opens the Hausmeister feedback notes chat; shown as topmost floating button. */
 val LocalOpenHausmeister = staticCompositionLocalOf<() -> Unit> { {} }
 
-/** Controls whether the Hausmeister button is visible in screen headers (configurable in Backroom). */
+/** Controls whether the floating Hausmeister button is visible (configurable in Backroom). */
 val LocalShowHausmeister = staticCompositionLocalOf { true }
 
 /** Opens the protected Backroom login when long-pressing the LeafLover mascot in any uniform header. */
@@ -529,13 +529,15 @@ fun CircleIconButton(
     borderColor: Color = ForestCardBorder,
     size: Dp = 42.dp,
     iconSize: Dp = 20.dp,
+    shadowElevation: Dp = 0.dp,
 ) {
     Box(
         modifier = modifier
+            .then(if (shadowElevation > 0.dp) Modifier.shadow(shadowElevation, CircleShape) else Modifier)
             .size(size)
             .clip(CircleShape)
             .background(backgroundColor, CircleShape)
-            .border(1.dp, borderColor, CircleShape)
+            .then(if (borderColor.alpha > 0f) Modifier.border(1.dp, borderColor, CircleShape) else Modifier)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -587,6 +589,23 @@ fun FloatingRoundButton(
     }
 }
 
+/** Topmost floating caretaker button used across screens (bottom-right cluster). */
+@Composable
+fun FloatingHausmeisterButton(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = LocalOpenHausmeister.current,
+) {
+    if (LocalShowHausmeister.current) {
+        FloatingRoundButton(
+            icon = Icons.Outlined.Handyman,
+            contentDescription = "Hausmeister",
+            onClick = onClick,
+            modifier = modifier,
+            filled = false,
+        )
+    }
+}
+
 /**
  * Uniform stationary header shared by all 4 main tabs.
  * Logo and right-side buttons remain fixed while only the tab title slides in/out
@@ -599,7 +618,6 @@ fun SharedMainHeader(
     onLogoLongPress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val showHausmeister = LocalShowHausmeister.current
     Column(modifier = modifier.fillMaxWidth().background(ForestBg)) {
         Row(
             modifier = Modifier
@@ -643,20 +661,8 @@ fun SharedMainHeader(
                     )
                 }
             }
-            if (showHausmeister) {
-                Spacer(Modifier.width(8.dp))
-                CircleIconButton(
-                    icon = Icons.Outlined.Handyman,
-                    onClick = LocalOpenHausmeister.current,
-                    contentDescription = "Hausmeister",
-                )
-            }
             Spacer(Modifier.width(8.dp))
-            CircleIconButton(
-                icon = Icons.Outlined.Settings,
-                onClick = LocalOpenSettings.current,
-                contentDescription = "Einstellungen",
-            )
+            HeaderSettingsButton()
         }
         HorizontalDivider(color = ForestDivider, thickness = 1.dp)
     }
@@ -682,7 +688,8 @@ fun FloatingStatus(text: String, modifier: Modifier = Modifier) {
 /**
  * Uniform LeafLover screen header used across all app screens (except Backroom & Hausmeister).
  * - By default shows the animated LeafLover smiley on the far left (short-tap = back, long-press = Backroom),
- *   optional leading content (e.g. round plant avatar in Plant Chat), bold title, and Hausmeister + Settings on the right.
+ *   optional leading content (e.g. round plant avatar in Plant Chat), bold title, and a minimal Settings gear on the right.
+ *   The Hausmeister button is a topmost floating action button instead of part of the header.
  * - Pass [useBackArrow] = true only for dedicated exception screens (e.g. Hausmeister).
  */
 @Composable
@@ -732,25 +739,26 @@ fun ScreenHeader(
                 modifier = Modifier.weight(1f),
             )
             actions()
-            if (showHausmeister && LocalShowHausmeister.current) {
-                Spacer(Modifier.width(8.dp))
-                CircleIconButton(
-                    icon = Icons.Outlined.Handyman,
-                    onClick = LocalOpenHausmeister.current,
-                    contentDescription = "Hausmeister",
-                )
-            }
             if (showSettings) {
                 Spacer(Modifier.width(8.dp))
-                CircleIconButton(
-                    icon = Icons.Outlined.Settings,
-                    onClick = LocalOpenSettings.current,
-                    contentDescription = "Einstellungen",
-                )
+                HeaderSettingsButton()
             }
         }
         if (showDivider) HorizontalDivider(color = ForestDivider, thickness = 1.dp)
     }
+}
+
+/** Minimal header gear: no card background or border, only subtly lifted from the header. */
+@Composable
+fun HeaderSettingsButton() {
+    CircleIconButton(
+        icon = Icons.Outlined.Settings,
+        onClick = LocalOpenSettings.current,
+        contentDescription = "Einstellungen",
+        backgroundColor = Color.Transparent,
+        borderColor = Color.Transparent,
+        shadowElevation = 3.dp,
+    )
 }
 
 @Composable

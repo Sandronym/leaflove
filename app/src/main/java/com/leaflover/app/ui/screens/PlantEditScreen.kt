@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,6 +71,7 @@ import com.leaflover.app.ui.components.GoldSwitch
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantAvatar
 import com.leaflover.app.ui.components.PlantTemplateGalleryDialog
+import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SectionLabel
 import com.leaflover.app.ui.components.SpeciesPicker
@@ -261,7 +263,8 @@ fun PlantEditScreen(
         )
     }
 
-    Column(modifier.fillMaxSize().background(ForestBg).imePadding()) {
+    Box(modifier = modifier.fillMaxSize().background(ForestBg).imePadding()) {
+    Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
             title = if (isCreateMode) "Neue Pflanze" else "Bearbeiten",
             onBack = onBack,
@@ -671,6 +674,13 @@ fun PlantEditScreen(
                 enabled = canSave,
             )
         }
+    }
+    FloatingHausmeisterButton(
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 16.dp, bottom = 84.dp),
+    )
     }
 
     if (showTemplateGallery) {

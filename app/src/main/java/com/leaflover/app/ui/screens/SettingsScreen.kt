@@ -32,7 +32,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
@@ -65,6 +64,7 @@ import com.leaflover.app.data.AppSettings
 import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.notifications.ReminderNotifications
 import com.leaflover.app.ui.components.ForestCard
+import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.GoldSwitch
 import com.leaflover.app.ui.components.LogoMark
@@ -103,7 +103,6 @@ fun SettingsScreen(
     onCheckGemini: () -> Unit,
     onRemindersChange: (Boolean) -> Unit,
     onQuietHoursChange: (Boolean) -> Unit,
-    onHausmeisterRepliesChange: (Boolean) -> Unit = {},
     onSendTestNotification: () -> Unit,
     onRescheduleReminders: () -> Unit,
     onBack: () -> Unit,
@@ -129,11 +128,8 @@ fun SettingsScreen(
         if (hasNotifPermission) onRescheduleReminders()
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(ForestBg),
-    ) {
+    Box(modifier = modifier.fillMaxSize().background(ForestBg)) {
+    Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
             title = "Einstellungen",
             onBack = onBack,
@@ -147,7 +143,7 @@ fun SettingsScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
-                .padding(top = 16.dp, bottom = 28.dp)
+                .padding(top = 16.dp, bottom = 96.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -232,25 +228,6 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
                 SettingsRow(
-                    icon = Icons.Outlined.Handyman,
-                    title = "Hausmeister-Antworten",
-                    subtitle = if (settings.hausmeisterRepliesEnabled) {
-                        "Aktiv · freundliche Bestätigungen im Chat"
-                    } else {
-                        "Aus · nur eigene Notizen anzeigen"
-                    },
-                    onClick = { onHausmeisterRepliesChange(!settings.hausmeisterRepliesEnabled) },
-                ) {
-                    GoldSwitch(
-                        checked = settings.hausmeisterRepliesEnabled,
-                        onCheckedChange = onHausmeisterRepliesChange,
-                    )
-                }
-                HorizontalDivider(
-                    color = ForestDivider,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                SettingsRow(
                     icon = Icons.Outlined.Shield,
                     title = "Datenschutz & Speicher",
                     subtitle = "$plantCount Pflanzen · $messageCount Nachrichten · lokal",
@@ -309,6 +286,13 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+    FloatingHausmeisterButton(
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 16.dp, bottom = 20.dp),
+    )
     }
 
     if (showAiDialog) {

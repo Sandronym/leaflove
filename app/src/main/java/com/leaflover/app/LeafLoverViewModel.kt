@@ -67,6 +67,8 @@ import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.ToxicityKnowledge
 import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.domain.localFleetDocFallback
+import com.leaflover.app.domain.resolveGenusReferenceReply
+import com.leaflover.app.domain.userAskedForProduct
 import com.leaflover.app.domain.apiPlantChatReplyFor
 import com.leaflover.app.domain.geminiPlantDocReplyFor
 import com.leaflover.app.domain.hiddenPriorityFor
@@ -449,7 +451,19 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 val todayEpochDay = repository.todayEpochDay()
                 val currentWateringDays = settings.preferredWateringDays
 
-                val geminiResult = if (settings.aiEnabled && settings.hasGeminiKey) {
+                val genusReply = if (!isPlantChat && photoPath == null) {
+                    resolveGenusReferenceReply(
+                        input = effectiveText,
+                        plants = allPlants,
+                        recentContext = priorHistory.map { it.text },
+                    )
+                } else {
+                    null
+                }
+
+                val geminiResult = if (genusReply != null) {
+                    null
+                } else if (settings.aiEnabled && settings.hasGeminiKey) {
                     if (plant != null) {
                         geminiClient.askPlantChat(
                             apiKey = settings.geminiApiKey,
@@ -654,10 +668,12 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 val outOfScope = geminiResult?.outOfScope == true
                 val canPhotoDiag = brConfig.isCapabilityEnabled(AiRuleKeys.PHOTO_DIAGNOSIS, false)
                 val canRecommend = brConfig.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS, false)
+                val productWanted = userAskedForProduct(effectiveText)
                 val allowedHealthCard = if (!outOfScope && canPhotoDiag) geminiResult?.healthCard else null
-                val allowedProductCat = if (!outOfScope && canRecommend) geminiResult?.productCategory else null
+                val allowedProductCat = if (!outOfScope && canRecommend && productWanted) geminiResult?.productCategory else null
 
                 val reply = when {
+                    genusReply != null -> genusReply
                     remoteText != null && isPlantChat -> apiPlantChatReplyFor(
                         input = effectiveText,
                         replyText = remoteText,
@@ -741,12 +757,13 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     else -> {
                         delay(180)
-                        localFleetDocFallback(effectiveText, allPlants)
+                        val localReply = localFleetDocFallback(effectiveText, allPlants)
                             ?: plantDocReplyFor(
                                 input = effectiveText,
                                 context = null,
                                 hasPhoto = hasPhoto,
                             )
+                        if (!productWanted) localReply.copy(productKey = null) else localReply
                     }
                 }
 
@@ -761,7 +778,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
 
-                val attachedProducts = if (!isPlantChat && !outOfScope && canRecommend) {
+                val attachedProducts = if (!isPlantChat && !outOfScope && canRecommend && productWanted) {
                     val category = allowedProductCat ?: reply.productKey
                     recommendedProductsForCategory(
                         products = _products.value,

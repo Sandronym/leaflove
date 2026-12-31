@@ -113,6 +113,7 @@ import com.leaflover.app.notifications.ReminderNotifications
 import com.leaflover.app.ui.components.AnchoredOverlay
 import com.leaflover.app.ui.components.AnchoredOverlayHost
 import com.leaflover.app.ui.components.AppBottomBar
+import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.LocalOpenBackroom
 import com.leaflover.app.ui.components.LocalOpenHausmeister
@@ -467,6 +468,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 entries = hausmeisterEntries,
                                 troubles = troublesEntries,
                                 showReplies = uiState.settings.hausmeisterRepliesEnabled,
+                                onRepliesChange = viewModel::setHausmeisterRepliesEnabled,
                                 onAddNote = viewModel::addHausmeisterNote,
                                 onImportScreenshot = viewModel::importHausmeisterScreenshot,
                                 onUpdateNote = viewModel::updateHausmeisterNote,
@@ -557,7 +559,6 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 onCheckGemini = { viewModel.checkGeminiConnection(silent = false) },
                                 onRemindersChange = viewModel::setRemindersEnabled,
                                 onQuietHoursChange = viewModel::setQuietHoursEnabled,
-                                onHausmeisterRepliesChange = viewModel::setHausmeisterRepliesEnabled,
                                 onSendTestNotification = viewModel::sendTestNotification,
                                 onRescheduleReminders = viewModel::rescheduleReminders,
                                 onBack = { settingsOpen = false },
@@ -731,6 +732,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                                     )
                                                 },
                                                 onDeleteEvent = viewModel::deletePlannerEvent,
+                                                onSelectWateringDays = viewModel::setPreferredWateringDays,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
 
@@ -895,6 +897,11 @@ private fun MainTabFloatingOverlay(
         targetValue = if (showPlus) (-60).dp else 0.dp,
         animationSpec = tween(240, easing = FastOutSlowInEasing),
         label = "plusOffsetY",
+    )
+    val hausmeisterOffsetY by animateDpAsState(
+        targetValue = if (showPlus) (-120).dp else (-60).dp,
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        label = "hausmeisterOffsetY",
     )
     val plusAlpha by animateFloatAsState(
         targetValue = if (showPlus) 1f else 0f,
@@ -1066,6 +1073,10 @@ private fun MainTabFloatingOverlay(
                 .padding(end = 16.dp, bottom = 22.dp),
             contentAlignment = Alignment.Center,
         ) {
+            FloatingHausmeisterButton(
+                modifier = Modifier.offset(y = hausmeisterOffsetY),
+            )
+
             FloatingRoundButton(
                 icon = Icons.Outlined.Add,
                 contentDescription = if (selectedTab == MainTab.PLANNER) "Neuer Eintrag" else "Pflanze hinzufügen",

@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
-import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
@@ -106,6 +105,7 @@ import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.ui.components.ProductThumbnail
 import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.openExternalUrl
+import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.theme.IndustrialColors
 import kotlinx.coroutines.launch
 
@@ -373,7 +373,7 @@ fun BackroomScreen(
     var confirmClearAll by remember { mutableStateOf(false) }
     var confirmClearAllSecond by remember { mutableStateOf(false) }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(IndustrialColors.Bg)
@@ -381,9 +381,10 @@ fun BackroomScreen(
             .navigationBarsPadding()
             .imePadding(),
     ) {
+      Column(modifier = Modifier.fillMaxSize()) {
         HazardStripeBar(height = 6.dp)
 
-        // Industrial Console Header with Hausmeister button directly left of EXIT.
+        // Industrial Console Header with EXIT.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -417,23 +418,6 @@ fun BackroomScreen(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(IndustrialColors.PanelHigh)
-                    .border(1.dp, IndustrialColors.Amber.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                    .clickable { onOpenHausmeister("Backroom: ${activeTab.label}") }
-                    .padding(horizontal = 9.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Handyman,
-                    contentDescription = "Hausmeister im Backroom",
-                    tint = IndustrialColors.AmberBright,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Spacer(Modifier.width(7.dp))
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
@@ -589,6 +573,13 @@ fun BackroomScreen(
                 )
             }
         }
+      }
+      FloatingHausmeisterButton(
+          onClick = { onOpenHausmeister("Backroom: ${activeTab.label}") },
+          modifier = Modifier
+              .align(Alignment.BottomEnd)
+              .padding(end = 16.dp, bottom = 16.dp),
+      )
     }
 
     if (creatingProduct || editingProduct != null) {

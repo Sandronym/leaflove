@@ -32,7 +32,6 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pets
@@ -72,6 +71,7 @@ import com.leaflover.app.domain.LineageCodec
 import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.CircleIconButton
+import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.MainTab
@@ -248,6 +248,7 @@ fun PlantDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                FloatingHausmeisterButton()
                 FloatingRoundButton(
                     icon = WateringCanIcon,
                     contentDescription = "${plant.nickname} gießen",

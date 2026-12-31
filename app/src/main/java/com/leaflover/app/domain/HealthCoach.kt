@@ -200,6 +200,25 @@ fun suggestedProductKeyFor(input: String): String? {
     }
 }
 
+private val PRODUCT_REQUEST_WORDS = listOf(
+    "produkt", "produkte", "kaufen", "kauf ", "bestellen", "empfehl", "empfiehl",
+    "empfehlung", "shop", "market", "mittel", "präparat", "praeparat", "besorgen",
+    "anschaffen", "wo bekomm", "wo krieg", "wo gibt",
+)
+
+/** True only when the user concretely asks for a product/purchase recommendation. */
+fun userAskedForProduct(input: String): Boolean {
+    val normalized = input.trim().lowercase(Locale.GERMAN)
+    if (normalized.isEmpty()) return false
+    if (PRODUCT_REQUEST_WORDS.any { normalized.contains(it) }) return true
+    val asksWhich = listOf("welche", "welchen", "welches").any { normalized.contains(it) }
+    val productNouns = listOf(
+        "dünger", "duenger", "substrat", "erde", "nematoden", "gelbtafel",
+        "raubmilbe", "spray", "topf", "pflanzenspray",
+    )
+    return asksWhich && productNouns.any { normalized.contains(it) }
+}
+
 /** Wraps a free-form Gemini/API answer in the same health-card contract as local PlantDoc. */
 fun apiPlantDocReplyFor(
     input: String,
@@ -253,15 +272,30 @@ fun geminiPlantDocReplyFor(
             diagnosisTitle = diagnosisTitle,
             diagnosisBody = diagnosisBody,
             treatmentTip = treatmentTip?.ifBlank { null },
-            productKey = productCategory ?: suggestedProductKeyFor(input) ?: "duenger",
+            // Never fabricate a product CTA: attach products only when explicitly requested.
+            productKey = productCategory?.takeIf { it.isNotBlank() },
         )
     }
-    val base = apiPlantDocReplyFor(input = input, replyText = replyText, hasPhoto = hasPhoto)
-    return if (productCategory != null && base.kind == MessageKind.HEALTH_CARD) {
-        base.copy(productKey = productCategory)
-    } else {
-        base
+    val healthRelevant = hasPhoto || isHealthRelevant(input)
+    val text = replyText.trim()
+    if (!healthRelevant) {
+        return PlantDocReply(
+            kind = MessageKind.TEXT,
+            text = text,
+            healthRelevant = false,
+            priority = HiddenPriority.NORMAL,
+        )
     }
+    return PlantDocReply(
+        kind = MessageKind.HEALTH_CARD,
+        text = text,
+        healthRelevant = true,
+        priority = hiddenPriorityFor(input, healthRelevant = true),
+        diagnosisTitle = "PlantDoc AI Einschätzung",
+        diagnosisBody = text,
+        treatmentTip = null,
+        productKey = productCategory?.takeIf { it.isNotBlank() },
+    )
 }
 
 fun plantDocReplyFor(
@@ -272,6 +306,18 @@ fun plantDocReplyFor(
     val normalized = input.trim().lowercase()
     val name = context?.nickname ?: "deine Pflanze"
     val healthRelevant = hasPhoto || isHealthRelevant(input)
+
+    if (healthRelevant && !hasPhoto && !normalized.containsAny(
+            PEST_KEYWORDS + BROWN_KEYWORDS + YELLOW_KEYWORDS + WILT_KEYWORDS + FUNGUS_KEYWORDS,
+        )
+    ) {
+        return PlantDocReply(
+            kind = MessageKind.TEXT,
+            text = "Bevor ich sofort eine Diagnose stelle: Beobachte $name erst einmal in Ruhe – prüfe die Erde (zu nass oder zu trocken?), den Standort (Licht und Zugluft), den Gießrhythmus und die Blattunterseiten auf kleine Tierchen. Beschreibe mir gern konkrete Veränderungen (Farbe, Stellen, seit wann), dann sage ich dir gezielt, ob eine Behandlung wirklich nötig ist.",
+            healthRelevant = true,
+            priority = hiddenPriorityFor(input, healthRelevant = true),
+        )
+    }
 
     if (healthRelevant) {
         return when {
@@ -345,6 +391,83 @@ fun plantDocReplyFor(
 private val SPECIES_QUERY_WORDS = listOf("gattung", "art", "botanisch", "welche pflanze", "was ist", "was für eine")
 private val CREATE_PLANT_INTENT_WORDS = listOf("neu an", "neu anlegen", "anlegen", "hinzufügen", "hinzufuegen", "erstelle")
 
+private fun genusOf(scientificName: String): String? =
+    scientificName.trim().substringBefore(" ").takeIf { it.isNotBlank() && scientificName.contains(" ") }
+
+/**
+ * Deterministic safeguard for ambiguous follow-up questions like "welche Pflanzengattung meine ich".
+ * Resolves the most recently mentioned saved plant from chat history or asks a clear clarification
+ * using only exact names stored in the fleet — never invents botanical names.
+ */
+fun resolveGenusReferenceReply(
+    input: String,
+    plants: List<com.leaflover.app.data.PlantEntity>,
+    recentContext: List<String> = emptyList(),
+): PlantDocReply? {
+    val normalized = input.trim().lowercase(Locale.GERMAN)
+    if (normalized.isEmpty() || plants.isEmpty()) return null
+    val asksGenus = normalized.contains("gattung") ||
+        (normalized.contains("art") && listOf("welche", "welchen", "welches").any { normalized.contains(it) })
+    if (!asksGenus) return null
+    val trimmedQuestion = normalized.trim(' ', '?', '.', '!')
+    val shortAmbiguousQuestion = trimmedQuestion in setOf(
+        "welche pflanzengattung", "welche gattung", "welche art",
+        "welche pflanzengattung nochmal", "welche gattung nochmal",
+    )
+    val refersAmbiguously = shortAmbiguousQuestion || listOf(
+        "meine ich", "meinst du", "im bestand", "bei mir", "meine pflanze", "meiner pflanze",
+    ).any { normalized.contains(it) }
+    if (!refersAmbiguously) return null
+
+    // If the user named a plant directly, the normal fleet lookup handles it.
+    val namesDirectPlant = plants.any { plant ->
+        val nick = plant.nickname.trim().lowercase(Locale.GERMAN)
+        nick.length >= 2 && Regex("\\b${Regex.escape(nick)}\\b").containsMatchIn(normalized)
+    }
+    if (namesDirectPlant) return null
+
+    val referenced = recentContext.asReversed().firstNotNullOfOrNull { message ->
+        val lowerMessage = message.lowercase(Locale.GERMAN)
+        plants.mapNotNull { plant ->
+            val nick = plant.nickname.trim().lowercase(Locale.GERMAN)
+            if (nick.length < 2) return@mapNotNull null
+            val index = lowerMessage.lastIndexOf(nick)
+            if (index >= 0) index to plant else null
+        }.maxByOrNull { it.first }?.second
+    }
+
+    val text = if (referenced != null) {
+        val scientific = referenced.scientificName.trim()
+        val genus = genusOf(scientific)
+        val label = speciesLabel(scientific, referenced.germanName)
+        when {
+            scientific.isBlank() ->
+                "Du meinst wahrscheinlich ${referenced.nickname}. Im Bestand ist für ${referenced.nickname} noch kein botanischer Name hinterlegt – trag ihn gern im Pflanzenprofil nach, dann kann ich die Gattung nennen. 🌿"
+            genus == null ->
+                "Du meinst wahrscheinlich ${referenced.nickname}: Im Bestand ist ${referenced.nickname} als $label eingetragen. Eine Gattung ist daraus nicht eindeutig ableitbar – bitte prüfe den botanischen Namen im Profil. 🌿"
+            else ->
+                "Du meinst wahrscheinlich ${referenced.nickname}: Im Bestand ist ${referenced.nickname} als $label eingetragen – die Gattung ist $genus. 🌿"
+        }
+    } else {
+        val entries = plants.mapNotNull { plant ->
+            val scientific = plant.scientificName.trim()
+            val genus = genusOf(scientific) ?: return@mapNotNull null
+            "${plant.nickname}: $scientific (Gattung: $genus)"
+        }.take(8)
+        if (entries.isEmpty()) {
+            "Ich bin nicht sicher, welche Pflanze du meinst. Im Bestand sind noch keine botanischen Gattungen hinterlegt – nenn mir gern den Namen deiner Pflanze. 🌿"
+        } else {
+            "Ich bin nicht sicher, welche Pflanze du meinst. Im Bestand stehen: ${entries.joinToString("; ")}. Sag mir gern den Namen der Pflanze, dann nenne ich dir die Gattung. 🌿"
+        }
+    }
+    return PlantDocReply(
+        kind = MessageKind.TEXT,
+        text = text,
+        healthRelevant = false,
+        priority = HiddenPriority.NORMAL,
+    )
+}
+
 /**
  * Fleet-aware offline fallback for PlantDoc when Gemini is temporarily unavailable (e.g. HTTP 503 or offline).
  * Answers species/genus/care lookups directly from the user's saved plants and gives clear guidance
@@ -356,6 +479,8 @@ fun localFleetDocFallback(
 ): PlantDocReply? {
     val normalized = input.trim().lowercase(Locale.GERMAN)
     if (normalized.isEmpty()) return null
+
+    resolveGenusReferenceReply(input, plants)?.let { return it }
 
     // 1. Direct lookup if the message mentions a known plant from the user's family.
     val matchedPlant = plants.firstOrNull { plant ->

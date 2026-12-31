@@ -93,6 +93,7 @@ import com.leaflover.app.domain.SHOP_CATEGORIES
 import com.leaflover.app.domain.shopCategoryByKey
 import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.CircleIconButton
+import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.LocalBitmapCache
 import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PillButton
@@ -207,7 +208,8 @@ fun PlantChatScreen(
         speciesLabel(plant.scientificName, plant.germanName)
     }
     val activeRetry = pendingRetry?.takeIf { it.plantId == plant.id }
-    Column(modifier.fillMaxSize().background(ForestBg).navigationBarsPadding()) {
+    Box(modifier = modifier.fillMaxSize().background(ForestBg)) {
+    Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
         ScreenHeader(
             title = plant.nickname,
             onBack = onBack,
@@ -243,6 +245,13 @@ fun PlantChatScreen(
             onOpenUrl = onOpenUrl,
             onNotice = onNotice,
         )
+    }
+    FloatingHausmeisterButton(
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = 16.dp, bottom = 84.dp),
+    )
     }
 }
 
@@ -763,7 +772,7 @@ private fun HealthCard(
     onOpenProduct: (String) -> Unit,
 ) {
     val shape = RoundedCornerShape(18.dp)
-    val category = shopCategoryByKey(message.productKey) ?: SHOP_CATEGORIES.first()
+    val category = message.productKey?.let { shopCategoryByKey(it) ?: SHOP_CATEGORIES.first() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -822,35 +831,37 @@ private fun HealthCard(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        val ctaShape = RoundedCornerShape(12.dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(ctaShape)
-                .background(Gold, ctaShape)
-                .clickable { onOpenProduct(category.key) }
-                .padding(horizontal = 10.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                Icons.Outlined.LocalFlorist,
-                contentDescription = null,
-                tint = OnGold,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "${category.name} im Market ansehen",
-                color = OnGold,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (category != null) {
+            Spacer(Modifier.height(10.dp))
+            val ctaShape = RoundedCornerShape(12.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ctaShape)
+                    .background(Gold, ctaShape)
+                    .clickable { onOpenProduct(category.key) }
+                    .padding(horizontal = 10.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.LocalFlorist,
+                    contentDescription = null,
+                    tint = OnGold,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "${category.name} im Market ansehen",
+                    color = OnGold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(if (category != null) 5.dp else 10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

@@ -121,6 +121,7 @@ fun HausmeisterScreen(
     entries: List<HausmeisterEntry>,
     troubles: List<TroubleEntry> = emptyList(),
     showReplies: Boolean = true,
+    onRepliesChange: (Boolean) -> Unit = {},
     onAddNote: (screen: String, text: String, attachments: List<String>) -> Unit,
     onImportScreenshot: suspend (Uri) -> String?,
     onUpdateNote: (id: Long, text: String) -> Unit,
@@ -429,6 +430,28 @@ fun HausmeisterScreen(
                                 onClick = {
                                     showMenu = false
                                     showReportPreview = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (showReplies) "Hausmeister-Antworten: An" else "Hausmeister-Antworten: Aus",
+                                        color = Cream,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Handyman,
+                                        contentDescription = null,
+                                        tint = if (showReplies) Gold else Sage,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onRepliesChange(!showReplies)
                                 },
                             )
                             DropdownMenuItem(

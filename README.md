@@ -13,7 +13,7 @@ ohne eigenen Server und ohne Telegram-Bot.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.16.0` (versionCode `22`)
+- **Version:** `1.17.0` (versionCode `23`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -21,8 +21,9 @@ ohne eigenen Server und ohne Telegram-Bot.
 
 Vier Tabs in der Bottom-Bar, zwischen denen per Wischgeste gewechselt wird. Alle
 vier Haupttabs teilen einen ruhigen, fixierten **Kopf** (animiertes LeafLover-Logo
-links oben, Hausmeister-Symbol und Einstellungen rechts) sowie eine einheitliche,
-fixierte **Floating-Aktionsleiste** unten rechts.
+links oben, dezentes Einstellungen-Zahnrad rechts) sowie eine einheitliche,
+fixierte **Floating-Aktionsleiste** unten rechts. Das **Hausmeister-Symbol** liegt
+als oberster schwebender Button unten rechts über allen Screens.
 
 1. **Family (warmer Home-Look)** – freundliche Begrüßung und weiche, warme Karten
    für deine grüne Familie. Neue Pflanzen und Bearbeiten nutzen exakt **dasselbe
@@ -34,7 +35,9 @@ fixierte **Floating-Aktionsleiste** unten rechts.
    **Wasser-Button** liegt unten rechts direkt über dem schwebenden **Chat-Button**;
    der **Ableger-Stammbaum** zeigt alle Ableger-Pflanzen dynamisch an und teilt über
    ein dezentes Drei-Punkte-Menü ein strukturiertes Format (`[LEAFLOVER-LINEAGE-V1]`),
-   das andere Pflanzen-Chats direkt einlesen können.
+   das andere Pflanzen-Chats direkt einlesen können. Der Kopf nutzt ein schlichtes
+   Einstellungen-Zahnrad ohne Kartenhintergrund oder Rahmen mit nur leichter
+   optischer Anhebung.
 2. **Planer (klarer Aufgaben-Look) & Gießtage-Logik** – unterscheidet sich visuell
    klar als Aufgaben-Board mit Status-Streifen und kompaktem Kalenderstreifen.
    Unter *Einstellungen → Gießtage* oder direkt per Chat (*„ich gieße am liebsten
@@ -43,19 +46,25 @@ fixierte **Floating-Aktionsleiste** unten rechts.
    Gießtag geblockt, rund um Urlaube verschoben und als gebündelte Benachrichtigung
    zugestellt – während **Behandlungen** präzise an ihrem exakten Tag bleiben.
    Pflegeeinträge werden konkret benannt (*Beschneidung*, *Abschneidung*,
-   *Abwischen*, *Düngen*, *Spritzen*, *Ableger eintopfen*).
+   *Abwischen*, *Düngen*, *Spritzen*, *Ableger eintopfen*). Im Kopf von
+   *AUFGABEN HEUTE* lassen sich die sieben Wochentage direkt als umrandete
+   **Gießtage**-Schalter (*Mo* bis *So*) umschalten.
 3. **Doc & Pflanzen-Chats (direkt über Gemini)** – sowohl **PlantDoc** als auch
    die **Pflanzen-Chats** können direkt neue Pflanzen & Ableger (inkl. Stammbaum),
    Stammbaum-Importe, Gießtage und Planer-Termine anlegen. Inklusive tanzender
    3-Punkte-Denkanimation, kompakten Zeitstempeln, Kamera- & Galerie-Auswahl,
    **Prompt-Injection-Gatekeeper**, strikter Ablehnung außerhalb von Regeln/Fähigkeiten
-   (kein Best-Guess) sowie automatischem **Troubles-Log**.
+   (kein Best-Guess) sowie automatischem **Troubles-Log**. PlantDoc bleibt gelassen:
+   bei vagen Beschwerden gibt es zuerst einen Beobachtungsplan statt sofortiger
+   Diagnose, Produktvorschläge nur auf konkrete Nachfrage, und botanische Namen
+   werden ausschließlich exakt aus dem Pflanzenbestand übernommen.
 4. **Market** – kuratierte Auswahl österreichischer Händler (**Bellaflora**,
    **biohelp Garten & Bienen**, **Samen Maier**, **Gartenwelt Trapp**) direkt in
    der App (`app/src/main/assets/products.json`), mit großen, eng gesetzten
    Produktbildern und **KI Best-Fit Suche** über die Lupe unten rechts.
-5. **Hausmeister & Troubles (.zip-Export)** – überall (auch direkt im Backroom
-   oben neben `EXIT`) erreichbar. Unterstützt Screenshots/Kamera-Fotos mit
+5. **Hausmeister & Troubles (.zip-Export)** – überall als oberster schwebender
+   Button unten rechts erreichbar. Die Antworten lassen sich im Drei-Punkte-Menü
+   des Hausmeisters ein- und ausschalten. Unterstützt Screenshots/Kamera-Fotos mit
    Referenz in `hausmeister-notizen.txt` und exportiert bzw. teilt alles gemeinsam
    mit `troubles-log.txt` und allen Bildern als **`.zip`-Paket**.
 6. **Service-Backroom (Admin-Konsole im Industrie-Design)** – erreichbar durch
@@ -89,13 +98,13 @@ Voraussetzungen: JDK 17/21 und Android SDK (`ANDROID_HOME` gesetzt).
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeafLover-v1.16.0.apk` bereitgestellt).
+GitHub-Release als `LeafLover-v1.17.0.apk` bereitgestellt).
 
 ### Installation per Obtainium
 
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leaflove`
-2. Obtainium lädt das APK-Asset (`LeafLover-v1.16.0.apk`) aus dem Release.
+2. Obtainium lädt das APK-Asset (`LeafLover-v1.17.0.apk`) aus dem Release.
 3. Optional für KI-Funktionen: unter *Einstellungen → PlantDoc KI (Gemini)*
    einen eigenen API-Key aus dem [Google AI Studio](https://aistudio.google.com/apikey)
    hinterlegen (bei Bedarf später über den Backroom ausblendbar).
