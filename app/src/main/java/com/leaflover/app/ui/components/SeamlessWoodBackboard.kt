@@ -66,8 +66,8 @@ object WoodTextureCache {
         val height: Int,
     )
 
-    // Keep up to ~10 MB (~2 full-res hero tiles + all 6 compact Settings swatches)
-    private val cache = object : LruCache<CacheKey, Bitmap>(10 * 1024 * 1024) {
+    // Keep up to ~12 MB (~2 crisp 1152×420 hero tiles + all 6 Settings swatches)
+    private val cache = object : LruCache<CacheKey, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: CacheKey, value: Bitmap): Int = value.byteCount
     }
 
@@ -95,10 +95,10 @@ object WoodTextureCache {
         getOrGenerate(preset, HERO_TILE_WIDTH, HERO_TILE_HEIGHT)
     }
 
-    const val HERO_TILE_WIDTH = 896
-    const val HERO_TILE_HEIGHT = 400
-    const val SWATCH_WIDTH = 240
-    const val SWATCH_HEIGHT = 96
+    const val HERO_TILE_WIDTH = 1152
+    const val HERO_TILE_HEIGHT = 420
+    const val SWATCH_WIDTH = 280
+    const val SWATCH_HEIGHT = 104
 }
 
 /**
