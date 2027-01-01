@@ -582,6 +582,7 @@ fun FloatingRoundButton(
     size: Dp = 48.dp,
     iconSize: Dp = 22.dp,
     shadowElevation: Dp = 6.dp,
+    onLongClick: (() -> Unit)? = null,
 ) {
     FloatingRoundButtonSurface(
         onClick = onClick,
@@ -589,6 +590,7 @@ fun FloatingRoundButton(
         enabled = enabled,
         size = size,
         shadowElevation = shadowElevation,
+        onLongClick = onLongClick,
     ) { iconTint ->
         Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(iconSize))
     }
@@ -605,12 +607,21 @@ fun FloatingRoundButtonSurface(
     enabled: Boolean = true,
     size: Dp = 48.dp,
     shadowElevation: Dp = 6.dp,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable (iconTint: Color) -> Unit,
 ) {
     val iconTint = if (enabled) Gold else SageDim
+    val gestureModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            onClick = { if (enabled) onClick() },
+            onLongClick = onLongClick,
+        )
+    } else {
+        Modifier.clickable(enabled = enabled, onClick = onClick)
+    }
     Box(
         modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.62f }
+            .graphicsLayer { alpha = if (enabled || onLongClick != null) 1f else 0.62f }
             .then(if (shadowElevation > 0.dp) Modifier.shadow(shadowElevation, CircleShape) else Modifier)
             .size(size)
             .leafGlass(
@@ -620,7 +631,7 @@ fun FloatingRoundButtonSurface(
                 borderWidth = 1.dp,
                 topRimGlow = false,
             )
-            .clickable(enabled = enabled, onClick = onClick),
+            .then(gestureModifier),
         contentAlignment = Alignment.Center,
     ) {
         content(iconTint)
@@ -869,6 +880,13 @@ fun Modifier.dashedBorder(
     )
 }
 
+// S24 exact bottom-bar active tab frame (5.4545 dp/mm):
+// Top edge stays fixed at 5.dp; frame grows +1 mm (5.45 dp) top + +2 mm (10.91 dp) bottom downward (+16.4 dp total),
+// and shrinks 2 mm (10.91 dp) on both left & right (3.dp -> 13.9.dp horizontal inset), with icon & label centered.
+const val BOTTOM_BAR_TOP_OFFSET_DP = 5f
+const val BOTTOM_BAR_ACTIVE_HEIGHT_DP = 57.4f
+const val BOTTOM_BAR_TAB_HORIZONTAL_INSET_DP = 13.9f
+
 @Composable
 fun AppBottomBar(
     selected: MainTab,
@@ -897,7 +915,7 @@ fun AppBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 1.dp),
+                .padding(start = 6.dp, end = 6.dp, top = BOTTOM_BAR_TOP_OFFSET_DP.dp, bottom = 1.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -907,7 +925,8 @@ fun AppBottomBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 3.dp)
+                        .padding(horizontal = BOTTOM_BAR_TAB_HORIZONTAL_INSET_DP.dp)
+                        .height(BOTTOM_BAR_ACTIVE_HEIGHT_DP.dp)
                         .then(
                             if (selectedTab) {
                                 Modifier.leafGlass(
@@ -920,9 +939,9 @@ fun AppBottomBar(
                                 Modifier.clip(itemShape)
                             },
                         )
-                        .clickable { onSelect(tab) }
-                        .padding(top = 3.dp, bottom = 2.dp),
+                        .clickable { onSelect(tab) },
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(
                         imageVector = tab.icon,

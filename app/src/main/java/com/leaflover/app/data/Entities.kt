@@ -74,6 +74,7 @@ object ReminderKind {
     const val CUTTING = "cutting"
     const val TREATMENT = "treatment"
     const val PURCHASE = "purchase"
+    const val NEIGHBOR = "neighbor"
 }
 
 @Entity(

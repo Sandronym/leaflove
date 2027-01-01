@@ -286,7 +286,7 @@ private fun AnchoredRemindOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "${overlay.plant.nickname} erinnern",
+                    text = "${overlay.plant.nickname} verschieben",
                     color = Cream,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,

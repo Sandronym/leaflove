@@ -59,7 +59,8 @@ class V124HausmeisterTest {
 
         styles.forEach { style ->
             val strips = polaroidTapeStrips(style)
-            assertEquals(2, strips.size)
+            val expected = if (style.tapeLayout == com.leaflover.app.ui.components.PolaroidTapeLayout.TOP_CENTER) 1 else 2
+            assertEquals(expected, strips.size)
             strips.forEach { strip ->
                 assertFalse("Strip must NEVER point radially toward center", strip.radial)
                 val tangentialDev = polaroidTapeTangentialDeviationDeg(strip)

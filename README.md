@@ -13,7 +13,7 @@ ohne eigenen Server und ohne Telegram-Bot.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.24.0` (versionCode `31`)
+- **Version:** `1.25.0` (versionCode `32`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -29,11 +29,16 @@ als oberster schwebender Button unten rechts über allen Screens.
    Holz-Hintergrund hinter den Pflanzen (Kopf- und Fußleiste unverändert) sowie
    code-basierte, größenunabhängige Polaroid-Karten (+4 mm größer skaliert, ca.
    3 mm Abstand, ±9,4° Drehungsvariation ohne gleiche Drehungen untereinander
-   mit mindestens 2 Varianten Abstand, immer genau zwei breit tangential zur
-   Außenkante geklebte Klebestreifen à 12±1 mm × 25±5 mm auf dem S24 ohne
-   radiale Streifen zur Mitte, 5 Positionsvarianten mit freiem Beschriftungsbereich,
-   65 % Eckradius, dunklem Halo) über 5 mm kompakteren, halbtransparenten
-   Glaskarten im aktiven Farbschema. Neue Pflanzen und Bearbeiten nutzen exakt
+   mit mindestens 2 Varianten Abstand, breit tangential zur Außenkante geklebte
+   Klebestreifen à 12±1 mm × 25±5 mm auf dem S24 ohne radiale Streifen zur Mitte
+   – bei `TOP_CENTER` genau ein mittiger Streifen, sonst zwei garantiert
+   überlappungsfreie Streifen –, 5 Positionsvarianten mit freiem
+   Beschriftungsbereich, 65 % Eckradius, dunklem Halo) über 5 mm kompakteren,
+   halbtransparenten Glaskarten im aktiven Farbschema. Länge, Breite und
+   Winkelvariation der Klebestreifen, die Polaroid-Drehung und die Deckkraft der
+   Family-Infokarte lassen sich über Live-Regler auf der Family-Seite und in
+   den Einstellungen justieren; „Visuelle Anpassung einfrieren“ blendet alle
+   Regler dauerhaft aus. Neue Pflanzen und Bearbeiten nutzen exakt
    **dasselbe Fenster**, in dem der Doc sofort nach dem **Aufnehmen/Auswählen
    eines Fotos** (oder Wahl der botanischen Art) **Gattung/Art, Pflegewerte und
    Giftigkeit für Haustiere** erkennt und automatisch vorschlägt. Die
@@ -43,8 +48,7 @@ als oberster schwebender Button unten rechts über allen Screens.
    (Kurzdruck = zurück zu *Family*, Langdruck = Backroom) bleibt oben links. Alle
    runden Aktions-Buttons (Tropfen-Gießen, Absenden, Chat, Hausmeister-Frontroom)
    nutzen ohne Altlasten dasselbe generelle Farb- und Glas-Schema; im Backroom
-   trägt das Hausmeister-Symbol den passenden Industrie-Look, und im Hausmeister
-   selbst sitzt „Notizen leeren“ aufgeräumt im Drei-Punkte-Menü. Tab-Swipes
+   trägt das Hausmeister-Symbol den passenden Industrie-Look. Tab-Swipes
    teilen die identische Härte-, Beschleunigungs- und Dämpfungsphysik der
    Pflanzenslides – auch bei ausgeblendetem Doc-Tab. Der **Ableger-Stammbaum**
    zeigt alle Ableger-Pflanzen dynamisch an und teilt über ein dezentes
@@ -54,16 +58,28 @@ als oberster schwebender Button unten rechts über allen Screens.
 2. **Planer (klarer Aufgaben-Look) & Gießtage-Logik** – der Wechsel zwischen den
    Haupttabs folgt derselben Wisch-Physik wie das Blättern zwischen Pflanzen.
    Unterscheidet sich visuell
-   klar als Aufgaben-Board mit Status-Streifen und kompaktem Kalenderstreifen.
-   Unter *Einstellungen → Gießtage* oder direkt per Chat (*„ich gieße am liebsten
-   am Montag und Donnerstag“*) lassen sich bevorzugte Gießtage festlegen: alle
-   Gieß- und Ableger-Intervalle (`ca. alle X Tage`) werden an den nächstgelegenen
-   Gießtag geblockt, rund um Urlaube verschoben und als gebündelte Benachrichtigung
-   zugestellt – während **Behandlungen** präzise an ihrem exakten Tag bleiben.
-   Pflegeeinträge werden konkret benannt (*Beschneidung*, *Abschneidung*,
-   *Abwischen*, *Düngen*, *Spritzen*, *Ableger eintopfen*). Im Kopf von
-   **Gießtage**-Leiste lassen sich die sieben Wochentage direkt als kompakte
-   Tagesabkürzungen (*Mo* bis *So*) ohne Punkte umschalten.
+   klar als Aufgaben-Board mit Status-Streifen, kompakterem Kalenderstreifen,
+   70 % Kartenradius und sichelförmig in die Rundungen laufendem Akzentbalken.
+   Der Planer startet auf dem nächsten anstehenden Tag; heute bleibt dezent
+   abgesetzt, während der Auswahlrahmen dem gewählten Tag folgt. Unter
+   *Einstellungen → Gießtage*, direkt im Dialog **Kommende Termine** oder per
+   Chat (*„ich gieße am liebsten am Montag und Donnerstag“*) lassen sich
+   bevorzugte Gießtage festlegen: alle Gieß- und Ableger-Intervalle
+   (`ca. alle X Tage`) werden an den nächstgelegenen Gießtag geblockt, rund um
+   Urlaube verschoben und als gebündelte Benachrichtigung zugestellt – während
+   **Behandlungen** präzise an ihrem exakten Tag bleiben. **Kommende Termine**
+   projiziert Gießungen und Planer-Ereignisse für ein ganzes Jahr; ein Tipp
+   springt direkt zum Termin. „Verschieben“ setzt einen einmaligen Gießtag
+   außerhalb der bevorzugten Wochentage und bietet Pflanzen im Umkreis von
+   ±2 Tagen zum Mitverschieben an. Bei langen Urlauben entsteht für empfindliche
+   Pflanzen ein **Netter Nachbar**-Termin mitten im Urlaub, der optional per
+   *Termin übertragen* mit „Nachbarn Pflanzen gießen fragen“ im Kalender landet.
+   Planer-Einträge werden komfortabel im Bearbeiten-Dialog geändert oder explizit
+   gelöscht statt per Ein-Tipp-Häkchen entfernt. Pflegeeinträge werden konkret
+   benannt (*Beschneidung*, *Abschneidung*, *Abwischen*, *Düngen*, *Spritzen*,
+   *Ableger eintopfen*). Im Kopf von **Gießtage**-Leiste lassen sich die sieben
+   Wochentage direkt als kompakte Tagesabkürzungen (*Mo* bis *So*) ohne Punkte
+   umschalten.
 3. **Doc & Pflanzen-Chats (direkt über Gemini)** – sowohl **PlantDoc** als auch
    die **Pflanzen-Chats** können direkt neue Pflanzen & Ableger (inkl. Stammbaum),
    Stammbaum-Importe, Gießtage und Planer-Termine anlegen. Pflanzen-Chats liefern
@@ -83,10 +99,14 @@ als oberster schwebender Button unten rechts über allen Screens.
    der App (`app/src/main/assets/products.json`), mit großen, eng gesetzten
    Produktbildern und **KI Best-Fit Suche** über die Lupe unten rechts.
 5. **Hausmeister & Troubles (.zip-Export)** – überall als oberster schwebender
-   Button unten rechts erreichbar. Die Antworten lassen sich im Drei-Punkte-Menü
-   des Hausmeisters ein- und ausschalten. Unterstützt Screenshots/Kamera-Fotos mit
-   Referenz in `hausmeister-notizen.txt` und exportiert bzw. teilt alles gemeinsam
-   mit `troubles-log.txt` und allen Bildern als **`.zip`-Paket**.
+   Button unten rechts erreichbar. Das Eingabefeld nutzt die volle Breite; langes
+   Drücken auf den Senden-Button öffnet ein nach oben aufklappendes Speed-Dial
+   (*Teilen*, *Exportieren*, *Vorschau*, *Leeren*). Notizblasen zeigen Zeitstempel
+   links sowie größere Bearbeiten-/Löschen-Schaltflächen rechts. Die
+   Hausmeister-Antworten lassen sich in den Einstellungen ein- und ausschalten.
+   Unterstützt Screenshots/Kamera-Fotos mit Referenz in `hausmeister-notizen.txt`
+   und exportiert bzw. teilt alles gemeinsam mit `troubles-log.txt` und allen
+   Bildern als **`.zip`-Paket**.
 6. **Service-Backroom (Admin-Konsole im Industrie-Design)** – erreichbar durch
    **langes Drücken auf das LeafLover-Logo** links oben (`admin`). Einheitliche
    **Regeln & Fähigkeiten** (alle bearbeitbar, umschaltbar und löschbar),
@@ -119,13 +139,13 @@ Voraussetzungen: JDK 17/21 und Android SDK (`ANDROID_HOME` gesetzt).
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeafLover-v1.23.1.apk` bereitgestellt).
+GitHub-Release als `LeafLover-v1.25.0.apk` bereitgestellt).
 
 ### Installation per Obtainium
 
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leaflove`
-2. Obtainium lädt das APK-Asset (`LeafLover-v1.23.1.apk`) aus dem Release.
+2. Obtainium lädt das APK-Asset (`LeafLover-v1.25.0.apk`) aus dem Release.
 3. Optional für KI-Funktionen: unter *Einstellungen → PlantDoc KI (Gemini)*
    einen eigenen API-Key aus dem [Google AI Studio](https://aistudio.google.com/apikey)
    hinterlegen (bei Bedarf später über den Backroom ausblendbar).

@@ -1,5 +1,10 @@
 package com.leaflover.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,12 +25,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessTime
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.Spa
-import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,10 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.PlantEntity
@@ -54,10 +57,12 @@ import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantPolaroid
 import com.leaflover.app.ui.components.PlantPolaroidGlassCard
+import com.leaflover.app.ui.components.PolaroidVisualConfig
 import com.leaflover.app.ui.components.SeamlessVerticalWoodBackboard
 import com.leaflover.app.ui.components.WoodBackboardId
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
+import com.leaflover.app.ui.theme.ForestCardBorder
 import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.GlassIntensity
 import com.leaflover.app.ui.theme.Gold
@@ -65,7 +70,7 @@ import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
 import com.leaflover.app.ui.theme.leafGlass
-import java.time.LocalTime
+import kotlin.math.roundToInt
 
 /**
  * Warm, cozy "Home" view for the user's green family — Polaroid portraits pinned with
@@ -84,11 +89,16 @@ fun FleetScreen(
     modifier: Modifier = Modifier,
     personas: List<PlantPersona> = PLANT_PERSONAS,
     woodBackboard: WoodBackboardId = WoodBackboardId.RUSTIC_HEARTH,
+    polaroidVisual: PolaroidVisualConfig = PolaroidVisualConfig.Default,
+    polaroidVisualLocked: Boolean = true,
+    onUpdatePolaroidVisual: (PolaroidVisualConfig) -> Unit = {},
+    onLockPolaroidVisual: () -> Unit = {},
 ) {
     val activePersonas = remember(personas) { personas.ifEmpty { PLANT_PERSONAS } }
     val listState = rememberLazyListState()
     // Plain non-state map updated inside draw phase for 1:1 pixel-exact scrolling with zero recompositions.
     val measuredItemSteps = remember { HashMap<Int, Int>() }
+    var showVisualTuner by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -145,6 +155,194 @@ fun FleetScreen(
                 }
             }
         }
+
+        // Temporary live tuner on Family page (disappears permanently once frozen!).
+        if (!polaroidVisualLocked) {
+            if (!showVisualTuner) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 16.dp, bottom = 22.dp)
+                        .shadow(5.dp, RoundedCornerShape(50))
+                        .leafGlass(
+                            shape = RoundedCornerShape(50),
+                            intensity = GlassIntensity.PILL,
+                            accentOverride = Gold,
+                            borderWidth = 1.dp,
+                            topRimGlow = false,
+                        )
+                        .clickable { showVisualTuner = true }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Tune,
+                        contentDescription = "Polaroid- & Sticker-Regler",
+                        tint = Gold,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Optik",
+                        color = Cream,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showVisualTuner,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                FamilyPolaroidTunerPanel(
+                    config = polaroidVisual,
+                    onChange = onUpdatePolaroidVisual,
+                    onFreeze = {
+                        showVisualTuner = false
+                        onLockPolaroidVisual()
+                    },
+                    onClose = { showVisualTuner = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FamilyPolaroidTunerPanel(
+    config: PolaroidVisualConfig,
+    onChange: (PolaroidVisualConfig) -> Unit,
+    onFreeze: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(10.dp, RoundedCornerShape(20.dp))
+            .leafGlass(
+                shape = RoundedCornerShape(20.dp),
+                intensity = GlassIntensity.SUBTLE,
+                accentOverride = Gold,
+                borderWidth = 1.dp,
+                topRimGlow = true,
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Polaroid-, Sticker- & Info-Regler",
+                color = GoldBright,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "Regler schließen",
+                tint = Sage,
+                modifier = Modifier
+                    .size(22.dp)
+                    .clickable(onClick = onClose),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        CompactVisualSlider(
+            label = "Sticker-Länge",
+            valueLabel = "${(config.tapeLengthScale * 100).roundToInt()}%",
+            value = config.tapeLengthScale,
+            range = PolaroidVisualConfig.MIN_TAPE_SCALE..PolaroidVisualConfig.MAX_TAPE_SCALE,
+            onValueChange = { onChange(config.copy(tapeLengthScale = it)) },
+        )
+        CompactVisualSlider(
+            label = "Sticker-Breite",
+            valueLabel = "${(config.tapeWidthScale * 100).roundToInt()}%",
+            value = config.tapeWidthScale,
+            range = PolaroidVisualConfig.MIN_TAPE_SCALE..PolaroidVisualConfig.MAX_TAPE_SCALE,
+            onValueChange = { onChange(config.copy(tapeWidthScale = it)) },
+        )
+        CompactVisualSlider(
+            label = "Sticker-Winkel",
+            valueLabel = "±${config.tapeAngleVariationDeg.roundToInt()}°",
+            value = config.tapeAngleVariationDeg,
+            range = 0f..PolaroidVisualConfig.MAX_ANGLE_VARIATION_DEG,
+            onValueChange = { onChange(config.copy(tapeAngleVariationDeg = it)) },
+        )
+        CompactVisualSlider(
+            label = "Polaroid-Winkel",
+            valueLabel = "±${config.polaroidAngleVariationDeg.roundToInt()}°",
+            value = config.polaroidAngleVariationDeg,
+            range = 0f..PolaroidVisualConfig.MAX_ANGLE_VARIATION_DEG,
+            onValueChange = { onChange(config.copy(polaroidAngleVariationDeg = it)) },
+        )
+        CompactVisualSlider(
+            label = "Info-Deckkraft",
+            valueLabel = "${(config.plantInfoOpacity * 100).roundToInt()}%",
+            value = config.plantInfoOpacity,
+            range = PolaroidVisualConfig.MIN_OPACITY..PolaroidVisualConfig.MAX_OPACITY,
+            onValueChange = { onChange(config.copy(plantInfoOpacity = it)) },
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PillButton(
+                text = "Standard",
+                onClick = { onChange(PolaroidVisualConfig.Default) },
+                filled = false,
+                contentColor = Sage,
+                borderColor = ForestCardBorder,
+                height = 34.dp,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(0.9f),
+            )
+            PillButton(
+                text = "Einfrieren & ausblenden",
+                onClick = onFreeze,
+                height = 34.dp,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1.4f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactVisualSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, color = Cream, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(valueLabel, color = GoldBright, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = range,
+            modifier = Modifier.height(26.dp),
+            colors = SliderDefaults.colors(
+                thumbColor = Gold,
+                activeTrackColor = Gold,
+                inactiveTrackColor = ForestCardBorder,
+            ),
+        )
     }
 }
 

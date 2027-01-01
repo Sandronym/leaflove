@@ -35,6 +35,12 @@ interface PlantDao {
     @Query("UPDATE plants SET snoozedUntilEpochMs = :untilEpochMs WHERE id = :plantId")
     suspend fun setSnooze(plantId: Long, untilEpochMs: Long?)
 
+    @Query(
+        "UPDATE plants SET nextWateringEpochDay = :nextEpochDay, " +
+            "snoozedUntilEpochMs = :dueAtEpochMs WHERE id = :plantId",
+    )
+    suspend fun rescheduleWatering(plantId: Long, nextEpochDay: Long, dueAtEpochMs: Long)
+
     @Query("DELETE FROM plants WHERE id = :id")
     suspend fun delete(id: Long)
 
@@ -64,6 +70,9 @@ interface ReminderDao {
 
     @Query("UPDATE reminders SET dueAtEpochMs = :dueAtEpochMs, enabled = 1 WHERE id = :id")
     suspend fun updateDueById(id: Long, dueAtEpochMs: Long): Int
+
+    @Query("UPDATE reminders SET dueAtEpochMs = :dueAtEpochMs, note = :note, enabled = 1 WHERE id = :id")
+    suspend fun updateById(id: Long, dueAtEpochMs: Long, note: String): Int
 
     @Query("DELETE FROM reminders WHERE id = :id")
     suspend fun delete(id: Long)
@@ -103,6 +112,9 @@ interface VacationDao {
 
     @Insert
     suspend fun insert(vacation: VacationEntity): Long
+
+    @Query("UPDATE vacations SET startEpochDay = :startEpochDay, endEpochDay = :endEpochDay WHERE id = :id")
+    suspend fun updateById(id: Long, startEpochDay: Long, endEpochDay: Long): Int
 
     @Query("DELETE FROM vacations WHERE id = :id")
     suspend fun delete(id: Long)

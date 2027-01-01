@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.leaflover.app.domain.ALL_SHOPS_KEY
 import com.leaflover.app.domain.WateringSchedule
+import com.leaflover.app.ui.components.PolaroidVisualConfig
 import com.leaflover.app.ui.components.SwipePhysicsConfig
 import com.leaflover.app.ui.components.WoodBackboardId
 import com.leaflover.app.ui.theme.AppThemeId
@@ -29,6 +30,10 @@ data class AppSettings(
     val swipePhysics: SwipePhysicsConfig = SwipePhysicsConfig.Default,
     /** Once frozen by the user, keeps the calibrated swipe physics while hiding the slider in Settings. */
     val swipePhysicsLocked: Boolean = false,
+    /** Live-tunable Polaroid/sticker geometry and Family info-card opacity. */
+    val polaroidVisual: PolaroidVisualConfig = PolaroidVisualConfig.Default,
+    /** Once frozen by the user, keeps calibrated Polaroid/sticker/opacity values and hides sliders. */
+    val polaroidVisualLocked: Boolean = false,
 ) {
     val hasGeminiKey: Boolean
         get() = geminiApiKey.isNotBlank()
@@ -68,6 +73,14 @@ class SettingsStore(context: Context) {
             deceleration = prefs.getFloat(KEY_SWIPE_DECELERATION, SwipePhysicsConfig.DEFAULT_DECELERATION),
         ).normalized(),
         swipePhysicsLocked = prefs.getBoolean(KEY_SWIPE_LOCKED, false),
+        polaroidVisual = PolaroidVisualConfig(
+            tapeLengthScale = prefs.getFloat(KEY_POLAROID_TAPE_LENGTH, PolaroidVisualConfig.DEFAULT_TAPE_LENGTH_SCALE),
+            tapeWidthScale = prefs.getFloat(KEY_POLAROID_TAPE_WIDTH, PolaroidVisualConfig.DEFAULT_TAPE_WIDTH_SCALE),
+            tapeAngleVariationDeg = prefs.getFloat(KEY_POLAROID_TAPE_ANGLE, PolaroidVisualConfig.DEFAULT_TAPE_ANGLE_VARIATION_DEG),
+            polaroidAngleVariationDeg = prefs.getFloat(KEY_POLAROID_ANGLE, PolaroidVisualConfig.DEFAULT_POLAROID_ANGLE_VARIATION_DEG),
+            plantInfoOpacity = prefs.getFloat(KEY_PLANT_INFO_OPACITY, PolaroidVisualConfig.DEFAULT_PLANT_INFO_OPACITY),
+        ).normalized(),
+        polaroidVisualLocked = prefs.getBoolean(KEY_POLAROID_VISUAL_LOCKED, false),
     )
 
     fun setAiEnabled(value: Boolean) {
@@ -163,6 +176,23 @@ class SettingsStore(context: Context) {
         _settings.value = _settings.value.copy(swipePhysicsLocked = locked)
     }
 
+    fun setPolaroidVisual(config: PolaroidVisualConfig) {
+        val clean = config.normalized()
+        prefs.edit()
+            .putFloat(KEY_POLAROID_TAPE_LENGTH, clean.tapeLengthScale)
+            .putFloat(KEY_POLAROID_TAPE_WIDTH, clean.tapeWidthScale)
+            .putFloat(KEY_POLAROID_TAPE_ANGLE, clean.tapeAngleVariationDeg)
+            .putFloat(KEY_POLAROID_ANGLE, clean.polaroidAngleVariationDeg)
+            .putFloat(KEY_PLANT_INFO_OPACITY, clean.plantInfoOpacity)
+            .apply()
+        _settings.value = _settings.value.copy(polaroidVisual = clean)
+    }
+
+    fun setPolaroidVisualLocked(locked: Boolean) {
+        prefs.edit().putBoolean(KEY_POLAROID_VISUAL_LOCKED, locked).apply()
+        _settings.value = _settings.value.copy(polaroidVisualLocked = locked)
+    }
+
     companion object {
         const val PREFS = "leavelover_settings"
         private const val KEY_AI_ENABLED = "ai_enabled"
@@ -182,5 +212,11 @@ class SettingsStore(context: Context) {
         private const val KEY_SWIPE_ACCELERATION = "swipe_acceleration"
         private const val KEY_SWIPE_DECELERATION = "swipe_deceleration"
         private const val KEY_SWIPE_LOCKED = "swipe_physics_locked"
+        private const val KEY_POLAROID_TAPE_LENGTH = "polaroid_tape_length"
+        private const val KEY_POLAROID_TAPE_WIDTH = "polaroid_tape_width"
+        private const val KEY_POLAROID_TAPE_ANGLE = "polaroid_tape_angle"
+        private const val KEY_POLAROID_ANGLE = "polaroid_angle"
+        private const val KEY_PLANT_INFO_OPACITY = "plant_info_opacity"
+        private const val KEY_POLAROID_VISUAL_LOCKED = "polaroid_visual_locked"
     }
 }

@@ -11,11 +11,14 @@ import com.leaflover.app.domain.MessageScopes
 import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.ParsedLineageShare
 import com.leaflover.app.domain.PlantDocReply
+import com.leaflover.app.domain.PlannerEvent
 import com.leaflover.app.domain.ShopProduct
+import com.leaflover.app.domain.VacationNeighborPlan
 import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.domain.formatPlannerActionTitle
 import com.leaflover.app.domain.nextWateringEpochDay
 import com.leaflover.app.domain.rescheduledWateringDay
+import com.leaflover.app.domain.vacationNeighborPlan
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 import java.time.Instant
@@ -227,15 +230,58 @@ class LeafLoverRepository(
 
     suspend fun deleteReminder(id: Long) = reminderDao.delete(id)
 
+    suspend fun updatePlannerEvent(
+        event: PlannerEvent,
+        newStartEpochDay: Long,
+        newEndEpochDay: Long,
+        newNote: String,
+        preferredWateringDays: Set<Int> = emptySet(),
+    ) {
+        if (event.isVacation) {
+            val safeEnd = maxOf(newStartEpochDay, newEndEpochDay)
+            vacationDao.updateById(event.id, newStartEpochDay, safeEnd)
+            reblockSchedule(preferredWateringDays)
+        } else {
+            val cleanNote = formatPlannerActionTitle(event.kind, newNote).take(120)
+            reminderDao.updateById(
+                id = event.id,
+                dueAtEpochMs = epochMsAt(newStartEpochDay, PLANNER_HOUR),
+                note = cleanNote,
+            )
+        }
+    }
+
     suspend fun addVacation(
         startEpochDay: Long,
         endEpochDay: Long,
         preferredWateringDays: Set<Int> = emptySet(),
-    ) {
-        vacationDao.insert(
-            VacationEntity(startEpochDay = startEpochDay, endEpochDay = maxOf(startEpochDay, endEpochDay)),
-        )
+    ): VacationNeighborPlan? {
+        val safeEnd = maxOf(startEpochDay, endEpochDay)
+        val allPlants = plantDao.getAll()
+        val neighborPlan = vacationNeighborPlan(allPlants, startEpochDay, safeEnd)
+        db.withTransaction {
+            vacationDao.insert(
+                VacationEntity(startEpochDay = startEpochDay, endEpochDay = safeEnd),
+            )
+            if (neighborPlan != null) {
+                val anchorPlantId = neighborPlan.sensitivePlants.first().id
+                val names = neighborPlan.sensitivePlants.joinToString(", ") { "${it.nickname} (${it.waterAmountMl} ml)" }
+                val note = "Netter Nachbar: $names".take(120)
+                neighborPlan.visitEpochDays.forEach { visitDay ->
+                    reminderDao.insert(
+                        ReminderEntity(
+                            plantId = anchorPlantId,
+                            kind = ReminderKind.NEIGHBOR,
+                            dueAtEpochMs = epochMsAt(visitDay, 10),
+                            createdAtEpochMs = nowProvider(),
+                            note = note,
+                        ),
+                    )
+                }
+            }
+        }
         reblockSchedule(preferredWateringDays)
+        return neighborPlan
     }
 
     suspend fun deleteVacation(id: Long) = vacationDao.delete(id)
@@ -382,6 +428,37 @@ class LeafLoverRepository(
             upsertReminderDue(plantId, targetEpochMs)
         }
         return targetEpochMs
+    }
+
+    /**
+     * Moves a plant's next watering directly to [targetEpochMs] as a one-time custom watering day,
+     * deliberately bypassing preferred watering-day snapping for this cycle.
+     */
+    suspend fun rescheduleWatering(plantId: Long, targetEpochMs: Long): Long? {
+        if (plantDao.getById(plantId) == null) return null
+        val targetDay = Instant.ofEpochMilli(targetEpochMs).atZone(zoneId).toLocalDate().toEpochDay()
+        db.withTransaction {
+            plantDao.rescheduleWatering(plantId, targetDay, targetEpochMs)
+            upsertReminderDue(plantId, targetEpochMs)
+        }
+        return targetDay
+    }
+
+    /** Moves multiple plants together onto a one-time custom watering date & time. */
+    suspend fun reschedulePlantsWatering(plantIds: List<Long>, targetEpochMs: Long): Int {
+        if (plantIds.isEmpty()) return 0
+        val targetDay = Instant.ofEpochMilli(targetEpochMs).atZone(zoneId).toLocalDate().toEpochDay()
+        var moved = 0
+        db.withTransaction {
+            plantIds.distinct().forEach { id ->
+                if (plantDao.getById(id) != null) {
+                    plantDao.rescheduleWatering(id, targetDay, targetEpochMs)
+                    upsertReminderDue(id, targetEpochMs)
+                    moved++
+                }
+            }
+        }
+        return moved
     }
 
     suspend fun allPlants(): List<PlantEntity> = plantDao.getAll()

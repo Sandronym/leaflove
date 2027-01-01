@@ -182,6 +182,7 @@ fun Modifier.leafGlass(
     borderWidth: Dp = 1.dp,
     topRimGlow: Boolean = intensity != GlassIntensity.PILL,
     translucentOverWood: Boolean = false,
+    woodBaseAlphaOverride: Float? = null,
 ): Modifier = composed {
     val look = LocalLeafLook.current
     val baseBg = ForestSurface
@@ -234,14 +235,16 @@ fun Modifier.leafGlass(
 
             val baseFill = if (look.isLight) {
                 val alpha = when {
-                    translucentOverWood && intensity == GlassIntensity.CARD -> LEAF_GLASS_WOOD_LIGHT_BASE_ALPHA
+                    translucentOverWood && intensity == GlassIntensity.CARD ->
+                        (woodBaseAlphaOverride ?: LEAF_GLASS_WOOD_LIGHT_BASE_ALPHA).coerceIn(0.08f, 0.98f)
                     intensity == GlassIntensity.CARD -> 0.90f
                     else -> 0.86f
                 }
                 baseBg.copy(alpha = alpha)
             } else {
                 val alpha = when {
-                    translucentOverWood && intensity == GlassIntensity.CARD -> LEAF_GLASS_WOOD_DARK_BASE_ALPHA
+                    translucentOverWood && intensity == GlassIntensity.CARD ->
+                        (woodBaseAlphaOverride ?: LEAF_GLASS_WOOD_DARK_BASE_ALPHA).coerceIn(0.08f, 0.98f)
                     intensity == GlassIntensity.CARD -> 0.72f
                     else -> 0.82f
                 }

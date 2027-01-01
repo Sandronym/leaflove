@@ -974,6 +974,35 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun rescheduleWatering(plantId: Long, targetEpochMs: Long) {
+        viewModelScope.launch {
+            val plant = uiState.value.plants.firstOrNull { it.id == plantId }
+            val targetDay = runCatching { repository.rescheduleWatering(plantId, targetEpochMs) }.getOrNull()
+            if (plant != null && targetDay != null) {
+                val label = com.leaflover.app.domain.wateringScheduleTimeLabel(targetEpochMs, repository.todayEpochDay())
+                eventChannel.trySend("${plant.nickname} verschoben: $label 💧")
+                rescheduleReminders()
+            }
+        }
+    }
+
+    fun reschedulePlantsWatering(plantIds: List<Long>, targetEpochMs: Long) {
+        if (plantIds.isEmpty()) return
+        viewModelScope.launch {
+            val moved = runCatching { repository.reschedulePlantsWatering(plantIds, targetEpochMs) }.getOrDefault(0)
+            if (moved > 0) {
+                val label = com.leaflover.app.domain.shortWateringDateLabel(
+                    java.time.Instant.ofEpochMilli(targetEpochMs)
+                        .atZone(java.time.ZoneId.systemDefault())
+                        .toLocalDate()
+                        .toEpochDay(),
+                )
+                eventChannel.trySend("$moved weitere Pflanze(n) auf $label mitverschoben. 💧")
+                rescheduleReminders()
+            }
+        }
+    }
+
     suspend fun searchMarketWithAi(query: String): MarketAiSearchResult {
         val settings = settingsStore.settings.value
         val catalog = _products.value
@@ -1552,11 +1581,41 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val days = settingsStore.settings.value.preferredWateringDays
             runCatching { repository.addVacation(startEpochDay, endEpochDay, days) }
-                .onSuccess {
+                .onSuccess { neighborPlan ->
                     rescheduleReminders()
-                    eventChannel.trySend("Urlaub eingetragen & Gießungen geblockt. ☀️")
+                    val msg = if (neighborPlan != null) {
+                        "Urlaub eingetragen & „Netter Nachbar“ eingeplant. ☀️"
+                    } else {
+                        "Urlaub eingetragen & Gießungen geblockt. ☀️"
+                    }
+                    eventChannel.trySend(msg)
                 }
                 .onFailure { eventChannel.trySend("Urlaub konnte nicht gespeichert werden.") }
+        }
+    }
+
+    fun updatePlannerEvent(
+        event: PlannerEvent,
+        newStartEpochDay: Long,
+        newEndEpochDay: Long,
+        newNote: String,
+    ) {
+        viewModelScope.launch {
+            val days = settingsStore.settings.value.preferredWateringDays
+            runCatching {
+                repository.updatePlannerEvent(
+                    event = event,
+                    newStartEpochDay = newStartEpochDay,
+                    newEndEpochDay = newEndEpochDay,
+                    newNote = newNote,
+                    preferredWateringDays = days,
+                )
+            }.onSuccess {
+                rescheduleReminders()
+                eventChannel.trySend("Termin aktualisiert. 📅")
+            }.onFailure {
+                eventChannel.trySend("Termin konnte nicht aktualisiert werden.")
+            }
         }
     }
 
@@ -1722,6 +1781,18 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
             eventChannel.trySend("Wisch-Physik eingefroren – Regler ausgeblendet.")
         } else {
             eventChannel.trySend("Wisch-Physik-Regler in Einstellungen wieder sichtbar.")
+        }
+    }
+
+    fun setPolaroidVisual(config: com.leaflover.app.ui.components.PolaroidVisualConfig) =
+        settingsStore.setPolaroidVisual(config)
+
+    fun setPolaroidVisualLocked(locked: Boolean) {
+        settingsStore.setPolaroidVisualLocked(locked)
+        if (locked) {
+            eventChannel.trySend("Polaroid- & Sticker-Optik eingefroren – Regler ausgeblendet.")
+        } else {
+            eventChannel.trySend("Polaroid- & Sticker-Regler wieder sichtbar.")
         }
     }
 

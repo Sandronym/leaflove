@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
@@ -75,6 +76,7 @@ import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.GoldSwitch
 import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PillButton
+import com.leaflover.app.ui.components.PolaroidVisualConfig
 import com.leaflover.app.ui.components.ScreenHeader
 import com.leaflover.app.ui.components.SettingsRow
 import com.leaflover.app.ui.components.SwipePhysicsConfig
@@ -113,6 +115,9 @@ fun SettingsScreen(
     onSelectWoodBackboard: (String) -> Unit = {},
     onUpdateSwipePhysics: (SwipePhysicsConfig) -> Unit = {},
     onLockSwipePhysics: () -> Unit = {},
+    onUpdatePolaroidVisual: (PolaroidVisualConfig) -> Unit = {},
+    onLockPolaroidVisual: () -> Unit = {},
+    onHausmeisterRepliesChange: (Boolean) -> Unit = {},
     onSelectWateringDays: (Set<Int>) -> Unit,
     onAiEnabledChange: (Boolean) -> Unit,
     onSaveGeminiApiKey: (String) -> Unit,
@@ -130,6 +135,7 @@ fun SettingsScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showWoodDialog by remember { mutableStateOf(false) }
     var showSwipePhysicsDialog by remember { mutableStateOf(false) }
+    var showPolaroidDialog by remember { mutableStateOf(false) }
     var showWateringDaysDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
@@ -233,6 +239,40 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
                     }
+                }
+                if (!settings.polaroidVisualLocked) {
+                    HorizontalDivider(
+                        color = ForestDivider,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    val visual = settings.polaroidVisual
+                    SettingsRow(
+                        icon = Icons.Outlined.Tune,
+                        title = "Polaroid- & Sticker-Optik",
+                        subtitle = "Sticker ${(visual.tapeLengthScale * 100).roundToInt()}% × ${(visual.tapeWidthScale * 100).roundToInt()}% · Winkel ±${visual.polaroidAngleVariationDeg.roundToInt()}° · Info ${(visual.plantInfoOpacity * 100).roundToInt()}%",
+                        onClick = { showPolaroidDialog = true },
+                    ) {
+                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = SageDim)
+                    }
+                }
+                HorizontalDivider(
+                    color = ForestDivider,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                SettingsRow(
+                    icon = Icons.Outlined.Handyman,
+                    title = "Hausmeister-Antworten",
+                    subtitle = if (settings.hausmeisterRepliesEnabled) {
+                        "Aktiv · kurze Bestätigungen unter neuen Notizen"
+                    } else {
+                        "Deaktiviert"
+                    },
+                    onClick = { onHausmeisterRepliesChange(!settings.hausmeisterRepliesEnabled) },
+                ) {
+                    GoldSwitch(
+                        checked = settings.hausmeisterRepliesEnabled,
+                        onCheckedChange = onHausmeisterRepliesChange,
+                    )
                 }
                 HorizontalDivider(
                     color = ForestDivider,
@@ -529,6 +569,17 @@ fun SettingsScreen(
                 onLockSwipePhysics()
             },
             onDismiss = { showSwipePhysicsDialog = false },
+        )
+    }
+    if (showPolaroidDialog && !settings.polaroidVisualLocked) {
+        PolaroidVisualDialog(
+            config = settings.polaroidVisual,
+            onChange = onUpdatePolaroidVisual,
+            onFreezeAndHide = {
+                onLockPolaroidVisual()
+                showPolaroidDialog = false
+            },
+            onDismiss = { showPolaroidDialog = false },
         )
     }
 
@@ -908,6 +959,128 @@ private fun SwipePhysicsDialog(
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+@Composable
+private fun PolaroidVisualDialog(
+    config: PolaroidVisualConfig,
+    onChange: (PolaroidVisualConfig) -> Unit,
+    onFreezeAndHide: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ForestDialog(onDismiss = onDismiss, title = "Polaroid- & Sticker-Optik") {
+        Text(
+            text = "Feinjustiert Sticker-Länge, -Breite, -Winkel, Polaroid-Drehung und die Deckkraft der Pflanzeninfo-Karten live. Nach dem Einfrieren werden alle Regler auf Family und in den Einstellungen ausgeblendet.",
+            color = Sage,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        PolaroidScaleSliderRow(
+            title = "Sticker-Länge",
+            value = config.tapeLengthScale,
+            range = PolaroidVisualConfig.MIN_TAPE_SCALE..PolaroidVisualConfig.MAX_TAPE_SCALE,
+            valueLabel = "${(config.tapeLengthScale * 100).roundToInt()}%",
+            onChange = { onChange(config.copy(tapeLengthScale = it)) },
+        )
+        PolaroidScaleSliderRow(
+            title = "Sticker-Breite",
+            value = config.tapeWidthScale,
+            range = PolaroidVisualConfig.MIN_TAPE_SCALE..PolaroidVisualConfig.MAX_TAPE_SCALE,
+            valueLabel = "${(config.tapeWidthScale * 100).roundToInt()}%",
+            onChange = { onChange(config.copy(tapeWidthScale = it)) },
+        )
+        PolaroidScaleSliderRow(
+            title = "Sticker-Winkelvariation",
+            value = config.tapeAngleVariationDeg,
+            range = 0f..PolaroidVisualConfig.MAX_ANGLE_VARIATION_DEG,
+            valueLabel = "±${config.tapeAngleVariationDeg.roundToInt()}°",
+            onChange = { onChange(config.copy(tapeAngleVariationDeg = it)) },
+        )
+        PolaroidScaleSliderRow(
+            title = "Polaroid-Winkelvariation",
+            value = config.polaroidAngleVariationDeg,
+            range = 0f..PolaroidVisualConfig.MAX_ANGLE_VARIATION_DEG,
+            valueLabel = "±${config.polaroidAngleVariationDeg.roundToInt()}°",
+            onChange = { onChange(config.copy(polaroidAngleVariationDeg = it)) },
+        )
+        PolaroidScaleSliderRow(
+            title = "Info-Deckkraft",
+            value = config.plantInfoOpacity,
+            range = PolaroidVisualConfig.MIN_OPACITY..PolaroidVisualConfig.MAX_OPACITY,
+            valueLabel = "${(config.plantInfoOpacity * 100).roundToInt()}%",
+            onChange = { onChange(config.copy(plantInfoOpacity = it)) },
+        )
+        Spacer(Modifier.height(6.dp))
+        PillButton(
+            text = "Einfrieren & Regler ausblenden",
+            onClick = onFreezeAndHide,
+            filled = false,
+            contentColor = GoldBright,
+            borderColor = Gold.copy(alpha = 0.72f),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PillButton(
+                text = "Standard",
+                onClick = { onChange(PolaroidVisualConfig.Default) },
+                filled = false,
+                contentColor = Sage,
+                borderColor = ForestCardBorder,
+                modifier = Modifier.weight(1f),
+            )
+            PillButton(
+                text = "Fertig",
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PolaroidScaleSliderRow(
+    title: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    valueLabel: String,
+    onChange: (Float) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                color = Cream,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = valueLabel,
+                color = GoldBright,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
+            modifier = Modifier.height(30.dp),
+            colors = SliderDefaults.colors(
+                thumbColor = Gold,
+                activeTrackColor = Gold,
+                inactiveTrackColor = ForestCardBorder,
+            ),
+        )
     }
 }
 

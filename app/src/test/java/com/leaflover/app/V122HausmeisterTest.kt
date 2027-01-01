@@ -41,7 +41,8 @@ class V122HausmeisterTest {
         var maxDeviation = 0f
         styles.forEach { style ->
             val strips = polaroidTapeStrips(style)
-            assertEquals("exactly two tapes for ${style.tapeLayout}", 2, strips.size)
+            val expected = if (style.tapeLayout == PolaroidTapeLayout.TOP_CENTER) 1 else 2
+            assertEquals("exactly $expected tapes for ${style.tapeLayout}", expected, strips.size)
             strips.forEach { strip ->
                 assertFalse("no radial strips allowed in ${style.tapeLayout}", strip.radial)
                 val outside = polaroidTapeOutsidePaperFraction(strip)

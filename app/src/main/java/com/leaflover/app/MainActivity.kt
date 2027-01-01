@@ -57,9 +57,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Search
@@ -105,8 +105,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.leaflover.app.data.NewPlantDraft
+import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.domain.AI_DISCLAIMER
+import com.leaflover.app.domain.PlannerEvent
 import com.leaflover.app.domain.SHOP_CATEGORIES
+import com.leaflover.app.domain.initialPlannerSelectedDay
+import com.leaflover.app.domain.nearbyPlantsForReschedule
 import com.leaflover.app.domain.plannerEvents
 import com.leaflover.app.domain.shopCategoryByKey
 import com.leaflover.app.domain.willhabenSearchUrl
@@ -114,16 +118,20 @@ import com.leaflover.app.notifications.ReminderNotifications
 import com.leaflover.app.ui.components.AnchoredOverlay
 import com.leaflover.app.ui.components.AnchoredOverlayHost
 import com.leaflover.app.ui.components.AppBottomBar
+import com.leaflover.app.ui.components.EditPlannerEventDialog
 import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.FloatingRoundButtonSurface
 import com.leaflover.app.ui.components.LocalOpenBackroom
 import com.leaflover.app.ui.components.LocalOpenHausmeister
 import com.leaflover.app.ui.components.LocalOpenSettings
+import com.leaflover.app.ui.components.LocalPolaroidVisualConfig
 import com.leaflover.app.ui.components.LocalShowHausmeister
 import com.leaflover.app.ui.components.MainTab
 import com.leaflover.app.ui.components.MarketSearchDialog
+import com.leaflover.app.ui.components.NearbyWateringBundleDialog
 import com.leaflover.app.ui.components.NewEntryDialog
+import com.leaflover.app.ui.components.PolaroidVisualConfig
 import com.leaflover.app.ui.components.RemindersDialog
 import com.leaflover.app.ui.components.SharedMainHeader
 import com.leaflover.app.ui.components.WoodBackboardId
@@ -195,6 +203,13 @@ private class DocInputHolder {
     var text by mutableStateOf("")
 }
 
+private data class NearbyBundleRequest(
+    val movedPlantName: String,
+    val targetEpochMs: Long,
+    val targetEpochDay: Long,
+    val nearbyPlants: List<PlantEntity>,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
@@ -237,6 +252,9 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     var showMarketSearch by remember { mutableStateOf(false) }
     var showBackroomLogin by remember { mutableStateOf(false) }
     var plannerSelectedDay by rememberSaveable { mutableLongStateOf(uiState.todayEpochDay) }
+    var plannerJumpOverride by remember { mutableStateOf(false) }
+    var pendingNearbyBundle by remember { mutableStateOf<NearbyBundleRequest?>(null) }
+    var editingPlannerEvent by remember { mutableStateOf<PlannerEvent?>(null) }
     val docInputHolder = remember { DocInputHolder() }
 
     var overlayRootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -378,6 +396,28 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         val plannerEvents = remember(uiState.plants, uiState.reminders, uiState.vacations) {
             plannerEvents(uiState.plants, uiState.reminders, uiState.vacations)
         }
+        // Opening the Planer starts on the next due watering/event day ("Anstehende"), unless
+        // the user jumped there explicitly from the "Kommende Termine" dialog.
+        var previousMainTab by remember { mutableStateOf<MainTab?>(null) }
+        LaunchedEffect(selectedTab, plannerJumpOverride) {
+            if (selectedTab == MainTab.PLANNER) {
+                if (previousMainTab != MainTab.PLANNER) {
+                    if (!plannerJumpOverride) {
+                        plannerSelectedDay = initialPlannerSelectedDay(
+                            plants = uiState.plants,
+                            events = plannerEvents,
+                            todayEpochDay = uiState.todayEpochDay,
+                        )
+                    }
+                    plannerJumpOverride = false
+                } else if (plannerJumpOverride) {
+                    // Already on the Planer: the jump selection is applied; consume the flag so
+                    // the next regular tab entry resumes auto-selecting the upcoming day.
+                    plannerJumpOverride = false
+                }
+            }
+            previousMainTab = selectedTab
+        }
         val imeVisible = WindowInsets.isImeVisible
 
         val currentScreenLabel = when {
@@ -518,6 +558,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                         },
                         LocalShowHausmeister provides backroomConfig.showHausmeisterButton,
                         LocalOpenBackroom provides { showBackroomLogin = true },
+                        LocalPolaroidVisualConfig provides uiState.settings.polaroidVisual,
                     ) {
                         if (hausmeisterOpen) {
                             val hausmeisterEntries by viewModel.hausmeisterEntries.collectAsStateWithLifecycle()
@@ -527,7 +568,6 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 entries = hausmeisterEntries,
                                 troubles = troublesEntries,
                                 showReplies = uiState.settings.hausmeisterRepliesEnabled,
-                                onRepliesChange = viewModel::setHausmeisterRepliesEnabled,
                                 onAddNote = viewModel::addHausmeisterNote,
                                 onImportScreenshot = viewModel::importHausmeisterScreenshot,
                                 onUpdateNote = viewModel::updateHausmeisterNote,
@@ -615,6 +655,9 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                 onSelectWoodBackboard = viewModel::setWoodBackboardKey,
                                 onUpdateSwipePhysics = viewModel::setSwipePhysics,
                                 onLockSwipePhysics = { viewModel.setSwipePhysicsLocked(true) },
+                                onUpdatePolaroidVisual = viewModel::setPolaroidVisual,
+                                onLockPolaroidVisual = { viewModel.setPolaroidVisualLocked(true) },
+                                onHausmeisterRepliesChange = viewModel::setHausmeisterRepliesEnabled,
                                 onSelectWateringDays = viewModel::setPreferredWateringDays,
                                 onAiEnabledChange = viewModel::setAiEnabled,
                                 onSaveGeminiApiKey = viewModel::saveGeminiApiKey,
@@ -766,6 +809,10 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                                 todayEpochDay = uiState.todayEpochDay,
                                                 personas = backroomConfig.personas,
                                                 woodBackboard = WoodBackboardId.fromKey(uiState.settings.woodBackboardKey),
+                                                polaroidVisual = uiState.settings.polaroidVisual,
+                                                polaroidVisualLocked = uiState.settings.polaroidVisualLocked,
+                                                onUpdatePolaroidVisual = viewModel::setPolaroidVisual,
+                                                onLockPolaroidVisual = { viewModel.setPolaroidVisualLocked(true) },
                                                 onPlantClick = { detailPlantId = it },
                                                 onWatered = viewModel::markWatered,
                                                 onSnoozeEvening = viewModel::snoozeToEvening,
@@ -791,15 +838,15 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                                         isCircularButton = true,
                                                     )
                                                 },
-                                                onOpenRemindPicker = { plant, currentDueMs, bounds ->
+                                                onOpenReschedulePicker = { plant, currentDueMs, bounds ->
                                                     anchoredOverlay = AnchoredOverlay.RemindDateTime(
                                                         plant = plant,
                                                         currentDueAtEpochMs = currentDueMs,
                                                         anchorBounds = bounds,
                                                     )
                                                 },
-                                                onDeleteEvent = viewModel::deletePlannerEvent,
-                                                onSelectWateringDays = viewModel::setPreferredWateringDays,
+                                                onEditEvent = { editingPlannerEvent = it },
+                                                onNotice = viewModel::postEvent,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
 
@@ -870,7 +917,21 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                     viewModel.recordWatering(plantId, uiState.todayEpochDay, ml)
                 },
                 onConfirmRemind = { plantId, targetEpochMs ->
-                    viewModel.snoozeUntil(plantId, targetEpochMs)
+                    val targetEpochDay = java.time.Instant.ofEpochMilli(targetEpochMs)
+                        .atZone(java.time.ZoneId.systemDefault())
+                        .toLocalDate()
+                        .toEpochDay()
+                    val movedPlant = uiState.plants.firstOrNull { it.id == plantId }
+                    val nearby = nearbyPlantsForReschedule(uiState.plants, plantId, targetEpochDay)
+                    viewModel.rescheduleWatering(plantId, targetEpochMs)
+                    if (movedPlant != null && nearby.isNotEmpty()) {
+                        pendingNearbyBundle = NearbyBundleRequest(
+                            movedPlantName = movedPlant.nickname,
+                            targetEpochMs = targetEpochMs,
+                            targetEpochDay = targetEpochDay,
+                            nearbyPlants = nearby,
+                        )
+                    }
                 },
                 onDismiss = { anchoredOverlay = null },
             )
@@ -907,17 +968,50 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                 onWatered = viewModel::recordWatering,
                 onEntry = viewModel::addPlannerEntry,
                 onVacation = viewModel::addVacation,
+                onNotice = viewModel::postEvent,
             )
         }
 
         if (showRemindersDialog) {
             RemindersDialog(
-                reminders = uiState.reminders,
                 events = plannerEvents,
                 plants = uiState.plants,
+                vacations = uiState.vacations,
+                preferredWateringDays = uiState.settings.preferredWateringDays,
                 todayEpochDay = uiState.todayEpochDay,
-                onDeleteEvent = viewModel::deletePlannerEvent,
+                onSelectWateringDays = viewModel::setPreferredWateringDays,
+                onJumpToDay = { day ->
+                    plannerSelectedDay = day
+                    plannerJumpOverride = true
+                    selectTabProgrammatically(MainTab.PLANNER)
+                },
                 onDismiss = { showRemindersDialog = false },
+            )
+        }
+
+        editingPlannerEvent?.let { event ->
+            EditPlannerEventDialog(
+                event = event,
+                todayEpochDay = uiState.todayEpochDay,
+                onSave = { startDay, endDay, note ->
+                    viewModel.updatePlannerEvent(event, startDay, endDay, note)
+                },
+                onDelete = { viewModel.deletePlannerEvent(event) },
+                onNotice = viewModel::postEvent,
+                onDismiss = { editingPlannerEvent = null },
+            )
+        }
+
+        pendingNearbyBundle?.let { request ->
+            NearbyWateringBundleDialog(
+                movedPlantName = request.movedPlantName,
+                targetEpochDay = request.targetEpochDay,
+                nearbyPlants = request.nearbyPlants,
+                onConfirmBundle = { plantIds ->
+                    viewModel.reschedulePlantsWatering(plantIds, request.targetEpochMs)
+                    pendingNearbyBundle = null
+                },
+                onSkip = { pendingNearbyBundle = null },
             )
         }
 
@@ -1192,7 +1286,7 @@ private fun MainTabFloatingOverlay(
                 ) { tab ->
                     val (icon, desc) = when (tab) {
                         MainTab.FAMILY -> Icons.Outlined.Search to "Pflanze suchen"
-                        MainTab.PLANNER -> Icons.Outlined.CalendarMonth to "Erinnerungen"
+                        MainTab.PLANNER -> Icons.AutoMirrored.Outlined.FormatListBulleted to "Kommende Termine"
                         MainTab.DOC -> Icons.AutoMirrored.Outlined.Send to "Nachricht senden"
                         MainTab.MARKET -> Icons.Outlined.Search to "Market durchsuchen"
                     }

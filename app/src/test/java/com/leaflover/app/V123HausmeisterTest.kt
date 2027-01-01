@@ -48,7 +48,7 @@ class V123HausmeisterTest {
     }
 
     @Test
-    fun allFiveVariantsUseExactlyTwoStripsAtDistinctPositions() {
+    fun allFiveVariantsUseDistinctStripsWithSingleTopCenterSticker() {
         val signatures = mutableSetOf<String>()
         PolaroidTapeLayout.entries.forEach { layout ->
             val style = PolaroidStyle(
@@ -63,7 +63,8 @@ class V123HausmeisterTest {
                 tapeEndSeed = 0.25f,
             )
             val strips = polaroidTapeStrips(style)
-            assertEquals("$layout must use exactly two strips", 2, strips.size)
+            val expected = if (layout == PolaroidTapeLayout.TOP_CENTER) 1 else 2
+            assertEquals("$layout must use exactly $expected strip(s)", expected, strips.size)
             val signature = strips.joinToString("|") { strip ->
                 val x = (strip.centerXFrac * 1000f).roundToInt()
                 val y = (strip.centerYFrac * 1000f).roundToInt()
@@ -110,9 +111,9 @@ class V123HausmeisterTest {
                 tapeEndSeed = 0.25f,
             )
 
-        // 1. Oben mittig: two overlapping tangential strips centered on top edge.
+        // 1. Oben mittig: a single centered tangential sticker on the top edge.
         val topCenter = polaroidTapeStrips(blankStyle(PolaroidTapeLayout.TOP_CENTER))
-        assertEquals(2, topCenter.size)
+        assertEquals(1, topCenter.size)
         assertTrue(topCenter.all { !it.radial && it.centerYFrac < 0.05f })
         assertTrue(topCenter.all { it.centerXFrac in 0.40f..0.60f })
 
@@ -146,7 +147,8 @@ class V123HausmeisterTest {
         // Across heavy jitter, no tape ever drifts onto the bare left/right mid-sides.
         val styles = (1L..120L).map { polaroidStyleFor(it) }
         styles.forEach { style ->
-            assertEquals(2, polaroidTapeStrips(style).size)
+            val expected = if (style.tapeLayout == PolaroidTapeLayout.TOP_CENTER) 1 else 2
+            assertEquals(expected, polaroidTapeStrips(style).size)
             polaroidTapeStrips(style).forEach { strip ->
                 assertFalse("No radial strips in ${style.tapeLayout}", strip.radial)
                 assertTrue(

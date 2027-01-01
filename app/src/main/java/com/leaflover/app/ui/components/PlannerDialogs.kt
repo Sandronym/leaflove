@@ -1,5 +1,7 @@
 package com.leaflover.app.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -30,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,12 +43,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.ReminderKind
+import com.leaflover.app.domain.PlannerEvent
 import com.leaflover.app.domain.WATER_STEP_ML
 import com.leaflover.app.domain.plantsThirstyDuring
 import com.leaflover.app.domain.purchaseReminderDay
 import com.leaflover.app.domain.roundToWaterStep
+import com.leaflover.app.domain.shortWateringDateLabel
+import com.leaflover.app.domain.vacationNeighborPlan
+import com.leaflover.app.ui.NEIGHBOR_CALENDAR_EVENT_TITLE
+import com.leaflover.app.ui.openExternalCalendarEvent
 import com.leaflover.app.ui.theme.Cream
+import com.leaflover.app.ui.theme.Danger
 import com.leaflover.app.ui.theme.ForestCardBorder
+import com.leaflover.app.ui.theme.ForestSurface
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
 import com.leaflover.app.ui.theme.OnGold
@@ -69,7 +82,9 @@ fun NewEntryDialog(
     onWatered: (plantId: Long, epochDay: Long, ml: Int) -> Unit,
     onEntry: (plantId: Long, kind: String, note: String, epochDays: List<Long>) -> Unit,
     onVacation: (Long, Long) -> Unit,
+    onNotice: (String) -> Unit = {},
 ) {
+    val context = LocalContext.current
     var type by remember { mutableStateOf(EntryType.WATERED) }
     var plantId by remember { mutableStateOf(plants.singleOrNull()?.id) }
     var pickPlant by remember { mutableStateOf(false) }
@@ -182,6 +197,9 @@ fun NewEntryDialog(
                 FieldLabel("Bis")
                 DateWheel(effectiveEndDay, { endDay = maxOf(it, effectiveDay) }, effectiveDay, todayEpochDay + DAYS_AHEAD)
                 val thirsty = plantsThirstyDuring(plants, effectiveEndDay)
+                val neighborPlan = remember(plants, effectiveDay, effectiveEndDay) {
+                    vacationNeighborPlan(plants, effectiveDay, effectiveEndDay)
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (thirsty.isEmpty()) {
@@ -193,6 +211,64 @@ fun NewEntryDialog(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                 )
+                if (neighborPlan != null) {
+                    Spacer(Modifier.height(10.dp))
+                    val neighborAccent = Color(0xFF4ECDC4)
+                    val visitDates = neighborPlan.visitEpochDays.joinToString(", ") { dateLabel(it) }
+                    val sensitiveList = neighborPlan.sensitivePlants.joinToString(", ") {
+                        "${it.nickname} (${it.waterAmountMl} ml)"
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(ForestSurface, RoundedCornerShape(12.dp))
+                            .border(1.dp, neighborAccent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .padding(11.dp),
+                    ) {
+                        Text(
+                            text = "Sondertermin „Netter Nachbar“",
+                            color = neighborAccent,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "Für empfindliche Pflanzen wird am $visitDates automatisch „Netter Nachbar“ eingetragen: $sensitiveList.",
+                            color = Cream,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        PillButton(
+                            text = "Termin übertragen",
+                            icon = Icons.Outlined.CalendarMonth,
+                            onClick = {
+                                val description = buildString {
+                                    append("Urlaub: ${dateLabel(effectiveDay)} – ${dateLabel(effectiveEndDay)}\n")
+                                    append("Zwischengießen am: $visitDates\n")
+                                    append("Empfindliche Pflanzen:\n")
+                                    neighborPlan.sensitivePlants.forEach { p ->
+                                        append("• ${p.nickname}: ${p.waterAmountMl} ml (alle ${p.waterIntervalDays} Tage)\n")
+                                    }
+                                }
+                                openExternalCalendarEvent(
+                                    context = context,
+                                    title = NEIGHBOR_CALENDAR_EVENT_TITLE,
+                                    description = description.trim(),
+                                    epochDay = maxOf(todayEpochDay, effectiveDay - 2L),
+                                    onError = { onNotice("Kein externer Kalender auf diesem Gerät gefunden.") },
+                                )
+                            },
+                            filled = false,
+                            contentColor = neighborAccent,
+                            borderColor = neighborAccent.copy(alpha = 0.7f),
+                            height = 34.dp,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         }
 
@@ -328,4 +404,198 @@ private fun ChoicePill(text: String, selected: Boolean, modifier: Modifier = Mod
         horizontalPadding = 2.dp,
         fontSize = 11.sp,
     )
+}
+
+/**
+ * Edit & explicit Delete dialog for planner entries (Ableger, Behandlung, Besorgung, Urlaub,
+ * Netter Nachbar). Prevents accidental one-tap deletion from the Planer list.
+ */
+@Composable
+fun EditPlannerEventDialog(
+    event: PlannerEvent,
+    todayEpochDay: Long,
+    onSave: (newStartEpochDay: Long, newEndEpochDay: Long, newNote: String) -> Unit,
+    onDelete: () -> Unit,
+    onNotice: (String) -> Unit = {},
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var startDay by remember(event.id) { mutableLongStateOf(event.startEpochDay) }
+    var endDay by remember(event.id) { mutableLongStateOf(event.endEpochDay) }
+    val initialNote = remember(event.id, event.rawNote, event.title) {
+        event.rawNote.ifBlank { event.title.substringAfter(" · ", event.title) }
+    }
+    var note by remember(event.id) { mutableStateOf(initialNote) }
+    val effectiveEndDay = maxOf(endDay, startDay)
+
+    ForestDialog(
+        onDismiss = onDismiss,
+        title = if (event.isVacation) "Urlaub bearbeiten" else "Eintrag bearbeiten",
+    ) {
+        if (!event.isVacation) {
+            Text(
+                text = event.title,
+                color = GoldBright,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(10.dp))
+            ForestTextField(
+                value = note,
+                onValueChange = { note = it.take(120) },
+                label = "Bezeichnung / Notiz",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
+        FieldLabel(if (event.isVacation) "Von" else "Am")
+        DateWheel(
+            epochDay = startDay,
+            onChange = {
+                startDay = it
+                if (endDay < it) endDay = it
+            },
+            minEpochDay = todayEpochDay - DAYS_BACK,
+            maxEpochDay = todayEpochDay + DAYS_AHEAD,
+        )
+
+        if (event.isVacation) {
+            Spacer(Modifier.height(10.dp))
+            FieldLabel("Bis")
+            DateWheel(
+                epochDay = effectiveEndDay,
+                onChange = { endDay = maxOf(it, startDay) },
+                minEpochDay = startDay,
+                maxEpochDay = todayEpochDay + DAYS_AHEAD,
+            )
+        }
+
+        if (event.isNeighbor) {
+            Spacer(Modifier.height(10.dp))
+            val neighborAccent = Color(0xFF4ECDC4)
+            PillButton(
+                text = "Termin übertragen",
+                icon = Icons.Outlined.CalendarMonth,
+                onClick = {
+                    openExternalCalendarEvent(
+                        context = context,
+                        title = NEIGHBOR_CALENDAR_EVENT_TITLE,
+                        description = "${note.ifBlank { event.title }}\nGeplanter Gießtag: ${dateLabel(startDay)}",
+                        epochDay = startDay,
+                        onError = { onNotice("Kein externer Kalender auf diesem Gerät gefunden.") },
+                    )
+                },
+                filled = false,
+                contentColor = neighborAccent,
+                borderColor = neighborAccent.copy(alpha = 0.7f),
+                height = 36.dp,
+                fontSize = 13.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(
+                text = "Löschen",
+                icon = Icons.Outlined.DeleteOutline,
+                onClick = {
+                    onDelete()
+                    onDismiss()
+                },
+                filled = false,
+                contentColor = Danger,
+                borderColor = Danger.copy(alpha = 0.7f),
+                modifier = Modifier.weight(1f),
+            )
+            PillButton(
+                text = "Speichern",
+                enabled = event.isVacation || note.isNotBlank(),
+                onClick = {
+                    onSave(startDay, effectiveEndDay, note.trim())
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/**
+ * Shown after manually rescheduling a plant's watering to a one-time custom day when other
+ * plants sit within ±2 days and can be bundled onto that same watering day.
+ */
+@Composable
+fun NearbyWateringBundleDialog(
+    movedPlantName: String,
+    targetEpochDay: Long,
+    nearbyPlants: List<PlantEntity>,
+    onConfirmBundle: (List<Long>) -> Unit,
+    onSkip: () -> Unit,
+) {
+    var selectedIds by remember(nearbyPlants, targetEpochDay) {
+        mutableStateOf(nearbyPlants.map { it.id }.toSet())
+    }
+
+    ForestDialog(onDismiss = onSkip, title = "Naheliegende mitverschieben?") {
+        Text(
+            text = "Einmaliger Gießtag am ${shortWateringDateLabel(targetEpochDay)}. Diese Pflanzen liegen innerhalb von ±2 Tagen:",
+            color = Sage,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        nearbyPlants.forEach { plant ->
+            val checked = plant.id in selectedIds
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        selectedIds = if (checked) selectedIds - plant.id else selectedIds + plant.id
+                    }
+                    .padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = { isChecked ->
+                        selectedIds = if (isChecked) selectedIds + plant.id else selectedIds - plant.id
+                    },
+                    colors = CheckboxDefaults.colors(checkedColor = Gold, checkmarkColor = OnGold),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "${plant.nickname} · ${plant.waterAmountMl} ml",
+                        color = Cream,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Bisher: ${shortWateringDateLabel(plant.nextWateringEpochDay)} · ${plant.room}",
+                        color = Sage,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton(
+                text = "Nur $movedPlantName",
+                onClick = onSkip,
+                filled = false,
+                contentColor = Sage,
+                borderColor = ForestCardBorder,
+                modifier = Modifier.weight(1f),
+            )
+            PillButton(
+                text = "Mitverschieben",
+                enabled = selectedIds.isNotEmpty(),
+                onClick = { onConfirmBundle(selectedIds.toList()) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
 }

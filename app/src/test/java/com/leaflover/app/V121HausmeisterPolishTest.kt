@@ -12,14 +12,16 @@ import org.junit.Test
 class V121HausmeisterPolishTest {
 
     @Test
-    fun everyPolaroidCarriesExactlyTwoDeterministicTapeStrips() {
+    fun everyPolaroidCarriesDeterministicNonOverlappingTapeStrips() {
         val styles = (1L..48L).map { polaroidStyleFor(it) }
-        // All five layouts are exercised across the sample and every card gets exactly 2 strips.
+        // All five layouts are exercised across the sample; TOP_CENTER uses one centered sticker,
+        // the other four use two strips.
         assertEquals(5, PolaroidTapeLayout.entries.size)
         assertEquals(PolaroidTapeLayout.entries.toSet(), styles.map { it.tapeLayout }.toSet())
         styles.forEach { style ->
             val strips = polaroidTapeStrips(style)
-            assertEquals("Layout ${style.tapeLayout} needs exactly 2 tape strips", 2, strips.size)
+            val expected = if (style.tapeLayout == PolaroidTapeLayout.TOP_CENTER) 1 else 2
+            assertEquals("Layout ${style.tapeLayout} needs exactly $expected tape strips", expected, strips.size)
             strips.forEach { strip ->
                 assertTrue("strip X ${strip.centerXFrac}", strip.centerXFrac in 0.0f..1.0f)
                 assertTrue("strip Y ${strip.centerYFrac}", strip.centerYFrac in -0.02f..1.02f)
@@ -31,7 +33,7 @@ class V121HausmeisterPolishTest {
                 )
             }
             // Each strip has its own arbitrary torn-end seed.
-            assertEquals(2, strips.map { it.endSeed }.toSet().size)
+            assertEquals(strips.size, strips.map { it.endSeed }.toSet().size)
         }
         // Deterministic across repeated calls.
         assertEquals(

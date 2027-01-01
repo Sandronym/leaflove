@@ -43,15 +43,12 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Handyman
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -123,7 +120,6 @@ fun HausmeisterScreen(
     entries: List<HausmeisterEntry>,
     troubles: List<TroubleEntry> = emptyList(),
     showReplies: Boolean = true,
-    onRepliesChange: (Boolean) -> Unit = {},
     onAddNote: (screen: String, text: String, attachments: List<String>) -> Unit,
     onImportScreenshot: suspend (Uri) -> String?,
     onUpdateNote: (id: Long, text: String) -> Unit,
@@ -140,7 +136,7 @@ fun HausmeisterScreen(
     var input by rememberSaveable { mutableStateOf("") }
     val pendingAttachments = remember { mutableStateListOf<String>() }
     var confirmClear by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
+    var showSpeedDial by remember { mutableStateOf(false) }
     var showReportPreview by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<HausmeisterEntry?>(null) }
     var editDraft by remember { mutableStateOf("") }
@@ -215,11 +211,14 @@ fun HausmeisterScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(ForestBg)
             .navigationBarsPadding(),
+    ) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
     ) {
         ScreenHeader(
             title = "Hausmeister",
@@ -229,19 +228,7 @@ fun HausmeisterScreen(
             showSettings = false,
             showDivider = true,
             modifier = Modifier.statusBarsPadding(),
-        ) {
-            CircleIconButton(
-                icon = Icons.Outlined.Share,
-                onClick = shareZip,
-                contentDescription = "ZIP-Paket teilen",
-            )
-            Spacer(Modifier.width(8.dp))
-            CircleIconButton(
-                icon = Icons.Outlined.SaveAlt,
-                onClick = { saveZipLauncher.launch(HausmeisterStore.ZIP_FILE_NAME) },
-                contentDescription = "Als ZIP speichern",
-            )
-        }
+        )
 
         Column(
             modifier = Modifier
@@ -347,110 +334,6 @@ fun HausmeisterScreen(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    // 3-dot menu left of the input pill -> opens the complete Hausmeister report preview!
-                    Box {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(ForestSurface, CircleShape)
-                                .border(1.dp, ForestCardBorder, CircleShape)
-                                .clickable { showMenu = true },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.MoreVert,
-                                contentDescription = "Hausmeister-Menü",
-                                tint = Gold,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false },
-                            containerColor = ForestSurfaceHigh,
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Bericht-Voransicht",
-                                        color = Cream,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Description,
-                                        contentDescription = null,
-                                        tint = Gold,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    showReportPreview = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (showReplies) "Hausmeister-Antworten: An" else "Hausmeister-Antworten: Aus",
-                                        color = Cream,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Handyman,
-                                        contentDescription = null,
-                                        tint = if (showReplies) Gold else Sage,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    onRepliesChange(!showReplies)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("ZIP-Paket teilen", color = Cream, fontSize = 14.sp) },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.Share, null, tint = Sage, modifier = Modifier.size(18.dp))
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    shareZip()
-                                },
-                            )
-                            val canClearAny = entries.isNotEmpty() || troublesCount > 0
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Notizen leeren",
-                                        color = if (canClearAny) Danger else SageDim,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                },
-                                enabled = canClearAny,
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = null,
-                                        tint = if (canClearAny) Danger else SageDim,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    confirmClear = true
-                                },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
                     val inputShape = RoundedCornerShape(22.dp)
                     Row(
                         modifier = Modifier
@@ -505,16 +388,78 @@ fun HausmeisterScreen(
                     Spacer(Modifier.width(8.dp))
                     FloatingRoundButton(
                         icon = Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "Notiz speichern",
+                        contentDescription = "Notiz speichern (lang drücken für Menü)",
                         onClick = submitNote,
                         enabled = canSend,
                         size = 44.dp,
                         iconSize = 20.dp,
                         shadowElevation = 3.dp,
+                        onLongClick = { showSpeedDial = true },
                     )
                 }
             }
         }
+    }
+
+    if (showSpeedDial) {
+        val canClearAny = entries.isNotEmpty() || troublesCount > 0
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.22f))
+                .clickable { showSpeedDial = false },
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 10.dp, bottom = 6.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Visual top-to-bottom is reverse of bottom-to-top: Leeren, Vorschau, Exportieren, Teilen.
+            HAUSMEISTER_SPEED_DIAL_BOTTOM_TO_TOP.asReversed().forEach { action ->
+                when (action) {
+                    HausmeisterSpeedDialAction.CLEAR -> SpeedDialAction(
+                        label = action.label,
+                        icon = Icons.Outlined.DeleteOutline,
+                        labelColor = if (canClearAny) Danger else SageDim,
+                        enabled = canClearAny,
+                        onClick = {
+                            showSpeedDial = false
+                            confirmClear = true
+                        },
+                    )
+                    HausmeisterSpeedDialAction.PREVIEW -> SpeedDialAction(
+                        label = action.label,
+                        icon = Icons.Outlined.Description,
+                        labelColor = Cream,
+                        onClick = {
+                            showSpeedDial = false
+                            showReportPreview = true
+                        },
+                    )
+                    HausmeisterSpeedDialAction.EXPORT -> SpeedDialAction(
+                        label = action.label,
+                        icon = Icons.Outlined.SaveAlt,
+                        labelColor = Cream,
+                        onClick = {
+                            showSpeedDial = false
+                            saveZipLauncher.launch(HausmeisterStore.ZIP_FILE_NAME)
+                        },
+                    )
+                    HausmeisterSpeedDialAction.SHARE -> SpeedDialAction(
+                        label = action.label,
+                        icon = Icons.Outlined.Share,
+                        labelColor = Cream,
+                        onClick = {
+                            showSpeedDial = false
+                            shareZip()
+                        },
+                    )
+                }
+            }
+        }
+    }
     }
 
     val targetEdit = editingEntry
@@ -668,13 +613,31 @@ private fun HausmeisterEmptyState(originScreen: String, troublesCount: Int) {
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Oben rechts kannst du jederzeit das komplette .zip-Paket teilen oder speichern.",
+            text = "Halte den Absenden-Button gedrückt, um Teilen, Exportieren, Vorschau oder Leeren zu öffnen.",
             color = GoldBright,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
         )
     }
 }
+
+/** Note 13: Edit/delete touch targets in Hausmeister bubbles are +3 mm on S24 (16 -> 32.5 dp). */
+const val HAUSMEISTER_BUBBLE_ACTION_SIZE_DP = 32.5f
+
+/** Note 12: Long-press send speed-dial actions ordered from bottom to top. */
+enum class HausmeisterSpeedDialAction(val label: String) {
+    SHARE("Teilen"),
+    EXPORT("Exportieren"),
+    PREVIEW("Vorschau"),
+    CLEAR("Leeren"),
+}
+
+val HAUSMEISTER_SPEED_DIAL_BOTTOM_TO_TOP: List<HausmeisterSpeedDialAction> = listOf(
+    HausmeisterSpeedDialAction.SHARE,
+    HausmeisterSpeedDialAction.EXPORT,
+    HausmeisterSpeedDialAction.PREVIEW,
+    HausmeisterSpeedDialAction.CLEAR,
+)
 
 @Composable
 private fun HausmeisterBubble(
@@ -743,33 +706,80 @@ private fun HausmeisterBubble(
             }
             Spacer(Modifier.height(5.dp))
             Row(
-                modifier = Modifier.align(Alignment.End),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = formatChatTime(entry.createdAtEpochMs),
                     color = Sage,
                     fontSize = 10.sp,
+                    modifier = Modifier.weight(1f),
                 )
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = "Notiz bearbeiten",
-                    tint = Gold,
+                Box(
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(HAUSMEISTER_BUBBLE_ACTION_SIZE_DP.dp)
+                        .clip(CircleShape)
                         .clickable(onClick = onEdit),
-                )
-                Icon(
-                    imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "Notiz löschen",
-                    tint = SageDim,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "Notiz bearbeiten",
+                        tint = Gold,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Box(
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(HAUSMEISTER_BUBBLE_ACTION_SIZE_DP.dp)
+                        .clip(CircleShape)
                         .clickable(onClick = onDelete),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = "Notiz löschen",
+                        tint = SageDim,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun SpeedDialAction(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    labelColor: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = label,
+            color = labelColor,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(ForestHeader.copy(alpha = 0.88f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        FloatingRoundButton(
+            icon = icon,
+            contentDescription = label,
+            onClick = onClick,
+            enabled = enabled,
+            size = 44.dp,
+            iconSize = 20.dp,
+            shadowElevation = 3.dp,
+        )
     }
 }
 
