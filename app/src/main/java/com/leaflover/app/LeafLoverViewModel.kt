@@ -69,7 +69,6 @@ import com.leaflover.app.domain.WateringSchedule
 import com.leaflover.app.domain.localFleetDocFallback
 import com.leaflover.app.domain.resolveGenusReferenceReply
 import com.leaflover.app.domain.userAskedForProduct
-import com.leaflover.app.domain.apiPlantChatReplyFor
 import com.leaflover.app.domain.geminiPlantDocReplyFor
 import com.leaflover.app.domain.hiddenPriorityFor
 import com.leaflover.app.domain.isHealthRelevant
@@ -675,38 +674,33 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                 // 8. Build final reply & log Troubles on out-of-scope / confusion
                 val remoteText = geminiResult?.text?.takeIf { it.isNotBlank() }
                 val outOfScope = geminiResult?.outOfScope == true
-                val canPhotoDiag = brConfig.isCapabilityEnabled(AiRuleKeys.PHOTO_DIAGNOSIS, false)
-                val canRecommend = brConfig.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS, false)
+                val canPhotoDiag = brConfig.isCapabilityEnabled(AiRuleKeys.PHOTO_DIAGNOSIS, isPlantChat)
+                val canRecommend = brConfig.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS, isPlantChat)
                 val productWanted = userAskedForProduct(effectiveText)
                 val allowedHealthCard = if (!outOfScope && canPhotoDiag) geminiResult?.healthCard else null
                 val allowedProductCat = if (!outOfScope && canRecommend && productWanted) geminiResult?.productCategory else null
+                val replySender = if (isPlantChat) MessageSender.PLANT else MessageSender.PLANTDOC
 
                 val reply = when {
                     genusReply != null -> genusReply
-                    remoteText != null && isPlantChat -> apiPlantChatReplyFor(
+                    remoteText != null && outOfScope -> PlantDocReply(
+                        sender = replySender,
+                        kind = MessageKind.TEXT,
+                        text = remoteText,
+                        healthRelevant = false,
+                        priority = HiddenPriority.NORMAL,
+                    )
+                    remoteText != null -> geminiPlantDocReplyFor(
                         input = effectiveText,
                         replyText = remoteText,
-                        hasPhoto = hasPhoto && !outOfScope,
+                        diagnosisTitle = allowedHealthCard?.title,
+                        diagnosisBody = allowedHealthCard?.body,
+                        treatmentTip = allowedHealthCard?.tip,
+                        productCategory = allowedProductCat,
+                        hasPhoto = hasPhoto,
+                        sender = replySender,
+                        allowHealthCard = canPhotoDiag,
                     )
-                    remoteText != null -> if (outOfScope) {
-                        PlantDocReply(
-                            sender = MessageSender.PLANTDOC,
-                            kind = MessageKind.TEXT,
-                            text = remoteText,
-                            healthRelevant = false,
-                            priority = HiddenPriority.NORMAL,
-                        )
-                    } else {
-                        geminiPlantDocReplyFor(
-                            input = effectiveText,
-                            replyText = remoteText,
-                            diagnosisTitle = allowedHealthCard?.title,
-                            diagnosisBody = allowedHealthCard?.body,
-                            treatmentTip = allowedHealthCard?.tip,
-                            productCategory = allowedProductCat,
-                            hasPhoto = hasPhoto,
-                        )
-                    }
                     newWateringDays != null -> {
                         val label = WateringSchedule.formatDaysSummary(newWateringDays)
                         PlantDocReply(
@@ -787,7 +781,7 @@ class LeafLoverViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 }
 
-                val attachedProducts = if (!isPlantChat && !outOfScope && canRecommend && productWanted) {
+                val attachedProducts = if (!outOfScope && canRecommend && productWanted) {
                     val category = allowedProductCat ?: reply.productKey
                     recommendedProductsForCategory(
                         products = _products.value,

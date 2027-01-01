@@ -13,7 +13,7 @@ ohne eigenen Server und ohne Telegram-Bot.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.21.0` (versionCode `27`)
+- **Version:** `1.22.0` (versionCode `28`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -28,24 +28,33 @@ als oberster schwebender Button unten rechts über allen Screens.
 1. **Family (Polaroid- & Botanical-Glass-Look)** – freundliche Begrüßung und
    code-basierte, größenunabhängige Polaroid-Karten (mit deterministischen
    Random-Drehungen, mindestens 2 willkürlich gerissenen Klebestreifen pro Foto,
-   4 Klebeband-Anordnungen inkl. Washi-Blattmuster, 65 % Eckradius, nach außen
-   abhebendem Schatten/Glanz und überlappenden gefrosteten Glaskarten, zentral
-   über 7 Kontrollfarben in `LeafVisualStyle.kt` steuerbar) sowie ein dezenter
-   Glasschimmer als roter Faden über die gesamte App. Neue Pflanzen und Bearbeiten nutzen exakt **dasselbe
+   4 Klebeband-Anordnungen inkl. Washi-Blattmuster, schmalen Klebestreifen mit
+   mindestens einem Drittel außerhalb des Fotos und freiem Beschriftungsbereich,
+   65 % Eckradius, dunklem nach außen transparent auslaufendem Halo,
+   nach außen abhebendem Schatten/Glanz und überlappenden gefrosteten
+   Glaskarten im Akzentton, zentral über 7 Kontrollfarben in
+   `LeafVisualStyle.kt` steuerbar) sowie ein dezenter Glasschimmer als roter
+   Faden über die gesamte App. Neue Pflanzen und Bearbeiten nutzen exakt **dasselbe
    Fenster**, in dem der Doc sofort nach dem **Aufnehmen/Auswählen eines Fotos**
    (oder Wahl der botanischen Art) **Gattung/Art, Pflegewerte und Giftigkeit für
    Haustiere** erkennt und automatisch vorschlägt. Die Detailansicht ist kopfzeilenlos:
-   die nahtlose 2×-Endlos-Holzoptik reicht bis zur Statusleiste, ein schwebendes
-   Glas-Kreis-Logo (Kurzdruck = zurück zu *Family*, Langdruck = Backroom) ersetzt den
-   Header, und die größeren Polaroids sitzen höher ohne Karussell-Punkte darunter.
-   Der **Wasser-Button** im selben gefrosteten Glas-Look wie Chat und Hausmeister
-   liegt unten rechts direkt über dem schwebenden **Chat-Button**;
+   die nahtlose 2×-Endlos-Holzoptik reicht bis zur Statusleiste und läuft an der
+   Unterkante in zehn dp weich in den Hintergrund aus; das größere Polaroid klebt
+   auch beim Überscrollen fest am Holz, sitzt höher ohne Karussell-Punkte darunter
+   und wird von einem schwebenden Glas-Kreis-Logo (Kurzdruck = zurück zu *Family*,
+   Langdruck = Backroom) ergänzt. Der **Wasser-Button** im selben gefrosteten
+   Glas-Look wie Chat und Hausmeister liegt unten rechts direkt über dem schwebenden
+   **Chat-Button**;
    der **Ableger-Stammbaum** zeigt alle Ableger-Pflanzen dynamisch an und teilt über
    ein dezentes Drei-Punkte-Menü ein strukturiertes Format (`[LEAFLOVER-LINEAGE-V1]`),
    das andere Pflanzen-Chats direkt einlesen können. Der Kopf nutzt ein schlichtes
-   Einstellungen-Zahnrad ohne Kartenhintergrund oder Rahmen mit nur leichter
-   optischer Anhebung.
-2. **Planer (klarer Aufgaben-Look) & Gießtage-Logik** – unterscheidet sich visuell
+   Einstellungen-Zahnrad in leicht hellerem Grün ohne Kartenhintergrund oder Rahmen
+   mit nur leichter optischer Anhebung. Die Family-Karten zeigen Art und Raum im
+   Akzentton; offene Gieß-Erinnerungen lauten einheitlich
+   **„💧 Gießen in x Tagen“** (bzw. „in 1 Tag“).
+2. **Planer (klarer Aufgaben-Look) & Gießtage-Logik** – der Wechsel zwischen den
+   Haupttabs folgt derselben Wisch-Physik wie das Blättern zwischen Pflanzen.
+   Unterscheidet sich visuell
    klar als Aufgaben-Board mit Status-Streifen und kompaktem Kalenderstreifen.
    Unter *Einstellungen → Gießtage* oder direkt per Chat (*„ich gieße am liebsten
    am Montag und Donnerstag“*) lassen sich bevorzugte Gießtage festlegen: alle
@@ -58,13 +67,18 @@ als oberster schwebender Button unten rechts über allen Screens.
    Tagesabkürzungen (*Mo* bis *So*) ohne Punkte umschalten.
 3. **Doc & Pflanzen-Chats (direkt über Gemini)** – sowohl **PlantDoc** als auch
    die **Pflanzen-Chats** können direkt neue Pflanzen & Ableger (inkl. Stammbaum),
-   Stammbaum-Importe, Gießtage und Planer-Termine anlegen. Inklusive tanzender
-   3-Punkte-Denkanimation, kompakten Zeitstempeln, Kamera- & Galerie-Auswahl,
-   **Prompt-Injection-Gatekeeper**, strikter Ablehnung außerhalb von Regeln/Fähigkeiten
-   (kein Best-Guess) sowie automatischem **Troubles-Log**. PlantDoc bleibt gelassen:
-   bei vagen Beschwerden gibt es zuerst einen Beobachtungsplan statt sofortiger
-   Diagnose, Produktvorschläge nur auf konkrete Nachfrage, und botanische Namen
-   werden ausschließlich exakt aus dem Pflanzenbestand übernommen.
+   Stammbaum-Importe, Gießtage und Planer-Termine anlegen. Pflanzen-Chats liefern
+   jetzt dieselben strukturierten Gesundheits-Karten inklusive Produktvorschlägen
+   wie PlantDoc (stets mit KI-Hinweis ohne Gewähr), sodass sie einen ausgeblendeten
+   Doc-Tab vollständig abdecken. Der **Doc-Tab lässt sich im Backroom ein- und
+   ausblenden**. Inklusive tanzender 3-Punkte-Denkanimation, kompakten
+   Zeitstempeln, Kamera- & Galerie-Auswahl, **Prompt-Injection-Gatekeeper**,
+   strikter Ablehnung außerhalb von Regeln/Fähigkeiten (kein Best-Guess) sowie
+   automatischem **Troubles-Log**. PlantDoc bleibt gelassen: bei vagen Beschwerden
+   gibt es zuerst einen Beobachtungsplan statt sofortiger Diagnose,
+   Produktvorschläge nur auf konkrete Nachfrage, und botanische Namen werden
+   ausschließlich exakt aus dem Pflanzenbestand übernommen. Die Pflanzen- und
+   Chat-Sende-/Gieß-Symbole entsprechen den übrigen schwebenden Buttons.
 4. **Market** – kuratierte Auswahl österreichischer Händler (**Bellaflora**,
    **biohelp Garten & Bienen**, **Samen Maier**, **Gartenwelt Trapp**) direkt in
    der App (`app/src/main/assets/products.json`), mit großen, eng gesetzten
@@ -79,7 +93,8 @@ als oberster schwebender Button unten rechts über allen Screens.
    **Regeln & Fähigkeiten** (alle bearbeitbar, umschaltbar und löschbar),
    **Persona-Studio** (eigene Pflanzen-Persönlichkeiten aus Filmskripten, `.txt`/`.srt`-Dateien
    oder Zitaten per Einmal-Destillation trainieren, Rollen filtern, Beispielsätze pflegen und
-   direkt Pflanzen zuweisen – zusätzlich zur Persönlichkeitsauswahl in *Pflanze bearbeiten*),
+   direkt Pflanzen zuweisen – Persönlichkeitsnamen sind auf drei Wörter und 35 Zeichen
+   begrenzt – zusätzlich zur Persönlichkeitsauswahl in *Pflanze bearbeiten*),
    bearbeitbare Lieferanten, Live-Scraper, Kamera-/Galerie-Produktbilder,
    Troubles-Verwaltung und geschützte System-Einstellungen.
 
@@ -105,13 +120,13 @@ Voraussetzungen: JDK 17/21 und Android SDK (`ANDROID_HOME` gesetzt).
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeafLover-v1.21.0.apk` bereitgestellt).
+GitHub-Release als `LeafLover-v1.22.0.apk` bereitgestellt).
 
 ### Installation per Obtainium
 
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leaflove`
-2. Obtainium lädt das APK-Asset (`LeafLover-v1.21.0.apk`) aus dem Release.
+2. Obtainium lädt das APK-Asset (`LeafLover-v1.22.0.apk`) aus dem Release.
 3. Optional für KI-Funktionen: unter *Einstellungen → PlantDoc KI (Gemini)*
    einen eigenen API-Key aus dem [Google AI Studio](https://aistudio.google.com/apikey)
    hinterlegen (bei Bedarf später über den Backroom ausblendbar).

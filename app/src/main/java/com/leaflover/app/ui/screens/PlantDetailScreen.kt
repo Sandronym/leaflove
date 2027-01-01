@@ -105,7 +105,7 @@ import com.leaflover.app.ui.theme.SageDim
 import com.leaflover.app.ui.theme.leafGlass
 import kotlinx.coroutines.launch
 
-private val PLANT_STORY_HEIGHT = 432.dp
+private val PLANT_STORY_HEIGHT = 442.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -291,40 +291,24 @@ private fun PlantDetailPageContent(
 ) {
     var careExpanded by rememberSaveable(plant.id) { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .navigationBarsPadding()
-            .padding(bottom = 132.dp),
-    ) {
-        // Larger Polaroid pinned directly onto the full-width seamless wooden backboard,
-        // sitting higher (no header) and carrying no carousel dots or counter below it.
+    Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(PLANT_STORY_HEIGHT)
-                .padding(top = 46.dp)
-                .statusBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .navigationBarsPadding()
+                .padding(bottom = 132.dp),
         ) {
-            PlantPolaroid(
-                imageRes = plant.heroImageRes,
-                caption = plant.nickname,
-                seed = plant.id,
-                paperWidth = 252.dp,
-                showCaption = true,
-                showTape = true,
-            )
-        }
+            // Reserve the wooden story stage; the actual Polaroid is painted in the non-scrolling
+            // sibling overlay below so Android's overscroll stretch can never deform it.
+            Spacer(Modifier.height(PLANT_STORY_HEIGHT))
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 14.dp),
-        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 14.dp),
+            ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = plant.nickname,
@@ -386,6 +370,30 @@ private fun PlantDetailPageContent(
                 allPlants = allPlants,
                 onOpenPlant = onJumpToPlant,
                 onShare = onShareLineage,
+            )
+            }
+        }
+
+        // Larger Polaroid pinned directly onto the wooden backboard: translated in lockstep with
+        // the wood scroll and kept outside the vertical scroll container to stay glued to the wood
+        // even while overscroll stretch affects the scrollable fields below.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(PLANT_STORY_HEIGHT)
+                .graphicsLayer { translationY = -scrollState.value.toFloat() }
+                .padding(top = 16.dp)
+                .statusBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            PlantPolaroid(
+                imageRes = plant.heroImageRes,
+                caption = plant.nickname,
+                seed = plant.id,
+                paperWidth = 252.dp,
+                showCaption = true,
+                showTape = true,
             )
         }
     }

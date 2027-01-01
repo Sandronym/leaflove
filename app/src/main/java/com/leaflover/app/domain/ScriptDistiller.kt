@@ -172,10 +172,12 @@ object ScriptDistiller {
         sample: ScriptExtractionResult,
         extraNotes: String?,
     ): PlantPersona {
-        val label = requestedName.trim()
-            .ifBlank { characterName?.trim().orEmpty() }
-            .ifBlank { "Skript-Persönlichkeit" }
-            .take(36)
+        val label = sanitizePersonaLabel(
+            raw = requestedName.trim()
+                .ifBlank { characterName?.trim().orEmpty() }
+                .ifBlank { "Skript-Persönlichkeit" },
+            fallback = "Skript-Persönlichkeit",
+        )
         val sampleLines = sample.sampleText
             .lines()
             .map { it.trim() }

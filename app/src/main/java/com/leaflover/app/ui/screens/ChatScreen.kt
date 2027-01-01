@@ -803,7 +803,7 @@ private fun HealthCard(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "PlantDoc AI",
+                text = if (message.sender == MessageSender.PLANT) "Pflanzen-Einschätzung" else "PlantDoc AI",
                 color = GoldBright,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -1025,7 +1025,7 @@ private fun PlantChatInputArea(
             Box(
                 modifier = Modifier
                     .shadow(6.dp, CircleShape)
-                    .size(46.dp)
+                    .size(48.dp)
                     .leafGlass(
                         shape = CircleShape,
                         intensity = GlassIntensity.PILL,
@@ -1040,7 +1040,7 @@ private fun PlantChatInputArea(
                     imageVector = Icons.AutoMirrored.Outlined.Send,
                     contentDescription = "Nachricht senden",
                     tint = if (canSend) Gold else Gold.copy(alpha = 0.55f),
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }

@@ -200,7 +200,10 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val pagerScope = rememberCoroutineScope()
-    val tabs = MainTab.entries
+    val tabs = remember(backroomConfig.showDocTab) {
+        MainTab.entries.filterNot { it == MainTab.DOC && !backroomConfig.showDocTab }
+    }
+    val indexOfTab: (MainTab) -> Int = { tab -> tabs.indexOf(tab).coerceAtLeast(0) }
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.FAMILY) }
     var detailPlantId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -263,7 +266,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         }
 
         val pagerState = rememberPagerState(
-            initialPage = selectedTab.ordinal,
+            initialPage = indexOfTab(selectedTab),
             pageCount = { tabs.size },
         )
         val mainPagerFling = rememberLeafPagerFlingBehavior(pagerState, uiState.settings.swipePhysics)
@@ -296,13 +299,19 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
             }
         }
 
-        val selectTabProgrammatically: (MainTab) -> Unit = { tab ->
+        val selectTabProgrammatically: (MainTab) -> Unit = { requestedTab ->
+            val tab = if (requestedTab == MainTab.DOC && !backroomConfig.showDocTab) {
+                MainTab.FAMILY
+            } else {
+                requestedTab
+            }
+            val target = indexOfTab(tab)
             selectedTab = tab
-            programmaticTarget = tab.ordinal
+            programmaticTarget = target
             pagerScope.launch {
-                if (pagerState.currentPage != tab.ordinal) {
+                if (pagerState.currentPage != target) {
                     pagerState.animateScrollToPage(
-                        page = tab.ordinal,
+                        page = target,
                         animationSpec = uiState.settings.swipePhysics.snapSpringSpec(),
                     )
                 } else {
@@ -314,13 +323,20 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         val detailPlant = detailPlantId?.let { id -> uiState.plants.firstOrNull { it.id == id } }
         val showingMainTabs = !backroomOpen && !hausmeisterOpen && !settingsOpen && !showAddPlant && detailPlant == null
 
-        LaunchedEffect(showingMainTabs, selectedTab) {
+        LaunchedEffect(tabs) {
+            if (selectedTab !in tabs) {
+                selectedTab = MainTab.FAMILY
+            }
+        }
+
+        LaunchedEffect(showingMainTabs, selectedTab, tabs) {
             if (showingMainTabs && selectedTab == MainTab.DOC) {
                 viewModel.preloadChatAi()
             }
-            if (showingMainTabs && pagerState.currentPage != selectedTab.ordinal && !isPagerDragged) {
-                programmaticTarget = selectedTab.ordinal
-                pagerState.scrollToPage(selectedTab.ordinal)
+            val target = indexOfTab(selectedTab)
+            if (showingMainTabs && pagerState.currentPage != target && !isPagerDragged) {
+                programmaticTarget = target
+                pagerState.scrollToPage(target)
                 programmaticTarget = null
             }
         }
@@ -445,6 +461,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                             AppBottomBar(
                                 selected = selectedTab,
                                 onSelect = selectTabProgrammatically,
+                                tabs = tabs,
                             )
                             Spacer(Modifier.navigationBarsPadding())
                         }

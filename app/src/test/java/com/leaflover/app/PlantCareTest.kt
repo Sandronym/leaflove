@@ -44,7 +44,7 @@ class PlantCareTest {
     fun plantDueTomorrowIsHappy() {
         val status = plantStatusInfo(nextWateringEpochDay = 101, todayEpochDay = 100, waterAmountMl = 100)
         assertFalse(status.isThirsty)
-        assertEquals("Zufrieden · Morgen", status.homeLabel)
+        assertEquals("💧 Gießen in 1 Tag", status.homeLabel)
         assertEquals("Fällig in 1 Tag", status.planLabel)
     }
 
@@ -52,7 +52,7 @@ class PlantCareTest {
     fun plantDueLaterShowsRemainingDays() {
         val status = plantStatusInfo(nextWateringEpochDay = 103, todayEpochDay = 100, waterAmountMl = 80)
         assertFalse(status.isThirsty)
-        assertEquals("Zufrieden · Noch 3 Tage", status.homeLabel)
+        assertEquals("💧 Gießen in 3 Tagen", status.homeLabel)
         assertEquals("Fällig in 3 Tagen", status.planLabel)
     }
 

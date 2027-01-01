@@ -172,18 +172,21 @@ class HealthCoachTest {
         assertEquals(MessageSender.PLANT, reply.sender)
         assertTrue(reply.text.contains("Brian"))
         assertTrue(reply.text.contains("nicht PlantDoc"))
-        assertTrue(reply.text.contains("PlantDoc AI"))
+        assertTrue(reply.text.contains("Gesundheitsfragen"))
     }
 
     @Test
-    fun plantChatHealthQuestionPointsToPlantDocAiWithDisclaimer() {
+    fun plantChatHealthQuestionProducesPlantHealthCard() {
         val reply = plantChatReplyFor("Meine Blätter werden braun", brian)
         assertEquals(MessageSender.PLANT, reply.sender)
-        assertEquals(MessageKind.TEXT, reply.kind)
+        assertEquals(MessageKind.HEALTH_CARD, reply.kind)
         assertTrue(reply.healthRelevant)
-        assertTrue(reply.text.contains("PlantDoc AI"))
-        assertTrue(reply.text.contains("ohne Gewähr"))
-        assertEquals(HiddenPriority.IMPORTANT, reply.priority)
+        assertEquals(HiddenPriority.HEALTH, reply.priority)
+        assertEquals("Verdacht: Trockene Luft / Thripse", reply.diagnosisTitle)
+        assertNotNull(reply.diagnosisBody)
+        assertNotNull(reply.treatmentTip)
+        assertEquals("nematoden", reply.productKey)
+        assertTrue(reply.sender == MessageSender.PLANT)
     }
 
     @Test

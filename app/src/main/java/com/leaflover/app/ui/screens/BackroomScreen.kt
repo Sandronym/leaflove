@@ -1491,6 +1491,13 @@ private fun BackroomSystemTab(
                 checked = config.showHausmeisterButton,
                 onCheckedChange = { v -> onUpdateConfig { it.copy(showHausmeisterButton = v) } },
             )
+            HorizontalDivider(color = IndustrialColors.Divider, modifier = Modifier.padding(vertical = 8.dp))
+            IndustrialToggleRow(
+                title = "Plant Doc Tab anzeigen",
+                subtitle = "Blendet den PlantDoc-Tab in der Navigation aus; Pflanzen-Chats übernehmen dann Foto-Diagnose & Produktempfehlungen.",
+                checked = config.showDocTab,
+                onCheckedChange = { v -> onUpdateConfig { it.copy(showDocTab = v) } },
+            )
         }
 
         IndustrialPanel(title = "BACKROOM-PASSWORT (USER: admin)") {

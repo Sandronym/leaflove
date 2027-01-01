@@ -37,17 +37,25 @@ fun plantStatusInfo(
         days == 1L -> PlantStatusInfo(
             daysUntilWatering = 1,
             isThirsty = false,
-            homeLabel = "Zufrieden · Morgen",
+            homeLabel = wateringCountdownLabel(1),
             planLabel = "Fällig in 1 Tag",
         )
         else -> PlantStatusInfo(
             daysUntilWatering = days,
             isThirsty = false,
-            homeLabel = "Zufrieden · Noch $days Tage",
+            homeLabel = wateringCountdownLabel(days),
             planLabel = "Fällig in $days Tagen",
         )
     }
 }
+
+/** Unified countdown wording for non-thirsty plants ("💧 Gießen in x Tagen"). */
+fun wateringCountdownLabel(daysUntilWatering: Long): String =
+    if (daysUntilWatering == 1L) {
+        "💧 Gießen in 1 Tag"
+    } else {
+        "💧 Gießen in ${daysUntilWatering.coerceAtLeast(1L)} Tagen"
+    }
 
 fun wateringWeek(today: LocalDate): List<LocalDate> {
     val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

@@ -3,6 +3,7 @@ package com.leaflover.app.data
 import android.content.Context
 import com.leaflover.app.domain.PLANT_PERSONAS
 import com.leaflover.app.domain.PlantPersona
+import com.leaflover.app.domain.sanitizePersonaLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +62,7 @@ data class BackroomConfig(
     val personas: List<PlantPersona> = PLANT_PERSONAS,
     val hideApiKeyInUserSettings: Boolean = false,
     val showHausmeisterButton: Boolean = true,
+    val showDocTab: Boolean = true,
     val adminCredentialHash: String = BackroomAuth.DEFAULT_CREDENTIAL_HASH,
 ) {
     fun isCapabilityEnabled(systemKey: String, forPlantChat: Boolean? = null): Boolean {
@@ -95,7 +97,7 @@ fun defaultUnifiedRules(): List<AiLearnedSkill> = listOf(
     AiLearnedSkill(
         id = 3L,
         title = "Produktempfehlungen zeigen",
-        target = AiSkillTarget.DOC,
+        target = AiSkillTarget.BOTH,
         instruction = "Darf passende Market-Kategorien und Artikel direkt unter Diagnosen und Pflegefragen empfehlen.",
         enabled = true,
         systemKey = AiRuleKeys.PRODUCT_RECOMMENDATIONS,
@@ -103,7 +105,7 @@ fun defaultUnifiedRules(): List<AiLearnedSkill> = listOf(
     AiLearnedSkill(
         id = 4L,
         title = "Foto-Diagnose & Health-Cards",
-        target = AiSkillTarget.DOC,
+        target = AiSkillTarget.BOTH,
         instruction = "Darf strukturierte Diagnose-Karten bei Symptomen, Schädlingen und Pflanzenfotos erzeugen (stets mit KI-Hinweis ohne Gewähr).",
         enabled = true,
         systemKey = AiRuleKeys.PHOTO_DIAGNOSIS,
@@ -281,7 +283,7 @@ class BackroomStore(context: Context) {
     }
 
     suspend fun upsertPersona(persona: PlantPersona): PlantPersona? {
-        val cleanLabel = persona.label.trim()
+        val cleanLabel = sanitizePersonaLabel(persona.label, fallback = "")
         val cleanStyle = persona.promptStyle.trim()
         if (cleanLabel.isEmpty() || cleanStyle.isEmpty()) return null
         val key = persona.key.trim().ifBlank {
@@ -289,7 +291,7 @@ class BackroomStore(context: Context) {
         }
         val normalized = persona.copy(
             key = key,
-            label = cleanLabel.take(42),
+            label = cleanLabel,
             promptStyle = cleanStyle.take(700),
             speechTraits = persona.speechTraits.trim().take(360),
             exampleLines = persona.exampleLines.map { it.trim() }.filter { it.isNotEmpty() }.take(8),
@@ -406,6 +408,7 @@ fun encodeBackroomConfig(config: BackroomConfig): String {
         .put("personas", personasArray)
         .put("hide_api_key_in_user_settings", config.hideApiKeyInUserSettings)
         .put("show_hausmeister_button", config.showHausmeisterButton)
+        .put("show_doc_tab", config.showDocTab)
         .put("admin_credential_hash", config.adminCredentialHash)
         .toString()
 }
@@ -438,8 +441,20 @@ fun decodeBackroomConfig(json: String?): BackroomConfig {
             }
         }
 
+        // Earlier builds only allowed diagnosis/product recommendations in PlantDoc.
+        // Plant chats now cover those capabilities too, so migrate existing rules to BOTH.
+        val normalizedSkills = rawSkills.map { skill ->
+            val plantSharedRule = skill.systemKey == AiRuleKeys.PRODUCT_RECOMMENDATIONS ||
+                skill.systemKey == AiRuleKeys.PHOTO_DIAGNOSIS
+            if (skill.target == AiSkillTarget.DOC && plantSharedRule) {
+                skill.copy(target = AiSkillTarget.BOTH)
+            } else {
+                skill
+            }
+        }
+
         val finalSkills = if (isUnified) {
-            rawSkills
+            normalizedSkills
         } else {
             // Migrate legacy v1.10.0 capabilities + skills into unified rules list.
             val capsObj = root.optJSONObject("capabilities")
@@ -457,7 +472,7 @@ fun decodeBackroomConfig(json: String?): BackroomConfig {
                 rule.copy(enabled = enabled)
             }
             var nextId = (defaults.maxOfOrNull { it.id } ?: 0L) + 1L
-            val migratedCustom = rawSkills.map { it.copy(id = nextId++) }
+            val migratedCustom = normalizedSkills.map { it.copy(id = nextId++) }
             defaults + migratedCustom
         }
 
@@ -467,7 +482,8 @@ fun decodeBackroomConfig(json: String?): BackroomConfig {
                 for (i in 0 until personasArray.length()) {
                     val obj = personasArray.optJSONObject(i) ?: continue
                     val key = obj.optString("key").trim()
-                    val label = obj.optString("label").trim()
+                    val rawLabel = obj.optString("label").trim()
+                    val label = sanitizePersonaLabel(rawLabel, fallback = "")
                     val style = obj.optString("prompt_style").trim()
                     if (key.isEmpty() || label.isEmpty() || style.isEmpty()) continue
                     val exArr = obj.optJSONArray("example_lines")
@@ -500,6 +516,7 @@ fun decodeBackroomConfig(json: String?): BackroomConfig {
             personas = decodedPersonas.ifEmpty { PLANT_PERSONAS },
             hideApiKeyInUserSettings = root.optBoolean("hide_api_key_in_user_settings", false),
             showHausmeisterButton = root.optBoolean("show_hausmeister_button", true),
+            showDocTab = root.optBoolean("show_doc_tab", true),
             adminCredentialHash = root.optString("admin_credential_hash").trim()
                 .ifBlank { BackroomAuth.DEFAULT_CREDENTIAL_HASH },
         )
@@ -566,10 +583,10 @@ fun buildBackroomPromptAddendum(
     if (!config.isCapabilityEnabled(AiRuleKeys.CREATE_PLANTS, forPlantChat)) {
         directives += "FÄHIGKEIT DEAKTIVIERT: Erstelle KEINE Einträge in \"create_plants\" (immer []). Wenn der Nutzer darum bittet, erkläre freundlich dass du dafür aktuell nicht freigeschaltet bist und setze \"out_of_scope\": true."
     }
-    if (!forPlantChat && !config.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS, false)) {
+    if (!config.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS, forPlantChat)) {
         directives += "FÄHIGKEIT DEAKTIVIERT: Setze \"product_category\" immer auf null (keine Produktempfehlungen)."
     }
-    if (!forPlantChat && !config.isCapabilityEnabled(AiRuleKeys.PHOTO_DIAGNOSIS, false)) {
+    if (!config.isCapabilityEnabled(AiRuleKeys.PHOTO_DIAGNOSIS, forPlantChat)) {
         directives += "FÄHIGKEIT DEAKTIVIERT: Setze \"health_card\" immer auf null."
     }
     activeRules.forEach { rule ->

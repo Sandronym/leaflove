@@ -3,6 +3,48 @@ package com.leaflover.app.domain
 import com.leaflover.app.data.PlantEntity
 import java.util.Locale
 
+const val PERSONA_LABEL_MAX_WORDS = 3
+const val PERSONA_LABEL_MAX_CHARS = 35
+
+private val PERSONA_WHITESPACE_REGEX = Regex("\\s+")
+
+/** Normalizes a persona label to at most 3 words and 35 characters. */
+fun sanitizePersonaLabel(raw: String, fallback: String = "Skript-Persona"): String {
+    val words = raw.trim().split(PERSONA_WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        .take(PERSONA_LABEL_MAX_WORDS)
+    val joined = words.joinToString(" ").take(PERSONA_LABEL_MAX_CHARS).trim()
+    if (joined.isNotEmpty()) return joined
+    val cleanFallback = fallback.trim().split(PERSONA_WHITESPACE_REGEX)
+        .filter { it.isNotEmpty() }
+        .take(PERSONA_LABEL_MAX_WORDS)
+        .joinToString(" ")
+        .take(PERSONA_LABEL_MAX_CHARS)
+        .trim()
+    return cleanFallback
+}
+
+/** True when [raw] is non-empty, at most 3 words and at most 35 characters. */
+fun isValidPersonaLabel(raw: String): Boolean {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty() || trimmed.length > PERSONA_LABEL_MAX_CHARS) return false
+    if (trimmed.any { it == '\n' || it == '\r' || it == '\t' }) return false
+    val words = trimmed.split(PERSONA_WHITESPACE_REGEX).filter { it.isNotEmpty() }
+    return words.size in 1..PERSONA_LABEL_MAX_WORDS
+}
+
+/** Limits live text-field input to the allowed persona label budget while preserving a trailing space. */
+fun limitPersonaLabelInput(raw: String): String {
+    val singleLine = raw.replace('\n', ' ').replace('\r', ' ')
+    val words = singleLine.split(PERSONA_WHITESPACE_REGEX).filter { it.isNotEmpty() }
+    val limited = words.take(PERSONA_LABEL_MAX_WORDS).joinToString(" ")
+    val budget = minOf(PERSONA_LABEL_MAX_CHARS, limited.length + if (words.size < PERSONA_LABEL_MAX_WORDS) 1 else 0)
+    return if (singleLine.isNotEmpty() && singleLine.last().isWhitespace() && words.isNotEmpty()) {
+        "$limited ".take(budget)
+    } else {
+        limited.take(PERSONA_LABEL_MAX_CHARS)
+    }
+}
+
 data class PlantPersona(
     val key: String,
     val label: String,

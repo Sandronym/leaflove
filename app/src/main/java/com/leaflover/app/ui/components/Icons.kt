@@ -1,5 +1,7 @@
 package com.leaflover.app.ui.components
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -36,34 +38,8 @@ val StethoscopeIcon: ImageVector by lazy {
 }
 
 /**
- * Crisp, immediately recognizable water drop icon with subtle inner highlight
- * (replaces the thin watering-can glyph that was hard to read at small sizes).
+ * Water action glyph shared by floating detail buttons, planner overlays and
+ * watering controls. Uses the same Material Outlined family as the other
+ * floating-button icons so stroke weight and silhouette match exactly.
  */
-val WateringCanIcon: ImageVector by lazy {
-    val builder = ImageVector.Builder(
-        name = "WaterDropIcon",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    )
-    // Bold clean droplet outline
-    builder.addPath(
-        pathData = addPathNodes("M12 2.6C12 2.6 5.4 10.1 5.4 14.8a6.6 6.6 0 0 0 13.2 0C18.6 10.1 12 2.6 12 2.6Z"),
-        fill = SolidColor(Color.Black),
-        fillAlpha = 0.22f,
-        stroke = SolidColor(Color.Black),
-        strokeLineWidth = 2.1f,
-        strokeLineCap = StrokeCap.Round,
-        strokeLineJoin = StrokeJoin.Round,
-    )
-    // Crisp specular shine arc inside droplet
-    builder.addPath(
-        pathData = addPathNodes("M9.2 14.6a2.9 2.9 0 0 0 2.6 2.9"),
-        stroke = SolidColor(Color.Black),
-        strokeLineWidth = 1.9f,
-        strokeLineCap = StrokeCap.Round,
-        strokeLineJoin = StrokeJoin.Round,
-    )
-    builder.build()
-}
+val WateringCanIcon: ImageVector by lazy { Icons.Outlined.WaterDrop }

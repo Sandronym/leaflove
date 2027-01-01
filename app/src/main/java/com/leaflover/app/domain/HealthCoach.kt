@@ -111,8 +111,9 @@ private val PLANT_FERTILIZER_WORDS = listOf("düng", "dueng", "nährstoff", "nae
 private val PLANT_THANKS_WORDS = listOf("danke", "top", "super", "cool", "nice", "perfekt")
 
 /**
- * First-person reply of the selected plant in normal Chat mode. PlantDoc AI
- * (health diagnosis, product CTA) stays in the separate PlantDoc mode.
+ * First-person reply of the selected plant in normal Chat mode. Plants can now diagnose
+ * and recommend products themselves (with the same health-card contract and AI disclaimer),
+ * so the plant chat fully compensates when the separate PlantDoc tab is hidden.
  */
 fun plantChatReplyFor(
     input: String,
@@ -124,7 +125,7 @@ fun plantChatReplyFor(
     val species = context?.scientificName?.takeIf { it.isNotBlank() } ?: "Zimmerpflanze"
     val healthRelevant = isHealthRelevant(input)
 
-    val text = when {
+    val directText: String? = when {
         normalized.isEmpty() ->
             "Hallo! 🌿 Ich bin $name, deine $species. Was möchtest du wissen?"
         seasonalReminder != null ->
@@ -134,7 +135,7 @@ fun plantChatReplyFor(
                 "Alles klar! Ich erinnere dich ${seasonalReminder.seasonLabel} (${seasonalReminder.formattedDue} Uhr) an: ${seasonalReminder.note}. 🌿"
             }
         normalized.containsAny(PLANT_IDENTITY_WORDS) ->
-            "Sorry! 😅 Ich bin $name, deine $species – nicht PlantDoc. PlantDoc AI ist der Gesundheitsmodus oben; hier im Chat rede ich als Pflanze mit dir."
+            "Sorry! 😅 Ich bin $name, deine $species – nicht PlantDoc. Ich rede hier als Pflanze mit dir, kann dir aber genauso bei Gesundheitsfragen und Pflegetipps helfen."
         normalized.containsAny(PLANT_GREETING_WORDS) ->
             "Hey! 🌿 Schön, dass du vorbeischaust – ich bin $name, deine $species. Mir geht's gut, danke der Nachfrage!"
         normalized.containsAny(PLANT_THIRST_WORDS) && context != null ->
@@ -151,14 +152,28 @@ fun plantChatReplyFor(
             "Dünger brauche ich in der Wachstumsphase etwa alle ${context.fertilizeDays} Tage – im Winter deutlich weniger."
         normalized.containsAny(PLANT_THANKS_WORDS) ->
             "Sehr gerne! 🌱 Ich melde mich, wenn ich Durst habe."
-        healthRelevant ->
-            "Oh je, mir geht es gerade nicht so gut. 🥺 Wechsle oben zu „PlantDoc AI“ – dort bekommst du eine Einschätzung ohne Gewähr und passende Pflegetipps."
+        else -> null
+    }
+    if (directText != null) {
+        return PlantDocReply(
+            sender = MessageSender.PLANT,
+            kind = MessageKind.TEXT,
+            text = directText,
+            healthRelevant = healthRelevant,
+            priority = hiddenPriorityFor(input, healthRelevant),
+        )
+    }
+
+    if (healthRelevant) {
+        return plantDocReplyFor(input, context).copy(sender = MessageSender.PLANT)
+    }
+
+    val text = when {
         normalized.containsAny(listOf("wie oft", "pflege", "tipp")) && context != null ->
             "Für mich gilt: alle ${context.waterIntervalDays} Tage ${context.waterAmountMl} ml, Standort ${context.light.lowercase()} und Substrat ${context.substrate}. 🌿"
         else ->
             "Ich bin $name, deine $species. 🌿 Frag mich gern, wie es mir geht, ob ich Durst habe oder was ich für Licht mag – oder erzähl mir einfach was."
     }
-
     return PlantDocReply(
         sender = MessageSender.PLANT,
         kind = MessageKind.TEXT,
@@ -247,7 +262,7 @@ fun apiPlantDocReplyFor(
     )
 }
 
-/** Converts a structured Gemini PlantDoc response into a message or health card. */
+/** Converts a structured Gemini PlantDoc/plant-chat response into a message or health card. */
 fun geminiPlantDocReplyFor(
     input: String,
     replyText: String,
@@ -256,7 +271,23 @@ fun geminiPlantDocReplyFor(
     treatmentTip: String?,
     productCategory: String?,
     hasPhoto: Boolean = false,
+    sender: String = MessageSender.PLANTDOC,
+    allowHealthCard: Boolean = true,
 ): PlantDocReply {
+    val defaultTitle = if (sender == MessageSender.PLANT) {
+        "Pflanzen-Einschätzung"
+    } else {
+        "PlantDoc AI Einschätzung"
+    }
+    if (!allowHealthCard) {
+        return PlantDocReply(
+            sender = sender,
+            kind = MessageKind.TEXT,
+            text = replyText.trim(),
+            healthRelevant = false,
+            priority = HiddenPriority.NORMAL,
+        )
+    }
     if (!diagnosisTitle.isNullOrBlank() && !diagnosisBody.isNullOrBlank()) {
         val summary = buildString {
             append(diagnosisTitle)
@@ -265,6 +296,7 @@ fun geminiPlantDocReplyFor(
             if (!treatmentTip.isNullOrBlank()) append(" Tipp: $treatmentTip")
         }
         return PlantDocReply(
+            sender = sender,
             kind = MessageKind.HEALTH_CARD,
             text = replyText.trim().ifBlank { summary },
             healthRelevant = true,
@@ -280,6 +312,7 @@ fun geminiPlantDocReplyFor(
     val text = replyText.trim()
     if (!healthRelevant) {
         return PlantDocReply(
+            sender = sender,
             kind = MessageKind.TEXT,
             text = text,
             healthRelevant = false,
@@ -287,11 +320,12 @@ fun geminiPlantDocReplyFor(
         )
     }
     return PlantDocReply(
+        sender = sender,
         kind = MessageKind.HEALTH_CARD,
         text = text,
         healthRelevant = true,
         priority = hiddenPriorityFor(input, healthRelevant = true),
-        diagnosisTitle = "PlantDoc AI Einschätzung",
+        diagnosisTitle = defaultTitle,
         diagnosisBody = text,
         treatmentTip = null,
         productKey = productCategory?.takeIf { it.isNotBlank() },

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 @Immutable
 data class LeafLoverPalette(
@@ -286,6 +287,9 @@ val ChatUserBubble: Color get() = ActivePalette.chatUserBubble
 val ChatPlantBubble: Color get() = ActivePalette.chatPlantBubble
 val Danger: Color get() = ActivePalette.danger
 val DangerBg: Color get() = ActivePalette.dangerBg
+
+/** Slightly lighter green than the header for the unobtrusive settings gear. */
+fun settingsGearTint(header: Color, leafGreen: Color): Color = lerp(header, leafGreen, 0.55f)
 
 /** Dedicated industrial service-room palette for the Backroom console. */
 object IndustrialColors {

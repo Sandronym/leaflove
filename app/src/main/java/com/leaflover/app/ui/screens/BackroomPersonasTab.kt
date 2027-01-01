@@ -49,9 +49,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.data.slugifyKey
+import com.leaflover.app.domain.PERSONA_LABEL_MAX_CHARS
+import com.leaflover.app.domain.PERSONA_LABEL_MAX_WORDS
 import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.ScriptDistiller
+import com.leaflover.app.domain.isValidPersonaLabel
+import com.leaflover.app.domain.limitPersonaLabelInput
 import com.leaflover.app.domain.personaForPlant
+import com.leaflover.app.domain.sanitizePersonaLabel
 import com.leaflover.app.ui.theme.IndustrialColors
 import kotlinx.coroutines.launch
 
@@ -202,8 +207,8 @@ internal fun BackroomPersonasTab(
                 )
                 IndustrialTextField(
                     value = desiredName,
-                    onValueChange = { desiredName = it },
-                    label = "PERSONA-NAME (OPT.)",
+                    onValueChange = { desiredName = limitPersonaLabelInput(it) },
+                    label = "PERSONA-NAME (OPT. · MAX. $PERSONA_LABEL_MAX_WORDS WÖRTER)",
                     placeholder = "z. B. Sumpf-Meister",
                     modifier = Modifier.weight(1f),
                 )
@@ -438,9 +443,21 @@ private fun PersonaEditorDialog(
     ) {
         IndustrialTextField(
             value = label,
-            onValueChange = { label = it },
+            onValueChange = { label = limitPersonaLabelInput(it) },
             label = "NAME DER PERSÖNLICHKEIT",
             placeholder = "z. B. Weiser Sumpf-Meister",
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (label.isBlank() || isValidPersonaLabel(label)) {
+                "Max. $PERSONA_LABEL_MAX_WORDS Wörter · max. $PERSONA_LABEL_MAX_CHARS Zeichen"
+            } else {
+                "Name darf maximal $PERSONA_LABEL_MAX_WORDS Wörter und $PERSONA_LABEL_MAX_CHARS Zeichen haben."
+            },
+            color = if (label.isBlank() || isValidPersonaLabel(label)) IndustrialColors.TextMuted else IndustrialColors.AlertRed,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
         )
         Spacer(Modifier.height(8.dp))
         IndustrialTextField(
@@ -479,9 +496,9 @@ private fun PersonaEditorDialog(
             IndustrialButton(
                 text = "SPEICHERN",
                 onClick = {
-                    val cleanLabel = label.trim()
+                    val cleanLabel = sanitizePersonaLabel(label, fallback = "")
                     val cleanStyle = promptStyle.trim()
-                    if (cleanLabel.isNotEmpty() && cleanStyle.isNotEmpty()) {
+                    if (cleanLabel.isNotEmpty() && cleanStyle.isNotEmpty() && isValidPersonaLabel(cleanLabel)) {
                         val key = initial?.key?.takeIf { it.isNotBlank() }
                             ?: slugifyKey(cleanLabel).ifBlank { "persona_${System.currentTimeMillis() % 100000}" }
                         val lines = examplesText.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -499,7 +516,7 @@ private fun PersonaEditorDialog(
                     }
                 },
                 primary = true,
-                enabled = label.isNotBlank() && promptStyle.isNotBlank(),
+                enabled = isValidPersonaLabel(label) && promptStyle.isNotBlank(),
                 modifier = Modifier.weight(1f),
             )
         }

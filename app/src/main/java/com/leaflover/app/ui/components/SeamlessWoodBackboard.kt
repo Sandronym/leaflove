@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.dp
+import com.leaflover.app.ui.theme.ForestBg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -27,6 +29,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private const val TWO_PI = (2.0 * PI).toFloat()
+
+/** Height of the fast fade from the wooden shelf's bottom edge into the screen background. */
+const val WOOD_BOTTOM_FADE_DP = 10f
 
 /**
  * Wraps an unbounded pager page-position [scrollPages] into a seamless periodic offset in
@@ -166,13 +171,13 @@ fun SeamlessWoodBackboard(
             drawRect(color = fallbackColor)
         }
 
-        // Subtle overhead gallery spotlight & crisp bottom wooden shelf bevel shadow
+        // Subtle overhead gallery spotlight (kept neutral at the bottom so the fast fade stays clean).
         drawRect(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
                     0.0f to Color.White.copy(alpha = 0.09f),
                     0.68f to Color.Transparent,
-                    1.0f to Color.Black.copy(alpha = 0.24f),
+                    1.0f to Color.Transparent,
                 ),
                 center = Offset(w * 0.5f, h * 0.26f),
                 radius = w * 0.88f,
@@ -184,19 +189,24 @@ fun SeamlessWoodBackboard(
                 colorStops = arrayOf(
                     0.0f to Color.Black.copy(alpha = 0.14f),
                     0.08f to Color.Transparent,
-                    0.82f to Color.Transparent,
-                    0.96f to Color.Black.copy(alpha = 0.34f),
-                    1.0f to Color.Black.copy(alpha = 0.54f),
+                    1.0f to Color.Transparent,
                 ),
             ),
             size = Size(w, h),
         )
-        drawLine(
-            color = Color.White.copy(alpha = 0.18f),
-            start = Offset(0f, h - 2.2f),
-            end = Offset(w, h - 2.2f),
-            strokeWidth = 1.2f,
-        )
+        // Rapid 10dp fade from the wooden bottom edge into the screen background.
+        val fadePx = WOOD_BOTTOM_FADE_DP.dp.toPx().coerceIn(0f, h)
+        if (fadePx > 0f) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, ForestBg),
+                    startY = h - fadePx,
+                    endY = h,
+                ),
+                topLeft = Offset(0f, h - fadePx),
+                size = Size(w, fadePx),
+            )
+        }
     }
 }
 

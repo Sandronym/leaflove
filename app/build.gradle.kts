@@ -18,8 +18,8 @@ android {
         applicationId = "com.leavelover.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "1.21.0"
+        versionCode = 28
+        versionName = "1.22.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

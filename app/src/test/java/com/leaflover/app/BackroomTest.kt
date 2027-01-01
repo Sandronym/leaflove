@@ -55,6 +55,8 @@ class BackroomTest {
     fun backroomConfigRoundTripsUnifiedRulesAndMigratesLegacyJson() {
         assertFalse(BackroomConfig().hideApiKeyInUserSettings)
         assertFalse(decodeBackroomConfig("{}").hideApiKeyInUserSettings)
+        assertTrue(BackroomConfig().showDocTab)
+        assertTrue(decodeBackroomConfig("{}").showDocTab)
         assertTrue(BackroomConfig().skills.isNotEmpty())
 
         val original = BackroomConfig(
@@ -65,11 +67,13 @@ class BackroomTest {
             ),
             hideApiKeyInUserSettings = true,
             showHausmeisterButton = false,
+            showDocTab = false,
             adminCredentialHash = BackroomAuth.hashCredentials("admin", "custom42"),
         )
         val encoded = encodeBackroomConfig(original)
         val decoded = decodeBackroomConfig(encoded)
         assertEquals(original, decoded)
+        assertFalse(decoded.showDocTab)
         assertFalse(decoded.isCapabilityEnabled(AiRuleKeys.CREATE_REMINDERS))
 
         // Legacy v1.10.0 migration test
@@ -124,6 +128,35 @@ class BackroomTest {
         assertTrue(plantPrompt.contains("Beide-Regel"))
         assertFalse(plantPrompt.contains("Doc-Regel"))
         assertTrue(plantPrompt.contains("Ich-Perspektive"))
+        // Disabled product/reminder capabilities now apply to plant chat too.
+        assertTrue(plantPrompt.contains("KEINE Einträge in \"reminders\""))
+        assertTrue(plantPrompt.contains("Setze \"product_category\" immer auf null"))
+    }
+
+    @Test
+    fun sharedDiagnosisAndProductRulesDefaultToBothAndMigrateFromDoc() {
+        val defaults = defaultUnifiedRules().associateBy { it.systemKey }
+        assertEquals(AiSkillTarget.BOTH, defaults[AiRuleKeys.PRODUCT_RECOMMENDATIONS]?.target)
+        assertEquals(AiSkillTarget.BOTH, defaults[AiRuleKeys.PHOTO_DIAGNOSIS]?.target)
+        assertTrue(defaultUnifiedRules().filter { it.systemKey in setOf(AiRuleKeys.PRODUCT_RECOMMENDATIONS, AiRuleKeys.PHOTO_DIAGNOSIS) }.all { it.target == AiSkillTarget.BOTH })
+
+        // Older v1.21 configs targeted diagnosis/product recommendations at DOC only.
+        val legacy = """
+            {
+              "unified_rules_v2": true,
+              "skills": [
+                {"id": 3, "title": "Produktempfehlungen", "target": "doc", "instruction": "Produkte zeigen.", "enabled": true, "system_key": "product_recommendations"},
+                {"id": 4, "title": "Foto-Diagnose", "target": "doc", "instruction": "Health-Card zeigen.", "enabled": true, "system_key": "photo_diagnosis"},
+                {"id": 9, "title": "Nur Doc", "target": "doc", "instruction": "Bleibt Doc.", "enabled": true}
+              ]
+            }
+        """.trimIndent()
+        val migrated = decodeBackroomConfig(legacy)
+        assertEquals(AiSkillTarget.BOTH, migrated.skills.first { it.systemKey == AiRuleKeys.PRODUCT_RECOMMENDATIONS }.target)
+        assertEquals(AiSkillTarget.BOTH, migrated.skills.first { it.systemKey == AiRuleKeys.PHOTO_DIAGNOSIS }.target)
+        assertEquals(AiSkillTarget.DOC, migrated.skills.first { it.title == "Nur Doc" }.target)
+        assertTrue(migrated.isCapabilityEnabled(AiRuleKeys.PRODUCT_RECOMMENDATIONS, forPlantChat = true))
+        assertTrue(migrated.isCapabilityEnabled(AiRuleKeys.PHOTO_DIAGNOSIS, forPlantChat = true))
     }
 
     @Test

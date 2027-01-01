@@ -59,6 +59,7 @@ import com.leaflover.app.data.PlantEntity
 import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.plantStatusInfo
 import com.leaflover.app.domain.speciesLabel
+import com.leaflover.app.domain.wateringCountdownLabel
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.CreamMuted
 import com.leaflover.app.ui.theme.GlassIntensity
@@ -73,11 +74,13 @@ import kotlin.math.roundToInt
 
 /**
  * The 4 authentic Polaroid masking/washi-tape arrangements from the LeafLover Polaroid design.
- * Every arrangement pins the photo with at least TWO strips of tape:
- * 1. Opposite corners (top-left + bottom-right) plain masking tape
- * 2. Opposite corners (top-right botanical + bottom-left) washi tape
- * 3. Top-center + bottom-center horizontal tape
- * 4. Dual top-corner masking tape
+ * Every arrangement uses 2–3 short strips that pin the top/side edges, leave the chin
+ * caption & emoji completely free, and keep at least one third of every strip's area
+ * outside the paper so it visibly sticks to the wood/background:
+ * 1. Top-left corner + right side radial strip
+ * 2. Top-right botanical corner + left side radial strip
+ * 3. Top-center transverse strip + both side radial strips
+ * 4. Dual top corners + left side radial strip
  */
 enum class PolaroidTapeLayout {
     TOP_LEFT,
@@ -117,6 +120,132 @@ data class PolaroidTapeStrip(
     val patterned: Boolean,
     val endSeed: Float,
 )
+
+const val POLAROID_ASPECT_HEIGHT_PER_WIDTH = 1.177f
+const val POLAROID_TAPE_LENGTH_BASE = 0.43f
+const val POLAROID_TAPE_THICKNESS_BASE = 0.112f
+const val POLAROID_CAPTION_LEFT = 0.04f
+const val POLAROID_CAPTION_RIGHT = 0.96f
+const val POLAROID_CAPTION_TOP = 0.975f
+const val POLAROID_CAPTION_BOTTOM = 1.135f
+
+/** Outward Polaroid halo: dark, and reduced to 60% of its former reach with zero alpha at the end. */
+const val POLAROID_HALO_DISTANCE_SCALE = 0.60f
+const val POLAROID_HALO_LAYER_COUNT = 3
+val PolaroidHaloColor = Color(0xFF120D09)
+
+fun polaroidHaloExtentPx(shadowElevationPx: Float): Float =
+    (shadowElevationPx * 0.55f * POLAROID_HALO_LAYER_COUNT * 0.42f * POLAROID_HALO_DISTANCE_SCALE)
+        .coerceAtLeast(0f)
+
+fun polaroidHaloLayerAlpha(layer: Int, baseAlpha: Float = 0.22f): Float =
+    if (layer >= POLAROID_HALO_LAYER_COUNT) {
+        0f
+    } else {
+        baseAlpha * (POLAROID_HALO_LAYER_COUNT - layer) / POLAROID_HALO_LAYER_COUNT
+    }
+
+/** Corner of a tape strip in paper-width units (x: 0..1, y: 0..1.177). */
+data class PolaroidTapeCorner(val x: Float, val y: Float)
+
+/** Rotated corners of [strip] in paper-width units for geometry checks & tests. */
+fun polaroidTapeStripCorners(strip: PolaroidTapeStrip): List<PolaroidTapeCorner> {
+    val cx = strip.centerXFrac
+    val cy = strip.centerYFrac * POLAROID_ASPECT_HEIGHT_PER_WIDTH
+    val halfLength = POLAROID_TAPE_LENGTH_BASE * strip.lengthScale / 2f
+    val halfThickness = POLAROID_TAPE_THICKNESS_BASE * strip.thicknessScale / 2f
+    val radians = strip.angleDeg * (Math.PI / 180.0)
+    val cosA = kotlin.math.cos(radians).toFloat()
+    val sinA = kotlin.math.sin(radians).toFloat()
+    return listOf(
+        -halfLength to -halfThickness,
+        halfLength to -halfThickness,
+        halfLength to halfThickness,
+        -halfLength to halfThickness,
+    ).map { (lx, ly) ->
+        PolaroidTapeCorner(
+            x = cx + lx * cosA - ly * sinA,
+            y = cy + lx * sinA + ly * cosA,
+        )
+    }
+}
+
+private fun polygonSignedDoubleArea(points: List<PolaroidTapeCorner>): Float {
+    if (points.size < 3) return 0f
+    var sum = 0f
+    for (i in points.indices) {
+        val a = points[i]
+        val b = points[(i + 1) % points.size]
+        sum += a.x * b.y - b.x * a.y
+    }
+    return sum
+}
+
+private fun polygonArea(points: List<PolaroidTapeCorner>): Float =
+    kotlin.math.abs(polygonSignedDoubleArea(points)) / 2f
+
+private fun clipPolygonHalfPlane(
+    points: List<PolaroidTapeCorner>,
+    distance: (PolaroidTapeCorner) -> Float,
+    keepPositive: Boolean,
+): List<PolaroidTapeCorner> {
+    if (points.isEmpty()) return emptyList()
+    val out = ArrayList<PolaroidTapeCorner>(points.size + 2)
+    for (i in points.indices) {
+        val a = points[i]
+        val b = points[(i + 1) % points.size]
+        val da = distance(a)
+        val db = distance(b)
+        val inA = if (keepPositive) da >= 0f else da <= 0f
+        val inB = if (keepPositive) db >= 0f else db <= 0f
+        if (inA) out.add(a)
+        if (inA != inB) {
+            val denom = da - db
+            val t = if (kotlin.math.abs(denom) > 1e-6f) da / denom else 0f
+            out.add(PolaroidTapeCorner(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+        }
+    }
+    return out
+}
+
+private fun clipPolygonToRect(
+    points: List<PolaroidTapeCorner>,
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+): List<PolaroidTapeCorner> {
+    var current = points
+    current = clipPolygonHalfPlane(current, { it.x - left }, keepPositive = true)
+    current = clipPolygonHalfPlane(current, { it.x - right }, keepPositive = false)
+    current = clipPolygonHalfPlane(current, { it.y - top }, keepPositive = true)
+    current = clipPolygonHalfPlane(current, { it.y - bottom }, keepPositive = false)
+    return current
+}
+
+/** Fraction of the tape strip's area lying outside the Polaroid paper rectangle. */
+fun polaroidTapeOutsidePaperFraction(strip: PolaroidTapeStrip): Float {
+    val corners = polaroidTapeStripCorners(strip)
+    val totalArea = polygonArea(corners)
+    if (totalArea <= 1e-6f) return 0f
+    val inside = polygonArea(
+        clipPolygonToRect(corners, 0f, 0f, 1f, POLAROID_ASPECT_HEIGHT_PER_WIDTH),
+    )
+    return ((totalArea - inside) / totalArea).coerceIn(0f, 1f)
+}
+
+/** True when the tape strip overlaps the protected caption/emoji area on the Polaroid chin. */
+fun polaroidTapeOverlapsCaption(strip: PolaroidTapeStrip): Boolean {
+    val corners = polaroidTapeStripCorners(strip)
+    val overlap = clipPolygonToRect(
+        corners,
+        POLAROID_CAPTION_LEFT,
+        POLAROID_CAPTION_TOP,
+        POLAROID_CAPTION_RIGHT,
+        POLAROID_CAPTION_BOTTOM,
+    )
+    return polygonArea(overlap) > 1e-6f
+}
 
 /**
  * Proportional geometry for a Polaroid of any [paperWidthDp] — guarantees crisp scaling
@@ -223,8 +352,10 @@ fun polaroidStyleFor(seed: Long): PolaroidStyle {
 }
 
 /**
- * Returns the two (or more) washi/masking tape strips for [style].
- * Positions/sizes wobble slightly per plant, and every polaroid always has >= 2 strips.
+ * Returns the two or three washi/masking tape strips for [style].
+ * Strips are delicate, sit near the top/side edges, never cover the chin caption/emoji,
+ * and radial strips pointing lengthwise toward the center are clearly shorter than
+ * transverse corner strips. Every Polaroid always has >= 2 strips with distinct torn ends.
  */
 fun polaroidTapeStrips(style: PolaroidStyle): List<PolaroidTapeStrip> {
     val jx = style.tapeJitterX * 0.026f
@@ -233,89 +364,90 @@ fun polaroidTapeStrips(style: PolaroidStyle): List<PolaroidTapeStrip> {
     val j = style.tapeAngleJitter
     val s1 = style.tapeEndSeed
     val s2 = (style.tapeEndSeed + 0.37f) % 1f
+    val s3 = (style.tapeEndSeed + 0.71f) % 1f
+
+    fun makeStrip(
+        cx: Float,
+        cy: Float,
+        lengthScale: Float,
+        thicknessScale: Float,
+        angle: Float,
+        patterned: Boolean,
+        endSeed: Float,
+    ): PolaroidTapeStrip = PolaroidTapeStrip(
+        centerXFrac = cx.coerceIn(0.02f, 0.98f),
+        centerYFrac = cy.coerceIn(0f, 1f),
+        lengthScale = lengthScale.coerceIn(0.6f, 1.2f),
+        thicknessScale = thicknessScale,
+        angleDeg = angle.coerceIn(-50f, 50f),
+        patterned = patterned,
+        endSeed = endSeed,
+    )
+
+    fun sideStrip(cx: Float, cy: Float, angle: Float, endSeed: Float): PolaroidTapeStrip =
+        makeStrip(cx, cy, lengthScale = 0.62f, thicknessScale = 0.68f, angle = angle, patterned = false, endSeed = endSeed)
+
     return when (style.tapeLayout) {
         PolaroidTapeLayout.TOP_LEFT -> listOf(
-            PolaroidTapeStrip(
-                centerXFrac = 0.11f + jx,
-                centerYFrac = 0.047f + jy,
-                lengthScale = 0.92f * len,
-                thicknessScale = 0.95f,
-                angleDeg = -40f + j,
+            makeStrip(
+                cx = 0.035f + jx * 0.2f,
+                cy = 0.035f + jy * 0.2f,
+                lengthScale = 0.94f * len,
+                thicknessScale = 0.72f,
+                angle = -38f + j * 0.7f,
                 patterned = false,
                 endSeed = s1,
             ),
-            PolaroidTapeStrip(
-                centerXFrac = 0.89f - jx * 0.7f,
-                centerYFrac = 0.953f - jy,
-                lengthScale = 0.82f * len,
-                thicknessScale = 0.88f,
-                angleDeg = 37f - j * 0.55f,
-                patterned = false,
-                endSeed = s2,
-            ),
+            sideStrip(cx = 0.98f + jx * 0.2f, cy = 0.70f - jy * 0.2f, angle = -4f - j * 0.3f, endSeed = s2),
         )
 
         PolaroidTapeLayout.TOP_RIGHT_BOTANICAL -> listOf(
-            PolaroidTapeStrip(
-                centerXFrac = 0.89f - jx,
-                centerYFrac = 0.047f + jy,
-                lengthScale = 0.92f * len,
-                thicknessScale = 0.95f,
-                angleDeg = 35f + j,
+            makeStrip(
+                cx = 0.965f - jx * 0.2f,
+                cy = 0.035f + jy * 0.2f,
+                lengthScale = 0.94f * len,
+                thicknessScale = 0.72f,
+                angle = 38f + j * 0.7f,
                 patterned = true,
                 endSeed = s1,
             ),
-            PolaroidTapeStrip(
-                centerXFrac = 0.11f + jx * 0.7f,
-                centerYFrac = 0.953f - jy,
-                lengthScale = 0.78f * len,
-                thicknessScale = 0.86f,
-                angleDeg = -35f + j * 0.55f,
-                patterned = false,
-                endSeed = s2,
-            ),
+            sideStrip(cx = 0.02f - jx * 0.2f, cy = 0.70f - jy * 0.2f, angle = 4f + j * 0.3f, endSeed = s2),
         )
 
         PolaroidTapeLayout.TOP_CENTER -> listOf(
-            PolaroidTapeStrip(
-                centerXFrac = 0.50f + jx * 0.6f,
-                centerYFrac = 0.032f + jy * 0.4f,
-                lengthScale = 0.88f * len,
-                thicknessScale = 0.88f,
-                angleDeg = j * 0.55f,
+            makeStrip(
+                cx = 0.50f + jx * 0.4f,
+                cy = 0.004f + jy * 0.15f,
+                lengthScale = 0.90f * len,
+                thicknessScale = 0.66f,
+                angle = j * 0.3f,
                 patterned = false,
                 endSeed = s1,
             ),
-            PolaroidTapeStrip(
-                centerXFrac = 0.50f - jx * 0.5f,
-                centerYFrac = 0.968f - jy * 0.4f,
-                lengthScale = 0.78f * len,
-                thicknessScale = 0.78f,
-                angleDeg = -j * 0.45f,
-                patterned = false,
-                endSeed = s2,
-            ),
+            sideStrip(cx = 0.02f - jx * 0.2f, cy = 0.71f - jy * 0.2f, angle = 4f + j * 0.3f, endSeed = s2),
+            sideStrip(cx = 0.98f + jx * 0.2f, cy = 0.69f + jy * 0.2f, angle = -4f - j * 0.3f, endSeed = s3),
         )
 
         PolaroidTapeLayout.DUAL_CORNERS -> listOf(
-            PolaroidTapeStrip(
-                centerXFrac = 0.09f + jx,
-                centerYFrac = 0.047f + jy,
+            makeStrip(
+                cx = 0.035f + jx * 0.2f,
+                cy = 0.04f + jy * 0.2f,
                 lengthScale = 0.78f * len,
-                thicknessScale = 0.88f,
-                angleDeg = -42f + j * 0.6f,
+                thicknessScale = 0.70f,
+                angle = -42f + j * 0.6f,
                 patterned = false,
                 endSeed = s1,
             ),
-            PolaroidTapeStrip(
-                centerXFrac = 0.91f - jx,
-                centerYFrac = 0.039f - jy,
+            makeStrip(
+                cx = 0.965f - jx * 0.2f,
+                cy = 0.035f - jy * 0.2f,
                 lengthScale = 0.78f * len,
-                thicknessScale = 0.88f,
-                angleDeg = 38f - j * 0.6f,
+                thicknessScale = 0.70f,
+                angle = 38f - j * 0.6f,
                 patterned = false,
                 endSeed = s2,
             ),
+            sideStrip(cx = 0.02f - jx * 0.2f, cy = 0.71f - jy * 0.2f, angle = 4f + j * 0.3f, endSeed = s3),
         )
     }
 }
@@ -391,18 +523,20 @@ fun PlantPolaroid(
                     rotationZ = style.rotationDegrees
                 },
         ) {
-            // 0. Soft warm outward halo + deep drop shadow so the print lifts off the wood.
+            // 0. Dark outward halo that fades to transparent by 60% of the former reach.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
                         val r = metrics.cornerRadiusDp.dp.toPx()
-                        val spread = (metrics.shadowElevationDp.dp.toPx() * 0.55f).coerceAtLeast(2f)
-                        val halo = if (look.isLight) Color(0xFF5D4B37) else Color(0xFFFFEFD2)
-                        for (i in 3 downTo 1) {
-                            val s = spread * i * 0.42f
+                        val extent = polaroidHaloExtentPx(metrics.shadowElevationDp.dp.toPx())
+                        val ringCount = (POLAROID_HALO_LAYER_COUNT - 1).coerceAtLeast(1)
+                        for (i in POLAROID_HALO_LAYER_COUNT downTo 1) {
+                            val alpha = polaroidHaloLayerAlpha(i)
+                            if (alpha <= 0f) continue
+                            val s = extent * i / ringCount
                             drawRoundRect(
-                                color = halo.copy(alpha = (if (look.isLight) 0.10f else 0.07f) / i),
+                                color = PolaroidHaloColor.copy(alpha = alpha),
                                 topLeft = Offset(-s, -s),
                                 size = Size(size.width + s * 2f, size.height + s * 2f),
                                 cornerRadius = CornerRadius(r + s, r + s),
@@ -509,11 +643,11 @@ fun PlantPolaroid(
                 ) {
                     val w = size.width
                     val h = size.height
-                    val tapeThick = w * 0.132f
+                    val tapeThick = w * POLAROID_TAPE_THICKNESS_BASE
                     polaroidTapeStrips(style).forEach { strip ->
                         drawWashiTape(
                             center = Offset(w * strip.centerXFrac, h * strip.centerYFrac),
-                            length = w * 0.43f * strip.lengthScale,
+                            length = w * POLAROID_TAPE_LENGTH_BASE * strip.lengthScale,
                             thickness = tapeThick * strip.thicknessScale,
                             angleDeg = strip.angleDeg,
                             look = look,
@@ -773,8 +907,7 @@ fun PlantPolaroidGlassCard(
         when {
             status.daysUntilWatering < 0 -> "Durstig · Heute ${plant.waterAmountMl} ml"
             status.daysUntilWatering == 0L -> "Freut sich über Wasser · ${plant.waterAmountMl} ml"
-            status.daysUntilWatering == 1L -> "Zufrieden · Morgen wieder dran"
-            else -> "Fühlt sich wohl · Noch ${status.daysUntilWatering} Tage"
+            else -> wateringCountdownLabel(status.daysUntilWatering)
         }
     }
     val speciesAndRoom = remember(plant.scientificName, plant.germanName, plant.room) {
@@ -814,7 +947,7 @@ fun PlantPolaroidGlassCard(
                     .leafGlass(
                         shape = cardShape,
                         intensity = GlassIntensity.CARD,
-                        accentOverride = if (status.isThirsty) Gold else null,
+                        accentOverride = Gold,
                         borderWidth = 1.dp,
                         topRimGlow = true,
                     )
@@ -837,8 +970,9 @@ fun PlantPolaroidGlassCard(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = speciesAndRoom,
-                        color = CreamMuted.copy(alpha = 0.90f),
+                        color = Gold,
                         fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
                         lineHeight = 17.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -860,7 +994,7 @@ fun PlantPolaroidGlassCard(
                             .leafGlass(
                                 shape = pillShape,
                                 intensity = GlassIntensity.PILL,
-                                accentOverride = if (status.isThirsty) Gold else null,
+                                accentOverride = Gold,
                                 borderWidth = 0.8.dp,
                                 topRimGlow = false,
                             )

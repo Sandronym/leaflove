@@ -8,7 +8,9 @@ import com.leaflover.app.data.parseDistilledPersonaJson
 import com.leaflover.app.domain.PLANT_PERSONAS
 import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.ScriptDistiller
+import com.leaflover.app.domain.isValidPersonaLabel
 import com.leaflover.app.domain.personaForPlant
+import com.leaflover.app.domain.sanitizePersonaLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -114,6 +116,43 @@ class PersonaStudioTest {
 
         assertNull(parseDistilledPersonaJson("kein json"))
         assertNull(parseDistilledPersonaJson("""{"label":"Leer","prompt_style":""}"""))
+    }
+
+    @Test
+    fun distilledAndDecodedPersonaLabelsAreSanitizedToThreeWords() {
+        val raw = """
+            {
+              "label": "Ein viel zu langer Persönlichkeitsname mit vielen Wörtern",
+              "prompt_style": "Sprich wie ein gemütlicher Kapitän.",
+              "speech_traits": "Kurz und herzlich.",
+              "example_lines": ["Ahoi!"]
+            }
+        """.trimIndent()
+        val parsed = parseDistilledPersonaJson(raw, fallbackLabel = "Fallback", sourceHint = "Skript")
+        assertNotNull(parsed)
+        assertEquals("Ein viel zu", parsed!!.label)
+        assertTrue(isValidPersonaLabel(parsed.label))
+        assertEquals(parsed.label, sanitizePersonaLabel(parsed.label))
+
+        val legacy = """
+            {
+              "personas": [
+                {
+                  "key": "custom_alt",
+                  "label": "Sehr gesprächiger grüner Fensterbankphilosoph",
+                  "prompt_style": "Ruhig und weise.",
+                  "speech_traits": "",
+                  "example_lines": [],
+                  "is_custom": true
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = decodeBackroomConfig(legacy)
+        val custom = decoded.personas.first { it.key == "custom_alt" }
+        assertEquals("Sehr gesprächiger grüner", custom.label)
+        assertTrue(isValidPersonaLabel(custom.label))
+        assertEquals(custom.label, sanitizePersonaLabel(custom.label))
     }
 
     @Test

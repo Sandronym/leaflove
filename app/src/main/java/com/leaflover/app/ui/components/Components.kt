@@ -119,11 +119,13 @@ import com.leaflover.app.ui.theme.ForestSurfaceHigh
 import com.leaflover.app.ui.theme.GlassIntensity
 import com.leaflover.app.ui.theme.Gold
 import com.leaflover.app.ui.theme.GoldBright
+import com.leaflover.app.ui.theme.LeafGreen
 import com.leaflover.app.ui.theme.LocalLeafLook
 import com.leaflover.app.ui.theme.OnGold
 import com.leaflover.app.ui.theme.Sage
 import com.leaflover.app.ui.theme.SageDim
 import com.leaflover.app.ui.theme.leafGlass
+import com.leaflover.app.ui.theme.settingsGearTint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -793,6 +795,7 @@ fun HeaderSettingsButton() {
         icon = Icons.Outlined.Settings,
         onClick = LocalOpenSettings.current,
         contentDescription = "Einstellungen",
+        tint = settingsGearTint(ForestHeader, LeafGreen),
         backgroundColor = Color.Transparent,
         borderColor = Color.Transparent,
         shadowElevation = 3.dp,
@@ -847,6 +850,7 @@ fun AppBottomBar(
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
+    tabs: List<MainTab> = MainTab.entries,
 ) {
     val look = LocalLeafLook.current
     Column(
@@ -873,7 +877,7 @@ fun AppBottomBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MainTab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 val selectedTab = tab == selected
                 val itemShape = RoundedCornerShape(13.dp)
                 Column(

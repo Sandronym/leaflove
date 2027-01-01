@@ -12,11 +12,13 @@ import com.leaflover.app.data.recommendedProductsForCategory
 import com.leaflover.app.data.stripJsonCodeFence
 import com.leaflover.app.domain.CareField
 import com.leaflover.app.domain.MessageKind
+import com.leaflover.app.domain.MessageSender
 import com.leaflover.app.domain.ShopProduct
 import com.leaflover.app.domain.geminiPlantDocReplyFor
 import com.leaflover.app.domain.personaForNickname
 import com.leaflover.app.domain.searchProductsLocally
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -154,6 +156,68 @@ class GeminiClientTest {
         assertEquals(1, parsed.reminders.size)
         assertEquals("Brian", parsed.reminders.first().plantName)
         assertEquals(ReminderKind.CUTTING, parsed.reminders.first().kind)
+    }
+
+    @Test
+    fun parsePlantChatReplyJsonExtractsHealthCardAndProductCategory() {
+        val raw = """
+            {
+              "reply": "Bei mir krabbelt es – schau mal auf die Erde.",
+              "health_card": {
+                "title": "Verdacht: Trauermücken",
+                "body": "Kleine schwarze Mücken auf feuchter Erde.",
+                "tip": "Erde antrocknen lassen und Nematoden gießen.",
+                "product_category": "nematoden"
+              },
+              "product_category": "nematoden",
+              "out_of_scope": false
+            }
+        """.trimIndent()
+        val parsed = parsePlantChatReplyJson(raw, defaultPlantName = "Brian", zoneId = zone)
+        assertEquals("Bei mir krabbelt es – schau mal auf die Erde.", parsed.text)
+        assertNotNull(parsed.healthCard)
+        assertEquals("Verdacht: Trauermücken", parsed.healthCard?.title)
+        assertEquals("nematoden", parsed.productCategory)
+
+        val reply = geminiPlantDocReplyFor(
+            input = "Kleine Fliegen bei Brian",
+            replyText = parsed.text.orEmpty(),
+            diagnosisTitle = parsed.healthCard?.title,
+            diagnosisBody = parsed.healthCard?.body,
+            treatmentTip = parsed.healthCard?.tip,
+            productCategory = parsed.productCategory,
+            sender = MessageSender.PLANT,
+        )
+        assertEquals(MessageSender.PLANT, reply.sender)
+        assertEquals(MessageKind.HEALTH_CARD, reply.kind)
+        assertEquals("Verdacht: Trauermücken", reply.diagnosisTitle)
+        assertEquals("nematoden", reply.productKey)
+
+        val fallbackTitle = geminiPlantDocReplyFor(
+            input = "Meine Blätter sind welk",
+            replyText = "Ich fühle mich etwas schlapp.",
+            diagnosisTitle = null,
+            diagnosisBody = null,
+            treatmentTip = null,
+            productCategory = null,
+            sender = MessageSender.PLANT,
+        )
+        assertEquals(MessageSender.PLANT, fallbackTitle.sender)
+        assertEquals(MessageKind.HEALTH_CARD, fallbackTitle.kind)
+        assertEquals("Pflanzen-Einschätzung", fallbackTitle.diagnosisTitle)
+
+        val disabled = geminiPlantDocReplyFor(
+            input = "Meine Blätter sind welk",
+            replyText = "Ich fühle mich etwas schlapp.",
+            diagnosisTitle = "Verdacht: Welke",
+            diagnosisBody = "Zu wenig Wasser.",
+            treatmentTip = null,
+            productCategory = null,
+            sender = MessageSender.PLANT,
+            allowHealthCard = false,
+        )
+        assertEquals(MessageKind.TEXT, disabled.kind)
+        assertFalse(disabled.healthRelevant)
     }
 
     @Test
