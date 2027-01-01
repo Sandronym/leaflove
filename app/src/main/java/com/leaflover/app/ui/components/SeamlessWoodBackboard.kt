@@ -43,6 +43,16 @@ fun seamlessTexturePhase(scrollPages: Float, periodPages: Float = 2f): Float {
     return if (mod < 0f) mod + p else mod
 }
 
+/**
+ * Wraps an unbounded vertical scroll offset [scrollYPx] into `[0, periodPx)` for seamless
+ * infinite tiling of the rotated vertical wood backboard on the Family screen.
+ */
+fun seamlessVerticalOffsetPx(scrollYPx: Float, periodPx: Float): Float {
+    val p = periodPx.coerceAtLeast(1f)
+    val mod = scrollYPx % p
+    return if (mod < 0f) mod + p else mod
+}
+
 /** Kept for periodic math utility tests. */
 internal fun periodicWoodWave(
     u: Float,
@@ -207,6 +217,84 @@ fun SeamlessWoodBackboard(
                 size = Size(w, fadePx),
             )
         }
+    }
+}
+
+/**
+ * Procedural, resolution-independent VERTICAL-grain ("Stehend") wooden backboard for the Family
+ * screen. Reuses the exact cached hero tile rotated 90° so the seamless periodic axis runs
+ * vertically and tiles infinitely in 1:1 lockstep with the scrolling plant list (0 extra RAM,
+ * 0 recompositions while scrolling).
+ */
+@Composable
+fun SeamlessVerticalWoodBackboard(
+    woodId: WoodBackboardId,
+    scrollYPxProvider: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val cached = WoodTextureCache.peek(
+        woodId,
+        WoodTextureCache.HERO_TILE_WIDTH,
+        WoodTextureCache.HERO_TILE_HEIGHT,
+    )
+    val bitmap by produceState(initialValue = cached, key1 = woodId) {
+        if (value == null) {
+            value = WoodTextureCache.getOrGenerate(
+                preset = woodId,
+                width = WoodTextureCache.HERO_TILE_WIDTH,
+                height = WoodTextureCache.HERO_TILE_HEIGHT,
+            )
+        }
+    }
+
+    val shaderPaint = remember(bitmap) {
+        val bmp = bitmap ?: return@remember null
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP)
+        }
+    }
+    val shaderMatrix = remember { Matrix() }
+    val fallbackColor = remember(woodId) { Color(0xFF000000 or woodId.recipe.midwoodRgb.toLong()) }
+
+    Canvas(modifier = modifier) {
+        val w = size.width.coerceAtLeast(1f)
+        val h = size.height.coerceAtLeast(1f)
+        val bmp = bitmap
+        val paint = shaderPaint
+
+        if (bmp != null && paint != null) {
+            // Rotate bitmap +90° so its periodic horizontal grain axis runs vertically (Y)
+            // and its cross-plank height fills the full screen width (X) with true proportions.
+            val scaleAcross = w / bmp.height.toFloat()
+            val periodY = bmp.width.toFloat() * scaleAcross
+            val phaseY = seamlessVerticalOffsetPx(scrollYPxProvider(), periodY)
+
+            shaderMatrix.reset()
+            shaderMatrix.setRotate(90f)
+            shaderMatrix.postTranslate(bmp.height.toFloat(), 0f)
+            shaderMatrix.postScale(scaleAcross, scaleAcross)
+            shaderMatrix.postTranslate(0f, -phaseY)
+            paint.shader.setLocalMatrix(shaderMatrix)
+
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRect(0f, 0f, w, h, paint)
+            }
+        } else {
+            drawRect(color = fallbackColor)
+        }
+
+        // Subtle gallery vignette under header & above footer so wood frames the cards cleanly.
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Black.copy(alpha = 0.16f),
+                    0.05f to Color.Transparent,
+                    0.95f to Color.Transparent,
+                    1.0f to Color.Black.copy(alpha = 0.16f),
+                ),
+            ),
+            size = Size(w, h),
+        )
     }
 }
 

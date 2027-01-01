@@ -164,11 +164,16 @@ enum class GlassIntensity {
     PILL,
 }
 
+const val LEAF_GLASS_WOOD_DARK_BASE_ALPHA = 0.48f
+const val LEAF_GLASS_WOOD_LIGHT_BASE_ALPHA = 0.62f
+
 /**
  * Pure code-based, size-agnostic frosted glass surface modifier.
  *
  * Uses cached Canvas gradients + a soft top-rim specular glow + directional translucent edge
  * border (zero blur shaders -> silky 60/120fps scrolling with negligible GPU/battery impact).
+ * Set [translucentOverWood] to true when placing glass cards over a wooden backboard so the
+ * wood grain shines softly through in the active color scheme.
  */
 fun Modifier.leafGlass(
     shape: Shape = RoundedCornerShape(22.dp),
@@ -176,6 +181,7 @@ fun Modifier.leafGlass(
     accentOverride: Color? = null,
     borderWidth: Dp = 1.dp,
     topRimGlow: Boolean = intensity != GlassIntensity.PILL,
+    translucentOverWood: Boolean = false,
 ): Modifier = composed {
     val look = LocalLeafLook.current
     val baseBg = ForestSurface
@@ -206,22 +212,40 @@ fun Modifier.leafGlass(
             val (topLeftAlpha, bottomRightAlpha, sheenAlpha, glowAlpha, borderTopAlpha, borderBottomAlpha) =
                 if (look.isLight) {
                     when (intensity) {
-                        GlassIntensity.CARD -> GlassAlphas(0.16f, 0.08f, 0.42f, 0.34f, 0.48f, 0.22f)
+                        GlassIntensity.CARD -> if (translucentOverWood) {
+                            GlassAlphas(0.14f, 0.07f, 0.34f, 0.28f, 0.50f, 0.24f)
+                        } else {
+                            GlassAlphas(0.16f, 0.08f, 0.42f, 0.34f, 0.48f, 0.22f)
+                        }
                         GlassIntensity.SUBTLE -> GlassAlphas(0.10f, 0.04f, 0.32f, 0.22f, 0.36f, 0.16f)
                         GlassIntensity.PILL -> GlassAlphas(0.12f, 0.06f, 0.28f, 0.16f, 0.42f, 0.20f)
                     }
                 } else {
                     when (intensity) {
-                        GlassIntensity.CARD -> GlassAlphas(0.56f, 0.28f, 0.12f, 0.26f, 0.52f, 0.18f)
+                        GlassIntensity.CARD -> if (translucentOverWood) {
+                            GlassAlphas(0.36f, 0.18f, 0.10f, 0.24f, 0.56f, 0.22f)
+                        } else {
+                            GlassAlphas(0.56f, 0.28f, 0.12f, 0.26f, 0.52f, 0.18f)
+                        }
                         GlassIntensity.SUBTLE -> GlassAlphas(0.26f, 0.12f, 0.06f, 0.14f, 0.32f, 0.11f)
                         GlassIntensity.PILL -> GlassAlphas(0.38f, 0.18f, 0.08f, 0.12f, 0.38f, 0.14f)
                     }
                 }
 
             val baseFill = if (look.isLight) {
-                baseBg.copy(alpha = if (intensity == GlassIntensity.CARD) 0.90f else 0.86f)
+                val alpha = when {
+                    translucentOverWood && intensity == GlassIntensity.CARD -> LEAF_GLASS_WOOD_LIGHT_BASE_ALPHA
+                    intensity == GlassIntensity.CARD -> 0.90f
+                    else -> 0.86f
+                }
+                baseBg.copy(alpha = alpha)
             } else {
-                baseBg.copy(alpha = if (intensity == GlassIntensity.CARD) 0.72f else 0.82f)
+                val alpha = when {
+                    translucentOverWood && intensity == GlassIntensity.CARD -> LEAF_GLASS_WOOD_DARK_BASE_ALPHA
+                    intensity == GlassIntensity.CARD -> 0.72f
+                    else -> 0.82f
+                }
+                baseBg.copy(alpha = alpha)
             }
 
             val tintGradient = Brush.linearGradient(

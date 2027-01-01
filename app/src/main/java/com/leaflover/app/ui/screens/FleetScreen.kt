@@ -16,7 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
@@ -45,6 +46,7 @@ import com.leaflover.app.domain.PLANT_PERSONAS
 import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.personaForPlant
 import com.leaflover.app.domain.speciesLabel
+import com.leaflover.app.ui.components.FAMILY_POLAROID_ITEM_SPACING_DP
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.ForestTextField
@@ -52,6 +54,8 @@ import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PillButton
 import com.leaflover.app.ui.components.PlantPolaroid
 import com.leaflover.app.ui.components.PlantPolaroidGlassCard
+import com.leaflover.app.ui.components.SeamlessVerticalWoodBackboard
+import com.leaflover.app.ui.components.WoodBackboardId
 import com.leaflover.app.ui.theme.Cream
 import com.leaflover.app.ui.theme.ForestBg
 import com.leaflover.app.ui.theme.ForestSurface
@@ -65,7 +69,8 @@ import java.time.LocalTime
 
 /**
  * Warm, cozy "Home" view for the user's green family — Polaroid portraits pinned with
- * procedural washi/masking tape over frosted botanical glass cards.
+ * procedural tangential washi/masking tape over semi-transparent frosted botanical glass cards
+ * and a vertically scrolling wooden backboard.
  */
 @Composable
 fun FleetScreen(
@@ -78,18 +83,43 @@ fun FleetScreen(
     onOpenAddPlant: () -> Unit,
     modifier: Modifier = Modifier,
     personas: List<PlantPersona> = PLANT_PERSONAS,
+    woodBackboard: WoodBackboardId = WoodBackboardId.RUSTIC_HEARTH,
 ) {
     val activePersonas = remember(personas) { personas.ifEmpty { PLANT_PERSONAS } }
+    val listState = rememberLazyListState()
+    // Plain non-state map updated inside draw phase for 1:1 pixel-exact scrolling with zero recompositions.
+    val measuredItemSteps = remember { HashMap<Int, Int>() }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(ForestBg),
     ) {
-        LazyColumn(
+        // Vertical ("Stehend") seamless wooden backboard scrolling in 1:1 lockstep behind the plants.
+        SeamlessVerticalWoodBackboard(
+            woodId = woodBackboard,
+            scrollYPxProvider = {
+                val info = listState.layoutInfo
+                val spacing = info.mainAxisItemSpacing
+                info.visibleItemsInfo.forEach { item ->
+                    measuredItemSteps[item.index] = item.size + spacing
+                }
+                val firstIdx = listState.firstVisibleItemIndex
+                val fallbackStep = info.visibleItemsInfo.firstOrNull()?.let { it.size + spacing } ?: 0
+                var total = listState.firstVisibleItemScrollOffset.toFloat()
+                for (i in 0 until firstIdx) {
+                    total += (measuredItemSteps[i] ?: fallbackStep).toFloat()
+                }
+                total
+            },
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 148.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        )
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 148.dp),
+            verticalArrangement = Arrangement.spacedBy(FAMILY_POLAROID_ITEM_SPACING_DP.dp),
         ) {
             if (plants.isEmpty()) {
                 item(key = "empty") {
@@ -99,7 +129,7 @@ fun FleetScreen(
                     )
                 }
             } else {
-                items(plants, key = { it.id }) { plant ->
+                itemsIndexed(plants, key = { _, plant -> plant.id }) { index, plant ->
                     val persona = remember(plant.id, plant.personaKey, plant.nickname, activePersonas) {
                         personaForPlant(plant, activePersonas)
                     }
@@ -107,6 +137,7 @@ fun FleetScreen(
                         plant = plant,
                         persona = persona,
                         todayEpochDay = todayEpochDay,
+                        slotIndex = index.toLong(),
                         onClick = { onPlantClick(plant.id) },
                         onWatered = { onWatered(plant.id) },
                         onSnoozeEvening = { onSnoozeEvening(plant.id) },

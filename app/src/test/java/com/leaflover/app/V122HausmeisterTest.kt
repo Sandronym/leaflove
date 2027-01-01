@@ -38,15 +38,12 @@ class V122HausmeisterTest {
         assertEquals(PolaroidTapeLayout.entries.toSet(), styles.map { it.tapeLayout }.toSet())
 
         var minOutside = 1f
-        var maxRadialLength = 0f
-        var minTangentialLength = Float.MAX_VALUE
         var maxDeviation = 0f
-        var sawRadial = false
-        var sawTangential = false
         styles.forEach { style ->
             val strips = polaroidTapeStrips(style)
             assertEquals("exactly two tapes for ${style.tapeLayout}", 2, strips.size)
             strips.forEach { strip ->
+                assertFalse("no radial strips allowed in ${style.tapeLayout}", strip.radial)
                 val outside = polaroidTapeOutsidePaperFraction(strip)
                 minOutside = minOf(minOutside, outside)
                 assertTrue(
@@ -64,25 +61,11 @@ class V122HausmeisterTest {
                 val lengthFraction = POLAROID_TAPE_LENGTH_BASE * strip.lengthScale
                 assertTrue(
                     "tape length fraction $lengthFraction for ${style.tapeLayout}",
-                    lengthFraction in 0.19f..0.32f,
+                    lengthFraction in 0.43f..0.66f,
                 )
-                assertTrue("delicate tape thickness ${strip.thicknessScale}", strip.thicknessScale in 0.6f..0.72f)
-                if (strip.radial) {
-                    sawRadial = true
-                    maxRadialLength = maxOf(maxRadialLength, strip.lengthScale)
-                } else {
-                    sawTangential = true
-                    minTangentialLength = minOf(minTangentialLength, strip.lengthScale)
-                }
+                assertTrue("tape thickness scale ${strip.thicknessScale}", strip.thicknessScale in 0.92f..1.08f)
             }
         }
-        assertTrue("expected radial strips across layouts", sawRadial)
-        assertTrue("expected tangential strips across layouts", sawTangential)
-        assertTrue("expected radial strips <= 0.63, got $maxRadialLength", maxRadialLength in 0.6f..0.63f)
-        assertTrue(
-            "tangential strips ($minTangentialLength) must be clearly longer than radial ($maxRadialLength)",
-            minTangentialLength >= maxRadialLength * 1.10f,
-        )
         assertTrue("minOutside=$minOutside", minOutside >= 1f / 3f)
         assertTrue("maxDeviation=$maxDeviation", maxDeviation <= 5f && maxDeviation > 0f)
     }

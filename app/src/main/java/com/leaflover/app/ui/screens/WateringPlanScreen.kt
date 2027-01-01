@@ -81,6 +81,7 @@ import com.leaflover.app.domain.shortWeekdayLabel
 import com.leaflover.app.domain.wateringCalendarDays
 import com.leaflover.app.domain.wateringScheduleTimeLabel
 import com.leaflover.app.ui.components.CircleIconButton
+import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.ForestCard
 import com.leaflover.app.ui.components.ForestDatePicker
 import com.leaflover.app.ui.components.PillButton
@@ -800,23 +801,15 @@ private fun WateringTaskCard(
                 horizontalPadding = 11.dp,
                 fontSize = 12.sp,
             )
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .onGloballyPositioned { coords -> waterBounds.rect = coords.boundsInRoot() }
-                    .clip(CircleShape)
-                    .background(ChipGreenBg, CircleShape)
-                    .border(1.dp, Gold.copy(alpha = 0.7f), CircleShape)
-                    .clickable { onOpenWaterPicker(waterBounds.rect) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = WateringCanIcon,
-                    contentDescription = "${plant.nickname} gießen",
-                    tint = GoldBright,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            FloatingRoundButton(
+                icon = WateringCanIcon,
+                contentDescription = "${plant.nickname} gießen",
+                onClick = { onOpenWaterPicker(waterBounds.rect) },
+                size = 38.dp,
+                iconSize = 20.dp,
+                shadowElevation = 3.dp,
+                modifier = Modifier.onGloballyPositioned { coords -> waterBounds.rect = coords.boundsInRoot() },
+            )
         }
     }
 }

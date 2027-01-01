@@ -106,8 +106,13 @@ import com.leaflover.app.ui.theme.SageDim
 import com.leaflover.app.ui.theme.leafGlass
 import kotlinx.coroutines.launch
 
-const val PLANT_STORY_HEIGHT_DP = 442f
+// S24 exact vertical math (2340 px / 143 mm = 16.364 px/mm -> 5.4545 dp/mm at 3x):
+// v1.23.1 had 72.7 dp top & bottom wood gaps around the 296.6 dp paper (stage height 442 dp).
+// Shift Polaroid UP by 5 mm (27.3 dp -> 45.4 dp top gap) and crop wood bottom 7 mm closer (38.2 dp -> 34.5 dp bottom gap).
 const val PLANT_DETAIL_POLAROID_WIDTH_DP = 252f
+const val PLANT_POLAROID_TOP_PAPER_GAP_DP = 45.4f
+const val PLANT_POLAROID_BOTTOM_PAPER_GAP_DP = 34.5f
+const val PLANT_STORY_HEIGHT_DP = 376.5f
 private val PLANT_STORY_HEIGHT = PLANT_STORY_HEIGHT_DP.dp
 
 /** Vertical placement of the detail Polaroid inside the wooden story stage. */
@@ -118,17 +123,17 @@ data class PlantPolaroidStageSpacing(
 )
 
 /**
- * Centers the visible Polaroid paper body vertically on the wood stage (equal top/bottom gaps),
- * compensating for the asymmetric tape overhang above and below the paper.
+ * Places the detail Polaroid 5 mm higher on the wooden stage and crops the wood 7 mm closer
+ * underneath the Polaroid paper, compensating for the top tape overhang.
  */
 fun plantPolaroidStageSpacing(
     stageHeightDp: Float = PLANT_STORY_HEIGHT_DP,
     paperWidthDp: Float = PLANT_DETAIL_POLAROID_WIDTH_DP,
 ): PlantPolaroidStageSpacing {
     val metrics = computePolaroidMetrics(paperWidthDp)
-    val topPadding = (stageHeightDp - metrics.paperHeightDp) / 2f - metrics.tapeOverhangTopDp
-    val topGap = topPadding + metrics.tapeOverhangTopDp
-    val bottomGap = stageHeightDp - (topPadding + metrics.tapeOverhangTopDp + metrics.paperHeightDp)
+    val topGap = PLANT_POLAROID_TOP_PAPER_GAP_DP
+    val topPadding = topGap - metrics.tapeOverhangTopDp
+    val bottomGap = stageHeightDp - (topGap + metrics.paperHeightDp)
     return PlantPolaroidStageSpacing(
         topPaddingDp = topPadding,
         topPaperGapDp = topGap,
@@ -277,7 +282,7 @@ fun PlantDetailScreen(
         )
 
         // Bottom-right floating action stack:
-        // Top = Watering Can button (now frosted glass), Bottom = Chat button directly underneath.
+        // Uniform frosted glass action buttons built from the general theme palette.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -291,7 +296,6 @@ fun PlantDetailScreen(
                 icon = WateringCanIcon,
                 contentDescription = "${currentPlant.nickname} gießen",
                 onClick = { onOpenWaterPicker(currentPlant, waterButtonBounds.rect) },
-                filled = true,
                 modifier = Modifier.onGloballyPositioned { coords -> waterButtonBounds.rect = coords.boundsInRoot() },
             )
             FloatingRoundButton(
@@ -301,7 +305,6 @@ fun PlantDetailScreen(
                     if (currentPlant.id != plant.id) onOpenPlant(currentPlant.id)
                     onOpenChat()
                 },
-                filled = false,
             )
         }
     }

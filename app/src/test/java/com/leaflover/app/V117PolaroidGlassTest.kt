@@ -23,13 +23,13 @@ class V117PolaroidGlassTest {
         val layouts = firstPass.map { it.tapeLayout }.toSet()
         assertEquals(PolaroidTapeLayout.entries.toSet(), layouts)
 
-        // Rotations stay organic and bounded across a wide range of plant IDs
+        // Rotations span the expanded ±9.4° range cleanly across a wide range of plant IDs
         val styles = (1L..40L).map { polaroidStyleFor(it) }
         styles.forEach { style ->
-            assertTrue("Rotation ${style.rotationDegrees} out of range", style.rotationDegrees in -6.0f..6.0f)
+            assertTrue("Rotation ${style.rotationDegrees} out of range", style.rotationDegrees in -9.5f..9.5f)
             assertTrue("Tape jitter ${style.tapeAngleJitter} out of range", style.tapeAngleJitter in -5.0f..5.0f)
         }
-        assertTrue("Expected both negative and positive rotations", styles.any { it.rotationDegrees < -2f } && styles.any { it.rotationDegrees > 2f })
+        assertTrue("Expected both negative and positive rotations", styles.any { it.rotationDegrees < -7f } && styles.any { it.rotationDegrees > 7f })
     }
 
     @Test

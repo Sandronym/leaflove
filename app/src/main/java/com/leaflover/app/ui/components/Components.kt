@@ -567,27 +567,52 @@ fun CircleIconButton(
     }
 }
 
-/** Small round button that floats above the content, bottom right. */
+/**
+ * Unified circular frosted-glass action button built purely from the active theme scheme
+ * (`LocalLeafLook` + general palette tokens) — zero legacy fills or ad-hoc color overrides.
+ * Used uniformly for Watering, Send, Chat, Add, Search, Calendar, and Frontroom Hausmeister.
+ */
 @Composable
 fun FloatingRoundButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    filled: Boolean = false,
     enabled: Boolean = true,
+    size: Dp = 48.dp,
+    iconSize: Dp = 22.dp,
+    shadowElevation: Dp = 6.dp,
 ) {
-    val tint = when {
-        !enabled -> SageDim
-        filled -> GoldBright
-        else -> Gold
+    FloatingRoundButtonSurface(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        size = size,
+        shadowElevation = shadowElevation,
+    ) { iconTint ->
+        Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(iconSize))
     }
+}
+
+/**
+ * Shared circular frosted-glass surface & semantic icon tint for all round theme action buttons
+ * (including morphing animated icons such as the stationary bottom tab FAB).
+ */
+@Composable
+fun FloatingRoundButtonSurface(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    size: Dp = 48.dp,
+    shadowElevation: Dp = 6.dp,
+    content: @Composable (iconTint: Color) -> Unit,
+) {
+    val iconTint = if (enabled) Gold else SageDim
     Box(
         modifier = modifier
             .graphicsLayer { alpha = if (enabled) 1f else 0.62f }
-            .shadow(6.dp, CircleShape)
-            .size(48.dp)
-            // Every floating action (including the watering can) shares the same frosted glass look.
+            .then(if (shadowElevation > 0.dp) Modifier.shadow(shadowElevation, CircleShape) else Modifier)
+            .size(size)
             .leafGlass(
                 shape = CircleShape,
                 intensity = GlassIntensity.PILL,
@@ -598,7 +623,7 @@ fun FloatingRoundButton(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(22.dp))
+        content(iconTint)
     }
 }
 
@@ -631,7 +656,7 @@ fun FloatingGlassLogoButton(
     }
 }
 
-/** Topmost floating caretaker button used across screens (bottom-right cluster). */
+/** Topmost floating caretaker button used across Frontroom screens (bottom-right cluster). */
 @Composable
 fun FloatingHausmeisterButton(
     modifier: Modifier = Modifier,
@@ -643,7 +668,6 @@ fun FloatingHausmeisterButton(
             contentDescription = "Hausmeister",
             onClick = onClick,
             modifier = modifier,
-            filled = false,
         )
     }
 }

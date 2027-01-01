@@ -78,6 +78,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -115,6 +116,7 @@ import com.leaflover.app.ui.components.AnchoredOverlayHost
 import com.leaflover.app.ui.components.AppBottomBar
 import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.components.FloatingRoundButton
+import com.leaflover.app.ui.components.FloatingRoundButtonSurface
 import com.leaflover.app.ui.components.LocalOpenBackroom
 import com.leaflover.app.ui.components.LocalOpenHausmeister
 import com.leaflover.app.ui.components.LocalOpenSettings
@@ -176,6 +178,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Visible main tabs depending on whether the Doc tab is enabled in Backroom. */
+fun visibleMainTabs(showDocTab: Boolean): List<MainTab> =
+    MainTab.entries.filterNot { it == MainTab.DOC && !showDocTab }
+
+/** Resolves a pager page index to its visible [MainTab], or null if out of bounds. */
+fun resolveMainTabForPage(tabs: List<MainTab>, page: Int): MainTab? =
+    tabs.getOrNull(page)
+
+/** Resolves a [MainTab] to its index in [tabs], falling back to 0 (Family) when hidden. */
+fun resolvePageForMainTab(tabs: List<MainTab>, tab: MainTab): Int =
+    tabs.indexOf(tab).coerceAtLeast(0)
+
 /** Isolated state holder so typing in the Doc bar never recomposes LeafLoverRoot or other tabs. */
 private class DocInputHolder {
     var text by mutableStateOf("")
@@ -201,9 +215,9 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     val pagerScope = rememberCoroutineScope()
     val tabs = remember(backroomConfig.showDocTab) {
-        MainTab.entries.filterNot { it == MainTab.DOC && !backroomConfig.showDocTab }
+        visibleMainTabs(backroomConfig.showDocTab)
     }
-    val indexOfTab: (MainTab) -> Int = { tab -> tabs.indexOf(tab).coerceAtLeast(0) }
+    val indexOfTab: (MainTab) -> Int = { tab -> resolvePageForMainTab(tabs, tab) }
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.FAMILY) }
     var detailPlantId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -271,28 +285,33 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         )
         val mainPagerFling = rememberLeafPagerFlingBehavior(pagerState, uiState.settings.swipePhysics)
         val isPagerDragged by pagerState.interactionSource.collectIsDraggedAsState()
+        val currentTabs by rememberUpdatedState(tabs)
+        val currentSelectedTab by rememberUpdatedState(selectedTab)
         var wasDragged by remember { mutableStateOf(false) }
         var programmaticTarget by remember { mutableStateOf<Int?>(null) }
 
-        // Debounced swipe switching: keep the header title fixed while the user drags
-        // and transition only once the finger releases toward the target page.
+        // Debounced swipe switching: keep the header title fixed while dragging and transition
+        // on finger lift without ever calling scrollToPage mid-fling (preserving the exact same
+        // hardness, acceleration, and deceleration damping physics as plant detail slides!).
         LaunchedEffect(isPagerDragged) {
             if (wasDragged && !isPagerDragged) {
-                val target = tabs.getOrNull(pagerState.targetPage)
-                if (target != null && target != selectedTab) {
+                val target = resolveMainTabForPage(currentTabs, pagerState.targetPage)
+                if (target != null && target != currentSelectedTab) {
                     selectedTab = target
                 }
             }
             wasDragged = isPagerDragged
         }
 
+        // Always read currentTabs via rememberUpdatedState so hiding/showing the Doc tab
+        // never leaves a stale 4-tab mapping that teleports Market (index 2) back to Family!
         LaunchedEffect(pagerState) {
             snapshotFlow { pagerState.settledPage }.collect { page ->
                 if (programmaticTarget == page) {
                     programmaticTarget = null
-                } else if (programmaticTarget == null && !isPagerDragged) {
-                    val tab = tabs.getOrNull(page)
-                    if (tab != null && tab != selectedTab) {
+                } else if (programmaticTarget == null && !pagerState.isScrollInProgress) {
+                    val tab = resolveMainTabForPage(currentTabs, page)
+                    if (tab != null && tab != currentSelectedTab) {
                         selectedTab = tab
                     }
                 }
@@ -305,7 +324,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
             } else {
                 requestedTab
             }
-            val target = indexOfTab(tab)
+            val target = resolvePageForMainTab(currentTabs, tab)
             selectedTab = tab
             programmaticTarget = target
             pagerScope.launch {
@@ -314,7 +333,8 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                         page = target,
                         animationSpec = uiState.settings.swipePhysics.snapSpringSpec(),
                     )
-                } else {
+                }
+                if (programmaticTarget == target) {
                     programmaticTarget = null
                 }
             }
@@ -323,21 +343,35 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
         val detailPlant = detailPlantId?.let { id -> uiState.plants.firstOrNull { it.id == id } }
         val showingMainTabs = !backroomOpen && !hausmeisterOpen && !settingsOpen && !showAddPlant && detailPlant == null
 
+        // Re-align pager ONLY when the tab list itself changes (Doc toggled) or when returning
+        // from a full-screen destination — NEVER while a swipe fling or spring is in progress!
         LaunchedEffect(tabs) {
-            if (selectedTab !in tabs) {
-                selectedTab = MainTab.FAMILY
+            val safeTab = if (selectedTab in tabs) selectedTab else MainTab.FAMILY
+            if (safeTab != selectedTab) {
+                selectedTab = safeTab
             }
-        }
-
-        LaunchedEffect(showingMainTabs, selectedTab, tabs) {
-            if (showingMainTabs && selectedTab == MainTab.DOC) {
-                viewModel.preloadChatAi()
-            }
-            val target = indexOfTab(selectedTab)
-            if (showingMainTabs && pagerState.currentPage != target && !isPagerDragged) {
+            val target = resolvePageForMainTab(tabs, safeTab)
+            if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
                 programmaticTarget = target
                 pagerState.scrollToPage(target)
                 programmaticTarget = null
+            }
+        }
+
+        LaunchedEffect(showingMainTabs) {
+            if (showingMainTabs) {
+                val target = resolvePageForMainTab(currentTabs, currentSelectedTab)
+                if (pagerState.currentPage != target && !pagerState.isScrollInProgress && programmaticTarget == null) {
+                    programmaticTarget = target
+                    pagerState.scrollToPage(target)
+                    programmaticTarget = null
+                }
+            }
+        }
+
+        LaunchedEffect(showingMainTabs, selectedTab) {
+            if (showingMainTabs && selectedTab == MainTab.DOC) {
+                viewModel.preloadChatAi()
             }
         }
 
@@ -731,6 +765,7 @@ fun LeafLoverRoot(viewModel: LeafLoverViewModel) {
                                                 plants = uiState.plants,
                                                 todayEpochDay = uiState.todayEpochDay,
                                                 personas = backroomConfig.personas,
+                                                woodBackboard = WoodBackboardId.fromKey(uiState.settings.woodBackboardKey),
                                                 onPlantClick = { detailPlantId = it },
                                                 onWatered = viewModel::markWatered,
                                                 onSnoozeEvening = viewModel::snoozeToEvening,
@@ -1115,7 +1150,6 @@ private fun MainTabFloatingOverlay(
             FloatingRoundButton(
                 icon = Icons.Outlined.Add,
                 contentDescription = if (selectedTab == MainTab.PLANNER) "Neuer Eintrag" else "Pflanze hinzufügen",
-                filled = false,
                 enabled = showPlus,
                 onClick = {
                     when (selectedTab) {
@@ -1133,32 +1167,21 @@ private fun MainTabFloatingOverlay(
                     },
             )
 
-            // Stationary morphing bottom button matching the unified frosted glass style of the
-            // Handwerker & "+" buttons across all 4 tabs including Send!
+            // Stationary morphing bottom button built from the exact same general-theme glass
+            // surface & semantic icon tint as every other FloatingRoundButton (including Send!).
             val bottomEnabled = selectedTab != MainTab.DOC || docCanSend
-            val bottomTint = if (bottomEnabled) Gold else Gold.copy(alpha = 0.55f)
 
-            Box(
-                modifier = Modifier
-                    .shadow(6.dp, CircleShape)
-                    .size(48.dp)
-                    .leafGlass(
-                        shape = CircleShape,
-                        intensity = GlassIntensity.PILL,
-                        accentOverride = Gold,
-                        borderWidth = 1.dp,
-                        topRimGlow = false,
-                    )
-                    .clickable(enabled = bottomEnabled) {
-                        when (selectedTab) {
-                            MainTab.FAMILY -> onOpenPlantSearch()
-                            MainTab.PLANNER -> onOpenReminders()
-                            MainTab.DOC -> onSendDoc()
-                            MainTab.MARKET -> onOpenMarketSearch()
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
+            FloatingRoundButtonSurface(
+                enabled = bottomEnabled,
+                onClick = {
+                    when (selectedTab) {
+                        MainTab.FAMILY -> onOpenPlantSearch()
+                        MainTab.PLANNER -> onOpenReminders()
+                        MainTab.DOC -> onSendDoc()
+                        MainTab.MARKET -> onOpenMarketSearch()
+                    }
+                },
+            ) { bottomTint ->
                 AnimatedContent(
                     targetState = selectedTab,
                     transitionSpec = {

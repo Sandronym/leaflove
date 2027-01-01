@@ -45,7 +45,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -88,6 +87,7 @@ import com.leaflover.app.data.TroubleEntry
 import com.leaflover.app.data.hausmeisterReplyFor
 import com.leaflover.app.data.hausmeisterZipAttachmentRef
 import com.leaflover.app.ui.components.CircleIconButton
+import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.ForestDialog
 import com.leaflover.app.ui.components.ForestTextField
 import com.leaflover.app.ui.components.PillButton
@@ -241,48 +241,6 @@ fun HausmeisterScreen(
                 onClick = { saveZipLauncher.launch(HausmeisterStore.ZIP_FILE_NAME) },
                 contentDescription = "Als ZIP speichern",
             )
-        }
-
-        // Context bar showing the automatically logged screen/tab.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(ForestSurface)
-                .border(1.dp, ForestCardBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Place,
-                contentDescription = null,
-                tint = Gold,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "Loggt mit: $originScreen",
-                color = GoldBright,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (entries.isNotEmpty() || troublesCount > 0) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Leeren",
-                    color = Sage,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { confirmClear = true }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
         }
 
         Column(
@@ -466,6 +424,30 @@ fun HausmeisterScreen(
                                     shareZip()
                                 },
                             )
+                            val canClearAny = entries.isNotEmpty() || troublesCount > 0
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Notizen leeren",
+                                        color = if (canClearAny) Danger else SageDim,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
+                                enabled = canClearAny,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = if (canClearAny) Danger else SageDim,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    confirmClear = true
+                                },
+                            )
                         }
                     }
                     Spacer(Modifier.width(8.dp))
@@ -521,22 +503,15 @@ fun HausmeisterScreen(
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(ForestSurfaceHigh, CircleShape)
-                            .border(1.dp, Gold.copy(alpha = if (canSend) 0.72f else 0.5f), CircleShape)
-                            .clickable(enabled = canSend, onClick = submitNote),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Send,
-                            contentDescription = "Notiz speichern",
-                            tint = if (canSend) Gold else Gold.copy(alpha = 0.5f),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    FloatingRoundButton(
+                        icon = Icons.AutoMirrored.Outlined.Send,
+                        contentDescription = "Notiz speichern",
+                        onClick = submitNote,
+                        enabled = canSend,
+                        size = 44.dp,
+                        iconSize = 20.dp,
+                        shadowElevation = 3.dp,
+                    )
                 }
             }
         }

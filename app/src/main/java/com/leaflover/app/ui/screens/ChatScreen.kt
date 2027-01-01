@@ -94,6 +94,7 @@ import com.leaflover.app.domain.shopCategoryByKey
 import com.leaflover.app.domain.speciesLabel
 import com.leaflover.app.ui.components.CircleIconButton
 import com.leaflover.app.ui.components.FloatingHausmeisterButton
+import com.leaflover.app.ui.components.FloatingRoundButton
 import com.leaflover.app.ui.components.LocalBitmapCache
 import com.leaflover.app.ui.components.LogoMark
 import com.leaflover.app.ui.components.PillButton
@@ -1021,28 +1022,13 @@ private fun PlantChatInputArea(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            // Send button matching the unified frosted glass style of the "+" & Handwerker buttons.
-            Box(
-                modifier = Modifier
-                    .shadow(6.dp, CircleShape)
-                    .size(48.dp)
-                    .leafGlass(
-                        shape = CircleShape,
-                        intensity = GlassIntensity.PILL,
-                        accentOverride = Gold,
-                        borderWidth = 1.dp,
-                        topRimGlow = false,
-                    )
-                    .clickable(enabled = canSend, onClick = onSend),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.Send,
-                    contentDescription = "Nachricht senden",
-                    tint = if (canSend) Gold else Gold.copy(alpha = 0.55f),
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+            // Send button built directly from the unified general-theme glass action button.
+            FloatingRoundButton(
+                icon = Icons.AutoMirrored.Outlined.Send,
+                contentDescription = "Nachricht senden",
+                onClick = onSend,
+                enabled = canSend,
+            )
         }
     }
 }

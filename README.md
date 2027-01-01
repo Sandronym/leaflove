@@ -13,7 +13,7 @@ ohne eigenen Server und ohne Telegram-Bot.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.23.1` (versionCode `30`)
+- **Version:** `1.24.0` (versionCode `31`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -25,38 +25,32 @@ links oben, dezentes Einstellungen-Zahnrad rechts) sowie eine einheitliche,
 fixierte **Floating-Aktionsleiste** unten rechts. Das **Hausmeister-Symbol** liegt
 als oberster schwebender Button unten rechts über allen Screens.
 
-1. **Family (Polaroid- & Botanical-Glass-Look)** – freundliche Begrüßung und
-   code-basierte, größenunabhängige Polaroid-Karten (mit deterministischen
-   Random-Drehungen, immer genau zwei willkürlich gerissenen Klebestreifen pro
-   Foto, 5 Klebeband-Positionsvarianten exakt nach dem revidierten
-   Referenzblatt (1 oben mittig, 2 obere Ecken, 3a/3b diagonale Balance
-   oben-links/unten-rechts bzw. gespiegelt, 5 obere Kante) mit radialer bzw.
-   tangentialer Ausrichtung zur Polaroid-Mitte, maximal ±5° Winkelabweichung,
-   ohne Klebeband auf den nackten Seitenmitten, ca. 20–30 % Kantenlänge inkl.
-   botanischem Washi-Blattmuster, schmalen Klebestreifen mit mindestens einem
-   Drittel außerhalb des Fotos und freiem Beschriftungsbereich, 65 % Eckradius, dunklem nach außen transparent
-   auslaufendem Halo, nach außen abhebendem Schatten/Glanz und überlappenden
-   gefrosteten Glaskarten im Akzentton, zentral über 7 Kontrollfarben in
-   `LeafVisualStyle.kt` steuerbar) sowie ein dezenter Glasschimmer als roter
-   Faden über die gesamte App. Neue Pflanzen und Bearbeiten nutzen exakt **dasselbe
-   Fenster**, in dem der Doc sofort nach dem **Aufnehmen/Auswählen eines Fotos**
-   (oder Wahl der botanischen Art) **Gattung/Art, Pflegewerte und Giftigkeit für
-   Haustiere** erkennt und automatisch vorschlägt. Die Detailansicht ist kopfzeilenlos:
-   die nahtlose 2×-Endlos-Holzoptik reicht bis zur Statusleiste und läuft an der
-   Unterkante in zehn dp weich in den Hintergrund aus; das größere Polaroid klebt
-   auch beim Überscrollen fest am Holz, sitzt höher ohne Karussell-Punkte darunter,
-   hält ober- und unterhalb den gleichen Abstand zur Holzfläche ein
-   und wird von einem schwebenden Glas-Kreis-Logo (Kurzdruck = zurück zu *Family*,
-   Langdruck = Backroom) ergänzt. Der **Wasser-Button** im selben gefrosteten
-   Glas-Look wie Chat und Hausmeister liegt unten rechts direkt über dem schwebenden
-   **Chat-Button**;
-   der **Ableger-Stammbaum** zeigt alle Ableger-Pflanzen dynamisch an und teilt über
-   ein dezentes Drei-Punkte-Menü ein strukturiertes Format (`[LEAFLOVER-LINEAGE-V1]`),
-   das andere Pflanzen-Chats direkt einlesen können. Der Kopf nutzt ein schlichtes
-   Einstellungen-Zahnrad in leicht hellerem Grün ohne Kartenhintergrund oder Rahmen
-   mit nur leichter optischer Anhebung. Die Family-Karten zeigen Art und Raum im
-   Akzentton; offene Gieß-Erinnerungen lauten einheitlich
-   **„💧 Gießen in x Tagen“** (bzw. „in 1 Tag“).
+1. **Family (Polaroid- & Botanical-Glass-Look)** – stehender, mitscrollender
+   Holz-Hintergrund hinter den Pflanzen (Kopf- und Fußleiste unverändert) sowie
+   code-basierte, größenunabhängige Polaroid-Karten (+4 mm größer skaliert, ca.
+   3 mm Abstand, ±9,4° Drehungsvariation ohne gleiche Drehungen untereinander
+   mit mindestens 2 Varianten Abstand, immer genau zwei breit tangential zur
+   Außenkante geklebte Klebestreifen à 12±1 mm × 25±5 mm auf dem S24 ohne
+   radiale Streifen zur Mitte, 5 Positionsvarianten mit freiem Beschriftungsbereich,
+   65 % Eckradius, dunklem Halo) über 5 mm kompakteren, halbtransparenten
+   Glaskarten im aktiven Farbschema. Neue Pflanzen und Bearbeiten nutzen exakt
+   **dasselbe Fenster**, in dem der Doc sofort nach dem **Aufnehmen/Auswählen
+   eines Fotos** (oder Wahl der botanischen Art) **Gattung/Art, Pflegewerte und
+   Giftigkeit für Haustiere** erkennt und automatisch vorschlägt. Die
+   Detailansicht ist kopfzeilenlos: die nahtlose 2×-Endlos-Holzoptik reicht bis
+   zur Statusleiste, das Polaroid sitzt 5 mm höher und das Holz darunter ist
+   7 mm näher herangeführt (10 dp weicher Auslauf); das schwebende Glas-Kreis-Logo
+   (Kurzdruck = zurück zu *Family*, Langdruck = Backroom) bleibt oben links. Alle
+   runden Aktions-Buttons (Tropfen-Gießen, Absenden, Chat, Hausmeister-Frontroom)
+   nutzen ohne Altlasten dasselbe generelle Farb- und Glas-Schema; im Backroom
+   trägt das Hausmeister-Symbol den passenden Industrie-Look, und im Hausmeister
+   selbst sitzt „Notizen leeren“ aufgeräumt im Drei-Punkte-Menü. Tab-Swipes
+   teilen die identische Härte-, Beschleunigungs- und Dämpfungsphysik der
+   Pflanzenslides – auch bei ausgeblendetem Doc-Tab. Der **Ableger-Stammbaum**
+   zeigt alle Ableger-Pflanzen dynamisch an und teilt über ein dezentes
+   Drei-Punkte-Menü ein strukturiertes Format (`[LEAFLOVER-LINEAGE-V1]`). Die
+   Family-Karten zeigen Art und Raum im Akzentton; offene Gieß-Erinnerungen
+   lauten einheitlich **„💧 Gießen in x Tagen“** (bzw. „in 1 Tag“).
 2. **Planer (klarer Aufgaben-Look) & Gießtage-Logik** – der Wechsel zwischen den
    Haupttabs folgt derselben Wisch-Physik wie das Blättern zwischen Pflanzen.
    Unterscheidet sich visuell

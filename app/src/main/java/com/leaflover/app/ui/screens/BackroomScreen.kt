@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Lock
@@ -102,10 +103,10 @@ import com.leaflover.app.domain.GardenShop
 import com.leaflover.app.domain.PlantPersona
 import com.leaflover.app.domain.ShopCategory
 import com.leaflover.app.domain.ShopProduct
+import com.leaflover.app.ui.components.LocalShowHausmeister
 import com.leaflover.app.ui.components.ProductThumbnail
 import com.leaflover.app.ui.components.rememberPhotoSourceController
 import com.leaflover.app.ui.openExternalUrl
-import com.leaflover.app.ui.components.FloatingHausmeisterButton
 import com.leaflover.app.ui.theme.IndustrialColors
 import kotlinx.coroutines.launch
 
@@ -574,12 +575,26 @@ fun BackroomScreen(
             }
         }
       }
-      FloatingHausmeisterButton(
-          onClick = { onOpenHausmeister("Backroom: ${activeTab.label}") },
-          modifier = Modifier
-              .align(Alignment.BottomEnd)
-              .padding(end = 16.dp, bottom = 16.dp),
-      )
+      if (LocalShowHausmeister.current) {
+          Box(
+              modifier = Modifier
+                  .align(Alignment.BottomEnd)
+                  .padding(end = 16.dp, bottom = 16.dp)
+                  .size(46.dp)
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(IndustrialColors.PanelHigh, RoundedCornerShape(10.dp))
+                  .border(1.dp, IndustrialColors.Amber, RoundedCornerShape(10.dp))
+                  .clickable { onOpenHausmeister("Backroom: ${activeTab.label}") },
+              contentAlignment = Alignment.Center,
+          ) {
+              Icon(
+                  imageVector = Icons.Outlined.Handyman,
+                  contentDescription = "Hausmeister",
+                  tint = IndustrialColors.AmberBright,
+                  modifier = Modifier.size(21.dp),
+              )
+          }
+      }
     }
 
     if (creatingProduct || editingProduct != null) {

@@ -21,9 +21,9 @@ class V121HausmeisterPolishTest {
             val strips = polaroidTapeStrips(style)
             assertEquals("Layout ${style.tapeLayout} needs exactly 2 tape strips", 2, strips.size)
             strips.forEach { strip ->
-                assertTrue("strip X ${strip.centerXFrac}", strip.centerXFrac in 0.02f..0.98f)
-                assertTrue("strip Y ${strip.centerYFrac}", strip.centerYFrac in 0.0f..1.0f)
-                assertTrue("strip length ${strip.lengthScale}", strip.lengthScale in 0.6f..1.2f)
+                assertTrue("strip X ${strip.centerXFrac}", strip.centerXFrac in 0.0f..1.0f)
+                assertTrue("strip Y ${strip.centerYFrac}", strip.centerYFrac in -0.02f..1.02f)
+                assertTrue("strip length ${strip.lengthScale}", strip.lengthScale in 0.80f..1.20f)
                 assertTrue("strip angle ${strip.angleDeg}", strip.angleDeg in -90f..90f)
                 assertTrue(
                     "strip angle deviation ${polaroidTapeAxisDeviationDeg(strip)} for ${style.tapeLayout}",
