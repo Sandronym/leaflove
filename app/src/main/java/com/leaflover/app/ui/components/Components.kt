@@ -575,45 +575,57 @@ fun FloatingRoundButton(
     filled: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val bg = when {
-        filled && enabled -> Gold
-        filled -> ForestSurfaceHigh
-        else -> ForestSurfaceHigh
-    }
-    val border = when {
-        filled && enabled -> GoldBright
-        enabled -> Gold.copy(alpha = 0.6f)
-        else -> ForestCardBorder
-    }
     val tint = when {
-        filled && enabled -> OnGold
-        enabled -> Gold
-        else -> SageDim
+        !enabled -> SageDim
+        filled -> GoldBright
+        else -> Gold
     }
     Box(
         modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.62f }
             .shadow(6.dp, CircleShape)
             .size(48.dp)
-            .then(
-                if (!filled && enabled) {
-                    Modifier.leafGlass(
-                        shape = CircleShape,
-                        intensity = GlassIntensity.PILL,
-                        accentOverride = Gold,
-                        borderWidth = 1.dp,
-                        topRimGlow = false,
-                    )
-                } else {
-                    Modifier
-                        .clip(CircleShape)
-                        .background(bg, CircleShape)
-                        .border(1.dp, border, CircleShape)
-                },
+            // Every floating action (including the watering can) shares the same frosted glass look.
+            .leafGlass(
+                shape = CircleShape,
+                intensity = GlassIntensity.PILL,
+                accentOverride = Gold,
+                borderWidth = 1.dp,
+                topRimGlow = false,
             )
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Floating frosted-glass smiley circle used on the headerless plant detail screen. */
+@Composable
+fun FloatingGlassLogoButton(
+    onClick: () -> Unit,
+    onLongPress: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .shadow(7.dp, CircleShape)
+            .size(50.dp)
+            .leafGlass(
+                shape = CircleShape,
+                intensity = GlassIntensity.CARD,
+                accentOverride = Gold,
+                borderWidth = 1.dp,
+                topRimGlow = true,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        LogoMark(
+            modifier = Modifier.size(38.dp),
+            interactive = true,
+            onClick = onClick,
+            onLongPress = onLongPress,
+        )
     }
 }
 

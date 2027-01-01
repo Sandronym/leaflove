@@ -72,11 +72,12 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The 4 authentic Polaroid masking/washi-tape arrangements from the LeafLover Polaroid design:
- * 1. Top-left diagonal masking tape
- * 2. Top-right diagonal botanical-patterned washi tape
- * 3. Top-center horizontal masking tape
- * 4. Dual corner masking tapes (both top-left and top-right)
+ * The 4 authentic Polaroid masking/washi-tape arrangements from the LeafLover Polaroid design.
+ * Every arrangement pins the photo with at least TWO strips of tape:
+ * 1. Opposite corners (top-left + bottom-right) plain masking tape
+ * 2. Opposite corners (top-right botanical + bottom-left) washi tape
+ * 3. Top-center + bottom-center horizontal tape
+ * 4. Dual top-corner masking tape
  */
 enum class PolaroidTapeLayout {
     TOP_LEFT,
@@ -99,6 +100,22 @@ data class PolaroidStyle(
     val tapeAngleJitter: Float,
     val ornament: PolaroidOrnament,
     val paperWarmthShift: Float,
+    val tapeJitterX: Float = 0f,
+    val tapeJitterY: Float = 0f,
+    val tapeLengthScale: Float = 1f,
+    val tapeEndSeed: Float = 0f,
+)
+
+/** One procedural washi/masking tape strip, expressed relative to the Polaroid paper size. */
+@Immutable
+data class PolaroidTapeStrip(
+    val centerXFrac: Float,
+    val centerYFrac: Float,
+    val lengthScale: Float,
+    val thicknessScale: Float,
+    val angleDeg: Float,
+    val patterned: Boolean,
+    val endSeed: Float,
 )
 
 /**
@@ -136,13 +153,15 @@ fun computePolaroidMetrics(paperWidthDp: Float): PolaroidMetrics {
         topPaddingDp = top,
         photoSizeDp = photo,
         chinHeightDp = chin,
-        cornerRadiusDp = (w * 0.056f).coerceIn(2.5f, 14f),
+        // 65 % of the former corner radius for a crisper, more photographic print edge.
+        cornerRadiusDp = (w * 0.056f * 0.65f).coerceIn(1.6f, 9.1f),
         photoCornerRadiusDp = (w * 0.022f).coerceIn(1f, 5f),
         captionFontSp = (w * 0.125f).coerceIn(8.5f, 22f),
         ornamentSizeDp = (w * 0.125f).coerceIn(7f, 22f),
         tapeOverhangTopDp = w * 0.105f,
         tapeOverhangSideDp = w * 0.095f,
-        shadowElevationDp = (w * 0.068f).coerceIn(2.5f, 14f),
+        // Deeper outward elevation so each print visibly lifts off the wooden backboard.
+        shadowElevationDp = (w * 0.105f).coerceIn(4f, 24f),
     )
 }
 
@@ -158,6 +177,8 @@ fun polaroidStyleFor(seed: Long): PolaroidStyle {
     val h1 = splitMix64(seed * 0x9E3779B97F4A7C15UL.toLong() + 0x517CC1B727220A95L)
     val h2 = splitMix64(h1 + 0x94D049BB133111EBUL.toLong())
     val h3 = splitMix64(h2 + 0xBF58476D1CE4E5B9UL.toLong())
+    val h4 = splitMix64(h3 + 0x2545F4914F6CDD1DUL.toLong())
+    val h5 = splitMix64(h4 + 0x6A09E667F3BCC909UL.toLong())
 
     // Ensure every block of 4 consecutive plant IDs (1..4, 5..8, ...) hits all 4 tape layouts
     // with a varied starting offset per block so adjacent cards always look delightfully distinct.
@@ -185,6 +206,8 @@ fun polaroidStyleFor(seed: Long): PolaroidStyle {
     val tapeJitter = (u2 - 0.5f) * 7.5f // -3.75° .. +3.75°
     val ornament = PolaroidOrnament.entries[(abs(h3) % PolaroidOrnament.entries.size).toInt()]
     val warmthShift = (u3 - 0.5f) * 0.14f // subtle organic paper tone variation
+    val u4 = ((h4 ushr 11) and 0x1FFFFFL).toFloat() / 0x1FFFFFL.toFloat()
+    val u5 = ((h5 ushr 11) and 0x1FFFFFL).toFloat() / 0x1FFFFFL.toFloat()
 
     return PolaroidStyle(
         rotationDegrees = rotation,
@@ -192,7 +215,109 @@ fun polaroidStyleFor(seed: Long): PolaroidStyle {
         tapeAngleJitter = tapeJitter,
         ornament = ornament,
         paperWarmthShift = warmthShift,
+        tapeJitterX = (u4 - 0.5f) * 2f, // -1..1 arbitrary placement
+        tapeJitterY = (u5 - 0.5f) * 2f,
+        tapeLengthScale = 0.92f + u4 * 0.16f,
+        tapeEndSeed = u5,
     )
+}
+
+/**
+ * Returns the two (or more) washi/masking tape strips for [style].
+ * Positions/sizes wobble slightly per plant, and every polaroid always has >= 2 strips.
+ */
+fun polaroidTapeStrips(style: PolaroidStyle): List<PolaroidTapeStrip> {
+    val jx = style.tapeJitterX * 0.026f
+    val jy = style.tapeJitterY * 0.012f
+    val len = style.tapeLengthScale
+    val j = style.tapeAngleJitter
+    val s1 = style.tapeEndSeed
+    val s2 = (style.tapeEndSeed + 0.37f) % 1f
+    return when (style.tapeLayout) {
+        PolaroidTapeLayout.TOP_LEFT -> listOf(
+            PolaroidTapeStrip(
+                centerXFrac = 0.11f + jx,
+                centerYFrac = 0.047f + jy,
+                lengthScale = 0.92f * len,
+                thicknessScale = 0.95f,
+                angleDeg = -40f + j,
+                patterned = false,
+                endSeed = s1,
+            ),
+            PolaroidTapeStrip(
+                centerXFrac = 0.89f - jx * 0.7f,
+                centerYFrac = 0.953f - jy,
+                lengthScale = 0.82f * len,
+                thicknessScale = 0.88f,
+                angleDeg = 37f - j * 0.55f,
+                patterned = false,
+                endSeed = s2,
+            ),
+        )
+
+        PolaroidTapeLayout.TOP_RIGHT_BOTANICAL -> listOf(
+            PolaroidTapeStrip(
+                centerXFrac = 0.89f - jx,
+                centerYFrac = 0.047f + jy,
+                lengthScale = 0.92f * len,
+                thicknessScale = 0.95f,
+                angleDeg = 35f + j,
+                patterned = true,
+                endSeed = s1,
+            ),
+            PolaroidTapeStrip(
+                centerXFrac = 0.11f + jx * 0.7f,
+                centerYFrac = 0.953f - jy,
+                lengthScale = 0.78f * len,
+                thicknessScale = 0.86f,
+                angleDeg = -35f + j * 0.55f,
+                patterned = false,
+                endSeed = s2,
+            ),
+        )
+
+        PolaroidTapeLayout.TOP_CENTER -> listOf(
+            PolaroidTapeStrip(
+                centerXFrac = 0.50f + jx * 0.6f,
+                centerYFrac = 0.032f + jy * 0.4f,
+                lengthScale = 0.88f * len,
+                thicknessScale = 0.88f,
+                angleDeg = j * 0.55f,
+                patterned = false,
+                endSeed = s1,
+            ),
+            PolaroidTapeStrip(
+                centerXFrac = 0.50f - jx * 0.5f,
+                centerYFrac = 0.968f - jy * 0.4f,
+                lengthScale = 0.78f * len,
+                thicknessScale = 0.78f,
+                angleDeg = -j * 0.45f,
+                patterned = false,
+                endSeed = s2,
+            ),
+        )
+
+        PolaroidTapeLayout.DUAL_CORNERS -> listOf(
+            PolaroidTapeStrip(
+                centerXFrac = 0.09f + jx,
+                centerYFrac = 0.047f + jy,
+                lengthScale = 0.78f * len,
+                thicknessScale = 0.88f,
+                angleDeg = -42f + j * 0.6f,
+                patterned = false,
+                endSeed = s1,
+            ),
+            PolaroidTapeStrip(
+                centerXFrac = 0.91f - jx,
+                centerYFrac = 0.039f - jy,
+                lengthScale = 0.78f * len,
+                thicknessScale = 0.88f,
+                angleDeg = 38f - j * 0.6f,
+                patterned = false,
+                endSeed = s2,
+            ),
+        )
+    }
 }
 
 private fun splitMix64(x: Long): Long {
@@ -266,6 +391,26 @@ fun PlantPolaroid(
                     rotationZ = style.rotationDegrees
                 },
         ) {
+            // 0. Soft warm outward halo + deep drop shadow so the print lifts off the wood.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val r = metrics.cornerRadiusDp.dp.toPx()
+                        val spread = (metrics.shadowElevationDp.dp.toPx() * 0.55f).coerceAtLeast(2f)
+                        val halo = if (look.isLight) Color(0xFF5D4B37) else Color(0xFFFFEFD2)
+                        for (i in 3 downTo 1) {
+                            val s = spread * i * 0.42f
+                            drawRoundRect(
+                                color = halo.copy(alpha = (if (look.isLight) 0.10f else 0.07f) / i),
+                                topLeft = Offset(-s, -s),
+                                size = Size(size.width + s * 2f, size.height + s * 2f),
+                                cornerRadius = CornerRadius(r + s, r + s),
+                            )
+                        }
+                    },
+            )
+
             // 1. Polaroid Paper Body + Inset Photograph + Handwritten Chin
             Column(
                 modifier = Modifier
@@ -273,8 +418,8 @@ fun PlantPolaroid(
                     .shadow(
                         elevation = metrics.shadowElevationDp.dp,
                         shape = paperShape,
-                        ambientColor = Color.Black.copy(alpha = if (look.isLight) 0.28f else 0.65f),
-                        spotColor = Color.Black.copy(alpha = if (look.isLight) 0.34f else 0.78f),
+                        ambientColor = Color.Black.copy(alpha = if (look.isLight) 0.34f else 0.72f),
+                        spotColor = Color.Black.copy(alpha = if (look.isLight) 0.42f else 0.86f),
                     )
                     .clip(paperShape)
                     .background(
@@ -363,61 +508,18 @@ fun PlantPolaroid(
                         .graphicsLayer { clip = false },
                 ) {
                     val w = size.width
-                    val tapeLen = w * if (style.tapeLayout == PolaroidTapeLayout.DUAL_CORNERS) 0.36f else 0.43f
+                    val h = size.height
                     val tapeThick = w * 0.132f
-
-                    when (style.tapeLayout) {
-                        PolaroidTapeLayout.TOP_LEFT -> {
-                            drawWashiTape(
-                                center = Offset(w * 0.11f, w * 0.055f),
-                                length = tapeLen,
-                                thickness = tapeThick,
-                                angleDeg = -40f + style.tapeAngleJitter,
-                                look = look,
-                                patterned = false,
-                            )
-                        }
-
-                        PolaroidTapeLayout.TOP_RIGHT_BOTANICAL -> {
-                            drawWashiTape(
-                                center = Offset(w * 0.89f, w * 0.055f),
-                                length = tapeLen,
-                                thickness = tapeThick,
-                                angleDeg = 35f + style.tapeAngleJitter,
-                                look = look,
-                                patterned = true,
-                            )
-                        }
-
-                        PolaroidTapeLayout.TOP_CENTER -> {
-                            drawWashiTape(
-                                center = Offset(w * 0.50f, -w * 0.008f),
-                                length = tapeLen * 0.96f,
-                                thickness = tapeThick * 0.92f,
-                                angleDeg = style.tapeAngleJitter * 0.55f,
-                                look = look,
-                                patterned = false,
-                            )
-                        }
-
-                        PolaroidTapeLayout.DUAL_CORNERS -> {
-                            drawWashiTape(
-                                center = Offset(w * 0.09f, w * 0.055f),
-                                length = tapeLen,
-                                thickness = tapeThick * 0.94f,
-                                angleDeg = -42f + style.tapeAngleJitter * 0.6f,
-                                look = look,
-                                patterned = false,
-                            )
-                            drawWashiTape(
-                                center = Offset(w * 0.91f, w * 0.045f),
-                                length = tapeLen,
-                                thickness = tapeThick * 0.94f,
-                                angleDeg = 38f - style.tapeAngleJitter * 0.6f,
-                                look = look,
-                                patterned = false,
-                            )
-                        }
+                    polaroidTapeStrips(style).forEach { strip ->
+                        drawWashiTape(
+                            center = Offset(w * strip.centerXFrac, h * strip.centerYFrac),
+                            length = w * 0.43f * strip.lengthScale,
+                            thickness = tapeThick * strip.thicknessScale,
+                            angleDeg = strip.angleDeg,
+                            look = look,
+                            patterned = strip.patterned,
+                            endSeed = strip.endSeed,
+                        )
                     }
                 }
             }
@@ -436,32 +538,44 @@ private fun DrawScope.drawWashiTape(
     angleDeg: Float,
     look: LeafLookControls,
     patterned: Boolean,
+    endSeed: Float,
 ) {
     val halfW = length / 2f
     val halfH = thickness / 2f
-    val toothDepth = (thickness * 0.14f).coerceAtLeast(1.2f)
-    val teeth = 5
+    val toothDepth = (thickness * 0.16f).coerceAtLeast(1.2f)
+    val teeth = 6
+    // Deterministic irregular tear profile per strip (arbitrary torn tape ends).
+    fun tearNoise(i: Int, salt: Int): Float {
+        val v = kotlin.math.sin((i + 1) * 12.9898 + salt * 7.233 + endSeed * 37.719) * 43758.5453
+        return (v - kotlin.math.floor(v)).toFloat() // 0..1
+    }
+
+    val rightEndShift = (tearNoise(17, 1) - 0.5f) * toothDepth * 0.9f
+    val leftEndShift = (tearNoise(19, 2) - 0.5f) * toothDepth * 0.9f
 
     val tapePath = Path().apply {
         // Left torn edge (bottom -> top)
-        moveTo(-halfW, -halfH)
+        moveTo(-halfW + leftEndShift, -halfH)
         // Top slightly organic straight edge
-        lineTo(halfW, -halfH)
+        lineTo(halfW + rightEndShift, -halfH)
         // Right serrated/torn short edge (top -> bottom)
         for (i in 0 until teeth) {
-            val yMid = -halfH + (i + 0.5f) * (thickness / teeth)
-            val yEnd = -halfH + (i + 1f) * (thickness / teeth)
-            lineTo(halfW - toothDepth, yMid)
-            lineTo(halfW, yEnd)
+            val frac = (i + 1f) / teeth
+            val yEnd = -halfH + frac * thickness
+            val yMid = -halfH + (i + 0.52f + (tearNoise(i, 3) - 0.5f) * 0.16f) * (thickness / teeth)
+            val depth = toothDepth * (0.35f + tearNoise(i, 4) * 1.15f)
+            lineTo(halfW + rightEndShift - depth, yMid)
+            lineTo(halfW + rightEndShift * (0.45f + frac * 0.55f), yEnd)
         }
         // Bottom edge
-        lineTo(-halfW, halfH)
+        lineTo(-halfW + leftEndShift * 0.8f, halfH)
         // Left serrated/torn short edge (bottom -> top)
         for (i in teeth - 1 downTo 0) {
-            val yMid = -halfH + (i + 0.5f) * (thickness / teeth)
             val yTop = -halfH + i * (thickness / teeth)
-            lineTo(-halfW + toothDepth, yMid)
-            lineTo(-halfW, yTop)
+            val yMid = -halfH + (i + 0.50f + (tearNoise(i, 5) - 0.5f) * 0.16f) * (thickness / teeth)
+            val depth = toothDepth * (0.35f + tearNoise(i, 6) * 1.15f)
+            lineTo(-halfW + leftEndShift + depth, yMid)
+            lineTo(-halfW + leftEndShift * (i.toFloat() / teeth), yTop)
         }
         close()
     }
