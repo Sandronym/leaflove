@@ -3,6 +3,7 @@ package com.leaflover.app
 import com.leaflover.app.ui.components.PolaroidTapeLayout
 import com.leaflover.app.ui.components.computePolaroidMetrics
 import com.leaflover.app.ui.components.polaroidStyleFor
+import com.leaflover.app.ui.components.polaroidTapeAxisDeviationDeg
 import com.leaflover.app.ui.components.polaroidTapeStrips
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -11,21 +12,26 @@ import org.junit.Test
 class V121HausmeisterPolishTest {
 
     @Test
-    fun everyPolaroidCarriesAtLeastTwoDeterministicTapeStrips() {
+    fun everyPolaroidCarriesExactlyTwoDeterministicTapeStrips() {
         val styles = (1L..48L).map { polaroidStyleFor(it) }
-        // All four layouts are exercised across the sample and every card gets >= 2 strips.
+        // All five layouts are exercised across the sample and every card gets exactly 2 strips.
+        assertEquals(5, PolaroidTapeLayout.entries.size)
         assertEquals(PolaroidTapeLayout.entries.toSet(), styles.map { it.tapeLayout }.toSet())
         styles.forEach { style ->
             val strips = polaroidTapeStrips(style)
-            assertTrue("Layout ${style.tapeLayout} needs >= 2 tape strips", strips.size >= 2)
+            assertEquals("Layout ${style.tapeLayout} needs exactly 2 tape strips", 2, strips.size)
             strips.forEach { strip ->
                 assertTrue("strip X ${strip.centerXFrac}", strip.centerXFrac in 0.02f..0.98f)
                 assertTrue("strip Y ${strip.centerYFrac}", strip.centerYFrac in 0.0f..1.0f)
                 assertTrue("strip length ${strip.lengthScale}", strip.lengthScale in 0.6f..1.2f)
-                assertTrue("strip angle ${strip.angleDeg}", strip.angleDeg in -50f..50f)
+                assertTrue("strip angle ${strip.angleDeg}", strip.angleDeg in -90f..90f)
+                assertTrue(
+                    "strip angle deviation ${polaroidTapeAxisDeviationDeg(strip)} for ${style.tapeLayout}",
+                    polaroidTapeAxisDeviationDeg(strip) <= 5f,
+                )
             }
             // Each strip has its own arbitrary torn-end seed.
-            assertTrue("strip ends should vary", strips.map { it.endSeed }.toSet().size >= 2)
+            assertEquals(2, strips.map { it.endSeed }.toSet().size)
         }
         // Deterministic across repeated calls.
         assertEquals(

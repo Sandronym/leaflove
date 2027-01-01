@@ -13,12 +13,13 @@ import org.junit.Test
 class V117PolaroidGlassTest {
 
     @Test
-    fun polaroidStyleIsDeterministicAndHitsAllFourTapeLayouts() {
-        val firstPass = (1L..4L).map { polaroidStyleFor(it) }
-        val secondPass = (1L..4L).map { polaroidStyleFor(it) }
+    fun polaroidStyleIsDeterministicAndHitsAllFiveTapeLayouts() {
+        val firstPass = (1L..5L).map { polaroidStyleFor(it) }
+        val secondPass = (1L..5L).map { polaroidStyleFor(it) }
         assertEquals(firstPass, secondPass)
 
-        // Four consecutive plants must display all four distinct tape layouts
+        // Five consecutive plants must display all five distinct tape layouts
+        assertEquals(5, PolaroidTapeLayout.entries.size)
         val layouts = firstPass.map { it.tapeLayout }.toSet()
         assertEquals(PolaroidTapeLayout.entries.toSet(), layouts)
 

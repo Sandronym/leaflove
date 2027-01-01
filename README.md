@@ -13,7 +13,7 @@ ohne eigenen Server und ohne Telegram-Bot.
 
 - **App-ID:** `com.leavelover.app` (alte Schreibweise bleibt absichtlich, sonst
   gingen Updates und gespeicherte Daten verloren) · **Namespace:** `com.leaflover.app`
-- **Version:** `1.22.0` (versionCode `28`)
+- **Version:** `1.23.0` (versionCode `29`)
 - **MinSdk:** 26 · **TargetSdk:** 36 · **CompileSdk:** 37.1
 - **Build:** AGP 9.5.3, Kotlin/Compose 2.5.0, KSP 2.3.16, Gradle 9.9.4
 
@@ -27,12 +27,14 @@ als oberster schwebender Button unten rechts über allen Screens.
 
 1. **Family (Polaroid- & Botanical-Glass-Look)** – freundliche Begrüßung und
    code-basierte, größenunabhängige Polaroid-Karten (mit deterministischen
-   Random-Drehungen, mindestens 2 willkürlich gerissenen Klebestreifen pro Foto,
-   4 Klebeband-Anordnungen inkl. Washi-Blattmuster, schmalen Klebestreifen mit
-   mindestens einem Drittel außerhalb des Fotos und freiem Beschriftungsbereich,
-   65 % Eckradius, dunklem nach außen transparent auslaufendem Halo,
-   nach außen abhebendem Schatten/Glanz und überlappenden gefrosteten
-   Glaskarten im Akzentton, zentral über 7 Kontrollfarben in
+   Random-Drehungen, immer genau zwei willkürlich gerissenen Klebestreifen pro
+   Foto, 5 verschiedene Klebeband-Positionsvarianten mit radialer bzw.
+   tangentialer Ausrichtung zur Polaroid-Mitte und maximal ±5° Winkelabweichung,
+   ca. 20–30 % Kantenlänge inkl. botanischem Washi-Blattmuster, schmalen
+   Klebestreifen mit mindestens einem Drittel außerhalb des Fotos und freiem
+   Beschriftungsbereich, 65 % Eckradius, dunklem nach außen transparent
+   auslaufendem Halo, nach außen abhebendem Schatten/Glanz und überlappenden
+   gefrosteten Glaskarten im Akzentton, zentral über 7 Kontrollfarben in
    `LeafVisualStyle.kt` steuerbar) sowie ein dezenter Glasschimmer als roter
    Faden über die gesamte App. Neue Pflanzen und Bearbeiten nutzen exakt **dasselbe
    Fenster**, in dem der Doc sofort nach dem **Aufnehmen/Auswählen eines Fotos**
@@ -40,7 +42,8 @@ als oberster schwebender Button unten rechts über allen Screens.
    Haustiere** erkennt und automatisch vorschlägt. Die Detailansicht ist kopfzeilenlos:
    die nahtlose 2×-Endlos-Holzoptik reicht bis zur Statusleiste und läuft an der
    Unterkante in zehn dp weich in den Hintergrund aus; das größere Polaroid klebt
-   auch beim Überscrollen fest am Holz, sitzt höher ohne Karussell-Punkte darunter
+   auch beim Überscrollen fest am Holz, sitzt höher ohne Karussell-Punkte darunter,
+   hält ober- und unterhalb den gleichen Abstand zur Holzfläche ein
    und wird von einem schwebenden Glas-Kreis-Logo (Kurzdruck = zurück zu *Family*,
    Langdruck = Backroom) ergänzt. Der **Wasser-Button** im selben gefrosteten
    Glas-Look wie Chat und Hausmeister liegt unten rechts direkt über dem schwebenden
@@ -120,13 +123,13 @@ Voraussetzungen: JDK 17/21 und Android SDK (`ANDROID_HOME` gesetzt).
 ```
 
 Release-APK: `app/build/outputs/apk/release/app-release.apk` (wird für das
-GitHub-Release als `LeafLover-v1.22.0.apk` bereitgestellt).
+GitHub-Release als `LeafLover-v1.23.0.apk` bereitgestellt).
 
 ### Installation per Obtainium
 
 1. Obtainium installieren und als Quelle die GitHub-Repo-URL hinzufügen:
    `https://github.com/Sandronym/leaflove`
-2. Obtainium lädt das APK-Asset (`LeafLover-v1.22.0.apk`) aus dem Release.
+2. Obtainium lädt das APK-Asset (`LeafLover-v1.23.0.apk`) aus dem Release.
 3. Optional für KI-Funktionen: unter *Einstellungen → PlantDoc KI (Gemini)*
    einen eigenen API-Key aus dem [Google AI Studio](https://aistudio.google.com/apikey)
    hinterlegen (bei Bedarf später über den Backroom ausblendbar).

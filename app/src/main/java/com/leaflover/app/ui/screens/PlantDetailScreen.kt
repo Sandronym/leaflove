@@ -89,6 +89,7 @@ import com.leaflover.app.ui.components.SeamlessWoodBackboard
 import com.leaflover.app.ui.components.SwipePhysicsConfig
 import com.leaflover.app.ui.components.WateringCanIcon
 import com.leaflover.app.ui.components.WoodBackboardId
+import com.leaflover.app.ui.components.computePolaroidMetrics
 import com.leaflover.app.ui.components.rememberLeafPagerFlingBehavior
 import com.leaflover.app.ui.theme.ChipGreenBg
 import com.leaflover.app.ui.theme.Cream
@@ -105,7 +106,35 @@ import com.leaflover.app.ui.theme.SageDim
 import com.leaflover.app.ui.theme.leafGlass
 import kotlinx.coroutines.launch
 
-private val PLANT_STORY_HEIGHT = 442.dp
+const val PLANT_STORY_HEIGHT_DP = 442f
+const val PLANT_DETAIL_POLAROID_WIDTH_DP = 252f
+private val PLANT_STORY_HEIGHT = PLANT_STORY_HEIGHT_DP.dp
+
+/** Vertical placement of the detail Polaroid inside the wooden story stage. */
+data class PlantPolaroidStageSpacing(
+    val topPaddingDp: Float,
+    val topPaperGapDp: Float,
+    val bottomPaperGapDp: Float,
+)
+
+/**
+ * Centers the visible Polaroid paper body vertically on the wood stage (equal top/bottom gaps),
+ * compensating for the asymmetric tape overhang above and below the paper.
+ */
+fun plantPolaroidStageSpacing(
+    stageHeightDp: Float = PLANT_STORY_HEIGHT_DP,
+    paperWidthDp: Float = PLANT_DETAIL_POLAROID_WIDTH_DP,
+): PlantPolaroidStageSpacing {
+    val metrics = computePolaroidMetrics(paperWidthDp)
+    val topPadding = (stageHeightDp - metrics.paperHeightDp) / 2f - metrics.tapeOverhangTopDp
+    val topGap = topPadding + metrics.tapeOverhangTopDp
+    val bottomGap = stageHeightDp - (topPadding + metrics.tapeOverhangTopDp + metrics.paperHeightDp)
+    return PlantPolaroidStageSpacing(
+        topPaddingDp = topPadding,
+        topPaperGapDp = topGap,
+        bottomPaperGapDp = bottomGap,
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -376,22 +405,22 @@ private fun PlantDetailPageContent(
 
         // Larger Polaroid pinned directly onto the wooden backboard: translated in lockstep with
         // the wood scroll and kept outside the vertical scroll container to stay glued to the wood
-        // even while overscroll stretch affects the scrollable fields below.
-        Column(
+        // even while overscroll stretch affects the scrollable fields below. The paper body is
+        // vertically centered so the wooden gap above equals the wooden gap below.
+        val stageSpacing = plantPolaroidStageSpacing()
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(PLANT_STORY_HEIGHT)
                 .graphicsLayer { translationY = -scrollState.value.toFloat() }
-                .padding(top = 16.dp)
-                .statusBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .padding(top = stageSpacing.topPaddingDp.dp),
+            contentAlignment = Alignment.TopCenter,
         ) {
             PlantPolaroid(
                 imageRes = plant.heroImageRes,
                 caption = plant.nickname,
                 seed = plant.id,
-                paperWidth = 252.dp,
+                paperWidth = PLANT_DETAIL_POLAROID_WIDTH_DP.dp,
                 showCaption = true,
                 showTape = true,
             )

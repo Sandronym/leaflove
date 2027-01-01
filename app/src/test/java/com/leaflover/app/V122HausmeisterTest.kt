@@ -9,12 +9,15 @@ import com.leaflover.app.domain.sanitizePersonaLabel
 import com.leaflover.app.domain.wateringCountdownLabel
 import com.leaflover.app.ui.components.POLAROID_HALO_DISTANCE_SCALE
 import com.leaflover.app.ui.components.POLAROID_HALO_LAYER_COUNT
+import com.leaflover.app.ui.components.POLAROID_TAPE_LENGTH_BASE
+import com.leaflover.app.ui.components.POLAROID_TAPE_MAX_ANGLE_DEVIATION_DEG
 import com.leaflover.app.ui.components.PolaroidHaloColor
 import com.leaflover.app.ui.components.PolaroidTapeLayout
 import com.leaflover.app.ui.components.WOOD_BOTTOM_FADE_DP
 import com.leaflover.app.ui.components.polaroidHaloExtentPx
 import com.leaflover.app.ui.components.polaroidHaloLayerAlpha
 import com.leaflover.app.ui.components.polaroidStyleFor
+import com.leaflover.app.ui.components.polaroidTapeAxisDeviationDeg
 import com.leaflover.app.ui.components.polaroidTapeOutsidePaperFraction
 import com.leaflover.app.ui.components.polaroidTapeOverlapsCaption
 import com.leaflover.app.ui.components.polaroidTapeStrips
@@ -31,39 +34,57 @@ class V122HausmeisterTest {
     @Test
     fun tapeStripsStayMostlyOutsidePaperAndNeverCoverCaption() {
         val styles = (1L..64L).map { polaroidStyleFor(it) }
+        assertEquals(5, PolaroidTapeLayout.entries.size)
         assertEquals(PolaroidTapeLayout.entries.toSet(), styles.map { it.tapeLayout }.toSet())
 
         var minOutside = 1f
         var maxRadialLength = 0f
-        var minTransverseLength = Float.MAX_VALUE
+        var minTangentialLength = Float.MAX_VALUE
+        var maxDeviation = 0f
+        var sawRadial = false
+        var sawTangential = false
         styles.forEach { style ->
             val strips = polaroidTapeStrips(style)
-            assertTrue(strips.size >= 2)
+            assertEquals("exactly two tapes for ${style.tapeLayout}", 2, strips.size)
             strips.forEach { strip ->
                 val outside = polaroidTapeOutsidePaperFraction(strip)
                 minOutside = minOf(minOutside, outside)
                 assertTrue(
                     "strip outside fraction $outside for ${style.tapeLayout}",
-                    outside >= 0.33f,
+                    outside >= 1f / 3f,
                 )
                 assertFalse(
                     "strip overlaps caption in ${style.tapeLayout}",
                     polaroidTapeOverlapsCaption(strip),
                 )
-                // Side/radial strips use the fixed short length; transverse strips are longer.
-                if (strip.lengthScale <= 0.63f) {
+                val deviation = polaroidTapeAxisDeviationDeg(strip)
+                maxDeviation = maxOf(maxDeviation, deviation)
+                assertTrue("axis deviation $deviation for ${style.tapeLayout}", deviation <= POLAROID_TAPE_MAX_ANGLE_DEVIATION_DEG)
+                assertEquals(5f, POLAROID_TAPE_MAX_ANGLE_DEVIATION_DEG, 0.0001f)
+                val lengthFraction = POLAROID_TAPE_LENGTH_BASE * strip.lengthScale
+                assertTrue(
+                    "tape length fraction $lengthFraction for ${style.tapeLayout}",
+                    lengthFraction in 0.19f..0.32f,
+                )
+                assertTrue("delicate tape thickness ${strip.thicknessScale}", strip.thicknessScale in 0.6f..0.72f)
+                if (strip.radial) {
+                    sawRadial = true
                     maxRadialLength = maxOf(maxRadialLength, strip.lengthScale)
                 } else {
-                    minTransverseLength = minOf(minTransverseLength, strip.lengthScale)
+                    sawTangential = true
+                    minTangentialLength = minOf(minTangentialLength, strip.lengthScale)
                 }
             }
         }
+        assertTrue("expected radial strips across layouts", sawRadial)
+        assertTrue("expected tangential strips across layouts", sawTangential)
         assertTrue("expected radial strips <= 0.63, got $maxRadialLength", maxRadialLength in 0.6f..0.63f)
         assertTrue(
-            "transverse strips ($minTransverseLength) must be clearly longer than radial ($maxRadialLength)",
-            minTransverseLength >= maxRadialLength * 1.10f,
+            "tangential strips ($minTangentialLength) must be clearly longer than radial ($maxRadialLength)",
+            minTangentialLength >= maxRadialLength * 1.10f,
         )
         assertTrue("minOutside=$minOutside", minOutside >= 1f / 3f)
+        assertTrue("maxDeviation=$maxDeviation", maxDeviation <= 5f && maxDeviation > 0f)
     }
 
     @Test
